@@ -24,16 +24,20 @@ import getpass
 import os
 import secrets
 import sys
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from app.config import settings
 from app.models import User
 from app.services.auth import (
+    generate_setup_token_string,
     hash_password,
+    hash_setup_token,
     validate_email_format,
     validate_password_strength,
     validate_username,
 )
+
 from app.services.security import login_tracker
 from app.storage.sqlite_store import SQLiteStore
 
@@ -132,6 +136,9 @@ def cmd_create_admin(args: argparse.Namespace) -> int:
         role="admin",
     )
     store.insert_user(new_user)
+    store.invalidate_all_setup_tokens()
+    login_tracker.reset()
+
 
     sys.stdout.write(
         f"\n============================================================\n"
@@ -239,6 +246,46 @@ def cmd_list_admins(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_setup_token(args: argparse.Namespace) -> int:
+    """
+    Generate a single-use administrator setup token for first-time web onboarding.
+    Refuses if an administrator account already exists.
+    """
+    store = get_store(args.db_path)
+    if store.count_users() > 0 and not getattr(args, "force", False):
+        sys.stderr.write(
+            "\n[!] Error: An administrator account already exists.\n"
+            "    First-time onboarding is permanently disabled.\n"
+            "    To reset an existing administrator password, run:\n"
+            "      python -m app.cli reset-password\n\n"
+        )
+        return 1
+
+    expires_minutes = getattr(args, "expires_in", 30) or 30
+    expires_at = datetime.now(timezone.utc) + timedelta(minutes=expires_minutes)
+
+    token_str = generate_setup_token_string()
+    token_h = hash_setup_token(token_str)
+    store.create_setup_token(token_h, expires_at)
+
+    exp_local = expires_at.strftime("%Y-%m-%d %H:%M:%S UTC")
+
+    sys.stdout.write(
+        f"\n"
+        f"============================================================\n"
+        f"  KiranaIQ One-Time Administrator Setup Token\n"
+        f"============================================================\n"
+        f"  Setup Token : {token_str}\n"
+        f"  Expires In  : {expires_minutes} minutes ({exp_local})\n"
+        f"  Setup URL   : http://localhost:8000/ui/setup\n"
+        f"------------------------------------------------------------\n"
+        f"  Paste this token into the browser setup form to authorize\n"
+        f"  creation of your primary administrator account.\n"
+        f"============================================================\n\n"
+    )
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Construct CLI command-line parser."""
     parser = argparse.ArgumentParser(
@@ -248,7 +295,7 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command", required=True, help="Administrative commands")
 
     # 1. create-admin
-    p_create = subparsers.add_parser("create-admin", help="Provision initial administrator account")
+    p_create = subparsers.add_parser("create-admin", help="Provision initial administrator account directly in terminal")
     p_create.add_argument("--username", "-u", help="Administrator username (3-30 chars)")
     p_create.add_argument("--email", "-e", help="Administrator email address")
     p_create.add_argument("--password", "-p", help="Administrator password (optional, prompted if omitted)")
@@ -257,24 +304,33 @@ def build_parser() -> argparse.ArgumentParser:
     p_create.add_argument("--db-path", help="Path to SQLite database file")
     p_create.set_defaults(func=cmd_create_admin)
 
-    # 2. reset-password
+    # 2. setup-token / generate-setup-token
+    for token_alias in ["setup-token", "generate-setup-token"]:
+        p_tok = subparsers.add_parser(token_alias, help="Generate a one-time token for first-time browser onboarding")
+        p_tok.add_argument("--expires-in", type=int, default=30, help="Token expiration in minutes (default: 30)")
+        p_tok.add_argument("--force", "-f", action="store_true", help="Generate even if an admin already exists")
+        p_tok.add_argument("--db-path", help="Path to SQLite database file")
+        p_tok.set_defaults(func=cmd_setup_token)
+
+    # 3. reset-password
     p_reset = subparsers.add_parser("reset-password", help="Reset administrator password locally")
     p_reset.add_argument("--identifier", "-i", help="Administrator username or email")
     p_reset.add_argument("--password", "-p", help="New administrator password (prompted if omitted)")
     p_reset.add_argument("--db-path", help="Path to SQLite database file")
     p_reset.set_defaults(func=cmd_reset_password)
 
-    # 3. unlock-account
+    # 4. unlock-account
     p_unlock = subparsers.add_parser("unlock-account", help="Clear temporary login lockouts")
     p_unlock.add_argument("--username", "-u", help="Specific username to unlock (or clears all if omitted)")
     p_unlock.set_defaults(func=cmd_unlock_account)
 
-    # 4. list-admins
+    # 5. list-admins
     p_list = subparsers.add_parser("list-admins", help="List provisioned administrators")
     p_list.add_argument("--db-path", help="Path to SQLite database file")
     p_list.set_defaults(func=cmd_list_admins)
 
     return parser
+
 
 
 def main(argv: Optional[list[str]] = None) -> int:

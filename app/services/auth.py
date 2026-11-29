@@ -153,3 +153,31 @@ def validate_username(username: str) -> Tuple[bool, str]:
     if not re.match(r"^[a-zA-Z0-9_-]+$", uname):
         return False, "Username may only contain letters, numbers, underscores, and hyphens."
     return True, ""
+
+
+# ---------------------------------------------------------------------------
+# Setup Tokens (First-Time Admin Onboarding)
+# ---------------------------------------------------------------------------
+
+def generate_setup_token_string() -> str:
+    """
+    Generate a human-readable high-entropy setup token string.
+    Format: KIQ-XXXX-XXXX-XXXX (base32 alphabet, unambiguous characters)
+    """
+    alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+    part1 = "".join(secrets.choice(alphabet) for _ in range(4))
+    part2 = "".join(secrets.choice(alphabet) for _ in range(4))
+    part3 = "".join(secrets.choice(alphabet) for _ in range(4))
+    return f"KIQ-{part1}-{part2}-{part3}"
+
+
+def hash_setup_token(token: str) -> str:
+    """
+    Compute a deterministic SHA-256 hex digest of a normalized setup token.
+    Normalizes token by stripping whitespace and converting to uppercase.
+    """
+    if not token:
+        return ""
+    norm = token.strip().upper().replace(" ", "")
+    return hashlib.sha256(norm.encode("utf-8")).hexdigest()
+

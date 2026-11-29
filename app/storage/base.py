@@ -312,3 +312,24 @@ class BaseStore(ABC):
     def list_users(self) -> list[User]:
         """Return all registered users."""
         return []
+
+    # ------------------------------------------------------------------
+    # Setup Tokens (First-Time Admin Onboarding)
+    # ------------------------------------------------------------------
+
+    def create_setup_token(self, token_hash: str, expires_at: datetime) -> str:
+        """Persist a one-time hashed setup token. Returns token_id."""
+        return ""
+
+    def verify_and_consume_setup_token(self, token_hash: str) -> bool:
+        """Verify that token_hash is valid, unexpired, and unused, then consume it."""
+        return False
+
+    def has_active_setup_token(self) -> bool:
+        """Return True if an unexpired and unused setup token exists."""
+        return False
+
+    def invalidate_all_setup_tokens(self) -> None:
+        """Invalidate all setup tokens upon successful administrator provisioning."""
+        pass
+

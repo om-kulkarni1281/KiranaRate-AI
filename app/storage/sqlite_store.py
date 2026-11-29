@@ -452,6 +452,17 @@ class SQLiteStore(BaseStore):
                     ON users (username);
                 CREATE INDEX IF NOT EXISTS idx_users_email
                     ON users (email);
+
+                CREATE TABLE IF NOT EXISTS setup_tokens (
+                    token_id   TEXT PRIMARY KEY,
+                    token_hash TEXT UNIQUE NOT NULL,
+                    created_at TEXT NOT NULL,
+                    expires_at TEXT NOT NULL,
+                    used_at    TEXT
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_setup_tokens_hash
+                    ON setup_tokens (token_hash);
             """)
 
             # Safe migration for updated_at column on existing deployments
@@ -459,6 +470,7 @@ class SQLiteStore(BaseStore):
                 conn.execute("ALTER TABLE users ADD COLUMN updated_at TEXT")
             except sqlite3.OperationalError:
                 pass
+
 
     def seed_demo_data(self) -> None:
         """
@@ -1174,3 +1186,78 @@ class SQLiteStore(BaseStore):
         conn = self._get_conn()
         cur = conn.execute("SELECT * FROM users ORDER BY created_at ASC")
         return [_row_to_user(row) for row in cur.fetchall()]
+
+    # ------------------------------------------------------------------
+    # Setup Tokens (First-Time Admin Onboarding)
+    # ------------------------------------------------------------------
+
+    def create_setup_token(self, token_hash: str, expires_at: datetime) -> str:
+        """Persist a new one-time setup token hash. Returns token_id."""
+        import secrets
+        token_id = f"tok_{secrets.token_hex(8)}"
+        now_str = datetime.now(timezone.utc).isoformat()
+        exp_str = expires_at.astimezone(timezone.utc).isoformat()
+        conn = self._get_conn()
+        with conn:
+            conn.execute(
+                "INSERT INTO setup_tokens (token_id, token_hash, created_at, expires_at, used_at) "
+                "VALUES (?, ?, ?, ?, NULL)",
+                (token_id, token_hash, now_str, exp_str),
+            )
+        return token_id
+
+    def verify_and_consume_setup_token(self, token_hash: str) -> bool:
+        """
+        Verify that token_hash exists, is unexpired, and has not been used.
+        If valid, atomically marks it as used and returns True.
+        """
+        if not token_hash:
+            return False
+        conn = self._get_conn()
+        now_dt = datetime.now(timezone.utc)
+        now_str = now_dt.isoformat()
+        with conn:
+            cur = conn.execute(
+                "SELECT token_id, expires_at, used_at FROM setup_tokens WHERE token_hash = ?",
+                (token_hash,),
+            )
+            row = cur.fetchone()
+            if not row:
+                return False
+            if row["used_at"] is not None:
+                return False
+            try:
+                exp_dt = datetime.fromisoformat(row["expires_at"])
+                if exp_dt.tzinfo is None:
+                    exp_dt = exp_dt.replace(tzinfo=timezone.utc)
+            except Exception:
+                return False
+            if exp_dt <= now_dt:
+                return False
+
+            upd = conn.execute(
+                "UPDATE setup_tokens SET used_at = ? WHERE token_hash = ? AND used_at IS NULL",
+                (now_str, token_hash),
+            )
+            return upd.rowcount > 0
+
+    def has_active_setup_token(self) -> bool:
+        """Return True if an unexpired and unused setup token exists."""
+        conn = self._get_conn()
+        now_str = datetime.now(timezone.utc).isoformat()
+        cur = conn.execute(
+            "SELECT count(*) FROM setup_tokens WHERE used_at IS NULL AND expires_at > ?",
+            (now_str,),
+        )
+        return int(cur.fetchone()[0]) > 0
+
+    def invalidate_all_setup_tokens(self) -> None:
+        """Invalidate all pending setup tokens."""
+        conn = self._get_conn()
+        now_str = datetime.now(timezone.utc).isoformat()
+        with conn:
+            conn.execute(
+                "UPDATE setup_tokens SET used_at = ? WHERE used_at IS NULL",
+                (now_str,),
+            )
+

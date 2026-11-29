@@ -37,6 +37,7 @@ from app.models import (
 from app.services.auth import (
     generate_csrf_token,
     hash_password,
+    hash_setup_token,
     validate_email_format,
     validate_password_strength,
     validate_username,
@@ -323,13 +324,276 @@ def _get_or_create_csrf_token(request: Request) -> str:
 # Authentication UI Routes (Login / Logout) & Protected Media
 # ---------------------------------------------------------------------------
 
-@app.get("/ui/login", response_class=HTMLResponse)
-async def ui_login_page(request: Request, next: Optional[str] = None):
-    """Render dashboard login form with rate limiting and first-time setup guidance."""
+# ---------------------------------------------------------------------------
+# First-Time Administrator Onboarding (CLI Setup Token Protected)
+# ---------------------------------------------------------------------------
+
+@app.get("/ui/setup", response_class=HTMLResponse)
+async def ui_setup_page(request: Request):
+    """
+    Render dedicated first-time administrator onboarding interface.
+    Permanently disabled once an administrator account exists.
+    """
     cfg: Settings = getattr(request.app.state, "settings", settings)
     store: Optional[BaseStore] = getattr(request.app.state, "store", None)
-    is_first_time_setup = (store.count_users() == 0) if store else False
+    admin_exists = (store.count_users() > 0) if store else False
+
+    if admin_exists:
+        return RedirectResponse(
+            url="/ui/login?msg=Setup+has+already+been+completed.+Please+sign+in.",
+            status_code=status.HTTP_303_SEE_OTHER,
+        )
+
+    if _get_session_user(request):
+        return RedirectResponse(url="/ui/bills", status_code=status.HTTP_303_SEE_OTHER)
+
+    try:
+        check_rate_limit(
+            request,
+            scope="setup",
+            max_requests=cfg.rate_limit_login_per_minute * 2,
+            enabled=cfg.rate_limit_enabled,
+        )
+    except HTTPException as exc:
+        return templates.TemplateResponse(
+            request=request,
+            name="setup.html",
+            context={
+                "csrf_token": "",
+                "error": exc.detail,
+                "username": "",
+                "email": "",
+                "setup_token": "",
+            },
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            headers={"Retry-After": exc.headers.get("Retry-After", "60") if exc.headers else "60"},
+        )
+
+    csrf_token = _get_or_create_csrf_token(request)
+    prefill_token = request.query_params.get("token", "")
+    return templates.TemplateResponse(
+        request=request,
+        name="setup.html",
+        context={
+            "csrf_token": csrf_token,
+            "error": None,
+            "username": "",
+            "email": "",
+            "setup_token": prefill_token,
+        },
+    )
+
+
+@app.post("/ui/setup", response_class=HTMLResponse)
+async def ui_setup_submit(
+    request: Request,
+    username: str = Form(...),
+    email: str = Form(...),
+    setup_token: str = Form(...),
+    password: str = Form(...),
+    confirm_password: str = Form(...),
+    csrf_token: str = Form(""),
+):
+    """
+    Process first-time administrator account creation.
+    Requires a valid, unexpired, single-use token generated locally via CLI.
+    """
+    cfg: Settings = getattr(request.app.state, "settings", settings)
+    store: Optional[BaseStore] = getattr(request.app.state, "store", None)
+    admin_exists = (store.count_users() > 0) if store else False
+
+    if admin_exists:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Setup is permanently locked. An administrator account already exists.",
+        )
+
+    # 1. Rate limiting
+    try:
+        check_rate_limit(
+            request,
+            scope="setup",
+            max_requests=cfg.rate_limit_login_per_minute,
+            enabled=cfg.rate_limit_enabled,
+        )
+    except HTTPException as exc:
+        return templates.TemplateResponse(
+            request=request,
+            name="setup.html",
+            context={
+                "csrf_token": _get_or_create_csrf_token(request),
+                "error": exc.detail,
+                "username": username,
+                "email": email,
+                "setup_token": setup_token,
+            },
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            headers={"Retry-After": exc.headers.get("Retry-After", "60") if exc.headers else "60"},
+        )
+
+    # 2. Anti-CSRF verification
+    session_csrf = request.session.get("csrf_token") if hasattr(request, "session") else None
+    if not verify_csrf_token(session_csrf, csrf_token):
+        return templates.TemplateResponse(
+            request=request,
+            name="setup.html",
+            context={
+                "csrf_token": _get_or_create_csrf_token(request),
+                "error": "Invalid or expired session security token. Please try again.",
+                "username": username,
+                "email": email,
+                "setup_token": setup_token,
+            },
+            status_code=status.HTTP_403_FORBIDDEN,
+        )
+
+    # 3. Setup Token Verification & Consumption
+    token_clean = setup_token.strip().upper()
+    token_h = hash_setup_token(token_clean)
+    if not (store and store.verify_and_consume_setup_token(token_h)):
+        return templates.TemplateResponse(
+            request=request,
+            name="setup.html",
+            context={
+                "csrf_token": _get_or_create_csrf_token(request),
+                "error": "Invalid or expired setup token. Generate a new token by running 'python -m app.cli setup-token' in your server console.",
+                "username": username,
+                "email": email,
+                "setup_token": setup_token,
+            },
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+    # 4. Username validation
+    valid_u, u_err = validate_username(username)
+    if not valid_u:
+        return templates.TemplateResponse(
+            request=request,
+            name="setup.html",
+            context={
+                "csrf_token": _get_or_create_csrf_token(request),
+                "error": u_err,
+                "username": username,
+                "email": email,
+                "setup_token": setup_token,
+            },
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+    if store and store.get_user_by_username(username.strip()):
+        return templates.TemplateResponse(
+            request=request,
+            name="setup.html",
+            context={
+                "csrf_token": _get_or_create_csrf_token(request),
+                "error": f"Username '{username.strip()}' is already taken.",
+                "username": username,
+                "email": email,
+                "setup_token": setup_token,
+            },
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+    # 5. Email validation
+    valid_e, e_err = validate_email_format(email)
+    if not valid_e:
+        return templates.TemplateResponse(
+            request=request,
+            name="setup.html",
+            context={
+                "csrf_token": _get_or_create_csrf_token(request),
+                "error": e_err,
+                "username": username,
+                "email": email,
+                "setup_token": setup_token,
+            },
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+    if store and store.get_user_by_email(email.strip()):
+        return templates.TemplateResponse(
+            request=request,
+            name="setup.html",
+            context={
+                "csrf_token": _get_or_create_csrf_token(request),
+                "error": f"Email '{email.strip()}' is already registered.",
+                "username": username,
+                "email": email,
+                "setup_token": setup_token,
+            },
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+    # 6. Password validation & confirmation match
+    if password != confirm_password:
+        return templates.TemplateResponse(
+            request=request,
+            name="setup.html",
+            context={
+                "csrf_token": _get_or_create_csrf_token(request),
+                "error": "Passwords do not match. Please re-enter your password.",
+                "username": username,
+                "email": email,
+                "setup_token": setup_token,
+            },
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+    valid_p, p_err = validate_password_strength(password)
+    if not valid_p:
+        return templates.TemplateResponse(
+            request=request,
+            name="setup.html",
+            context={
+                "csrf_token": _get_or_create_csrf_token(request),
+                "error": p_err,
+                "username": username,
+                "email": email,
+                "setup_token": setup_token,
+            },
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+    # 7. Persist Administrator Account in SQLite
+    p_hash = hash_password(password)
+    new_user = User(
+        user_id=f"usr_{secrets.token_hex(8)}",
+        username=username.strip(),
+        email=email.strip().lower(),
+        password_hash=p_hash,
+        role="admin",
+    )
+    if store:
+        store.insert_user(new_user)
+        store.invalidate_all_setup_tokens()
+
+    login_tracker.reset()
+    logger.info("First-time administrator successfully provisioned: username=%r (email=%r)", new_user.username, new_user.email)
+
+    return RedirectResponse(
+        url="/ui/login?msg=Administrator+account+created+successfully.+Please+sign+in.",
+        status_code=status.HTTP_303_SEE_OTHER,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Authentication UI Routes (Login / Logout) & Protected Media
+# ---------------------------------------------------------------------------
+
+@app.get("/ui/login", response_class=HTMLResponse)
+async def ui_login_page(request: Request, next: Optional[str] = None):
+    """
+    Render standard dashboard login form.
+    Redirects to /ui/setup if no administrator exists and no environment credentials are set.
+    """
+    cfg: Settings = getattr(request.app.state, "settings", settings)
+    store: Optional[BaseStore] = getattr(request.app.state, "store", None)
+    has_env_credentials = bool(cfg.dashboard_password or cfg.dashboard_password_hash)
+    is_first_time_setup = (store.count_users() == 0 and not has_env_credentials) if store else False
     msg = request.query_params.get("msg")
+
+    if is_first_time_setup:
+        return RedirectResponse(url="/ui/setup", status_code=status.HTTP_303_SEE_OTHER)
 
     try:
         check_rate_limit(
@@ -346,8 +610,6 @@ async def ui_login_page(request: Request, next: Optional[str] = None):
                 "csrf_token": "",
                 "next_url": next,
                 "error": exc.detail,
-                "is_first_time_setup": is_first_time_setup,
-                "allow_registration": is_first_time_setup,
                 "message": msg,
             },
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -356,6 +618,7 @@ async def ui_login_page(request: Request, next: Optional[str] = None):
 
     if _get_session_user(request):
         return RedirectResponse(url=next or "/ui/bills", status_code=status.HTTP_303_SEE_OTHER)
+
     csrf_token = _get_or_create_csrf_token(request)
     return templates.TemplateResponse(
         request=request,
@@ -364,8 +627,6 @@ async def ui_login_page(request: Request, next: Optional[str] = None):
             "csrf_token": csrf_token,
             "next_url": next,
             "error": None,
-            "is_first_time_setup": is_first_time_setup,
-            "allow_registration": is_first_time_setup,
             "message": msg,
         },
     )
@@ -382,8 +643,8 @@ async def ui_login_submit(
     """Process dashboard login credentials, enforce brute-force protection, and set cookie."""
     cfg: Settings = getattr(request.app.state, "settings", settings)
     store: Optional[BaseStore] = getattr(request.app.state, "store", None)
-    is_first_time_setup = (store.count_users() == 0) if store else False
     client_ip = get_client_ip(request)
+
     lockout_key = f"{username.strip().lower()}:{client_ip}"
 
     # 1. Enforce rate limiting on login endpoint
@@ -403,8 +664,6 @@ async def ui_login_submit(
                 "next_url": next,
                 "error": exc.detail,
                 "username": username,
-                "is_first_time_setup": is_first_time_setup,
-                "allow_registration": is_first_time_setup,
             },
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             headers={"Retry-After": exc.headers.get("Retry-After", "60") if exc.headers else "60"},
@@ -422,8 +681,6 @@ async def ui_login_submit(
                 "next_url": next,
                 "error": f"Account temporarily locked due to repeated failed login attempts. Please retry in {retry_after} seconds.",
                 "username": username,
-                "is_first_time_setup": is_first_time_setup,
-                "allow_registration": is_first_time_setup,
             },
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             headers={"Retry-After": str(retry_after)},
@@ -440,8 +697,6 @@ async def ui_login_submit(
                 "next_url": next,
                 "error": "Invalid or expired CSRF token",
                 "username": username,
-                "is_first_time_setup": is_first_time_setup,
-                "allow_registration": is_first_time_setup,
             },
             status_code=status.HTTP_403_FORBIDDEN,
         )
@@ -462,7 +717,6 @@ async def ui_login_submit(
         user_id = db_user.user_id
         user_role = db_user.role
     elif store and store.count_users() == 0:
-        # Fallback to config settings strictly when NO database users exist (backward compatibility for test suites)
         expected_username = cfg.dashboard_username or "admin"
         expected_cred = cfg.dashboard_password_hash or cfg.dashboard_password
         valid_user = hmac.compare_digest(username.strip(), expected_username.strip())
@@ -494,8 +748,6 @@ async def ui_login_submit(
                 "next_url": next,
                 "error": err_msg,
                 "username": username,
-                "is_first_time_setup": is_first_time_setup,
-                "allow_registration": is_first_time_setup,
             },
             status_code=status_code,
             headers=headers,
@@ -521,10 +773,10 @@ async def ui_login_submit(
 async def ui_register_page(request: Request):
     """
     Public web registration is permanently disabled.
-    Administrators must be provisioned via the secure local CLI: python -m app.cli create-admin.
+    Administrators must be provisioned via the secure setup portal (/ui/setup) with a CLI token.
     """
     return RedirectResponse(
-        url="/ui/login?msg=Public+web+registration+is+disabled.+Run+'python+-m+app.cli+create-admin'+in+your+server+terminal.",
+        url="/ui/login?msg=Public+registration+is+disabled.+Use+the+secure+setup+portal.",
         status_code=status.HTTP_303_SEE_OTHER,
     )
 
@@ -534,8 +786,9 @@ async def ui_register_submit(request: Request):
     """Reject public web registration attempts."""
     raise HTTPException(
         status_code=status.HTTP_403_FORBIDDEN,
-        detail="Public web registration is disabled. Administrator provisioning is restricted to the local CLI ('python -m app.cli create-admin').",
+        detail="Public web registration is disabled. Administrator provisioning requires authorized onboarding via /ui/setup with a CLI setup token.",
     )
+
 
 
 @app.get("/ui/account", response_class=HTMLResponse)
