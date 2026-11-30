@@ -336,20 +336,28 @@
     }
 
     .invoice-img-wrap {
-      max-height: 400px;
+      max-height: 440px;
       overflow: auto;
       display: flex;
       justify-content: center;
-      background: #f1f5f9;
-      padding: 12px;
+      align-items: center;
+      background: #0f172a;
+      padding: 16px;
+      user-select: none;
+      cursor: grab;
+    }
+
+    .invoice-img-wrap:active {
+      cursor: grabbing;
     }
 
     .invoice-img-wrap img {
       max-width: 100%;
       height: auto;
       border-radius: 4px;
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
-      transition: transform 0.2s ease;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+      transition: transform 0.15s ease, filter 0.2s ease;
+      transform-origin: center center;
     }
 
     .viewer-toolbar {
@@ -359,6 +367,8 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
       font-size: 12px;
       color: var(--text-muted);
     }
@@ -367,16 +377,44 @@
       background: #ffffff;
       border: 1px solid var(--border);
       border-radius: 6px;
-      padding: 4px 8px;
+      padding: 4px 9px;
       font-size: 11.5px;
       font-weight: 600;
       cursor: pointer;
       color: var(--text-body);
+      transition: all 0.15s ease;
     }
 
     .viewer-btn:hover {
       background: var(--surface-subtle);
       color: var(--text-main);
+      border-color: var(--border-dark);
+    }
+
+    .btn-batch-apply {
+      background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+      color: #ffffff;
+      border: none;
+      padding: 5px 12px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      box-shadow: 0 2px 6px rgba(5, 150, 105, 0.25);
+      transition: all 0.15s ease;
+    }
+
+    .btn-batch-apply:hover {
+      background: linear-gradient(135deg, #059669 0%, #047857 100%);
+      transform: translateY(-1px);
+      box-shadow: 0 4px 10px rgba(5, 150, 105, 0.35);
+    }
+
+    .btn-batch-apply:active {
+      transform: translateY(0);
     }
 
     /* DIGITAL TAX INVOICE CARD (WHEN NO DIRECT IMAGE AVAILABLE) */
@@ -867,11 +905,16 @@
               <img src="{{ image_url }}" alt="Bill Image" id="billImagePreview">
             </div>
             <div class="viewer-toolbar">
-              <span>Zoom & Inspection</span>
-              <div style="display:flex; gap:6px;">
-                <button type="button" class="viewer-btn" onclick="zoomImg(1.2)">+ Zoom In</button>
-                <button type="button" class="viewer-btn" onclick="zoomImg(0.8)">- Zoom Out</button>
-                <button type="button" class="viewer-btn" onclick="resetImg()">Reset</button>
+              <div style="display:flex; align-items:center; gap:8px;">
+                <span style="font-weight:600; font-size:11.5px; color:var(--text-muted);">Inspection Canvas</span>
+                <span id="zoomLevelIndicator" style="font-size:11px; font-family:var(--font-mono); color:var(--text-muted); background:#f1f5f9; padding:2px 6px; border-radius:4px;">100%</span>
+              </div>
+              <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
+                <button type="button" class="viewer-btn" onclick="zoomImg(1.2)" title="Zoom in (+)">🔍+ In</button>
+                <button type="button" class="viewer-btn" onclick="zoomImg(0.8)" title="Zoom out (-)">🔍- Out</button>
+                <button type="button" class="viewer-btn" onclick="rotateImg(90)" title="Rotate 90° Clockwise (Alt+R)">🔄 Rotate</button>
+                <button type="button" class="viewer-btn" id="btnContrastToggle" onclick="toggleContrast()" title="Enhance contrast for faded receipts (Alt+C)">🌓 Contrast</button>
+                <button type="button" class="viewer-btn" onclick="resetImg()" title="Reset canvas view">Reset</button>
               </div>
             </div>
           </div>
@@ -1023,9 +1066,9 @@
               <div class="form-group">
                 <label>Header Verified <span class="req">*</span></label>
                 <select name="header_verified" required>
-                  <option value="YES" {% if bill.header_verified and bill.header_verified.value=='YES' %}selected{%
+                  <option value="YES" {% if bill.header_verified and (bill.header_verified.value=='YES' if bill.header_verified.value is defined else bill.header_verified=='YES') %}selected{%
                     endif %}>YES (Confirmed from Image)</option>
-                  <option value="NO" {% if not bill.header_verified or bill.header_verified.value=='NO' %}selected{%
+                  <option value="NO" {% if not bill.header_verified or (bill.header_verified.value=='NO' if bill.header_verified.value is defined else bill.header_verified=='NO') %}selected{%
                     endif %}>NO (Unverified)</option>
                 </select>
               </div>
@@ -1034,12 +1077,17 @@
 
           <!-- STEP 2: SKU NORMALIZATION & RECEIVED UNITS -->
           <div class="panel-card">
-            <div class="panel-header">
-              <h2 class="panel-title">
-                <span class="panel-step">2</span>
-                SKU Normalization & Received Units
-              </h2>
-              <span class="panel-sub">Integer Paise / Unit</span>
+            <div class="panel-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+              <div style="display:flex; align-items:center; gap:8px;">
+                <h2 class="panel-title" style="margin:0;">
+                  <span class="panel-step">2</span>
+                  SKU Normalization & Received Units
+                </h2>
+                <span class="panel-sub">Integer Paise / Unit</span>
+              </div>
+              <button type="button" class="btn-batch-apply" id="btnAcceptAllAI" onclick="acceptAllAISuggestions()" title="Automatically accept all AI SKU suggestions (Alt+A)">
+                ✨ Accept All AI Suggestions
+              </button>
             </div>
 
             <p style="color: var(--text-muted); font-size: 13px; margin: 0 0 14px 0;">
@@ -1085,10 +1133,14 @@
                   {% if suggestions and suggestions.get(ln.review_id) and not ln.sku %}
                   {% set sug = suggestions[ln.review_id] %}
                   <div
+                    class="ai-sug-pill"
+                    data-ai-suggested-sku="{{ sug.sku }}"
+                    data-target-select="sku_select_{{ ln.review_id }}"
+                    data-target-check="rev_{{ ln.review_id }}"
                     style="font-size:11.5px; color:var(--text-muted); margin-top:5px; display:flex; align-items:center; justify-content:space-between; gap:6px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:6px; padding:4px 8px;">
                     <span>AI Suggestion: <strong>{{ sug.sku }}</strong> ({{ sug.confidence }}% match)</span>
                     <button type="button"
-                      onclick="document.getElementById('sku_select_{{ ln.review_id }}').value='{{ sug.sku }}'; this.parentElement.style.display='none'; updateReconciliation();"
+                      onclick="document.getElementById('sku_select_{{ ln.review_id }}').value='{{ sug.sku }}'; this.parentElement.style.display='none'; document.getElementById('rev_{{ ln.review_id }}').checked=true; updateReconciliation();"
                       style="background:#2563eb; color:#fff; border:none; padding:2px 8px; border-radius:4px; font-size:10.5px; font-weight:600; cursor:pointer;">
                       Apply Suggestion
                     </button>
@@ -1113,7 +1165,7 @@
 
               <div class="item-review-check">
                 <input type="checkbox" id="rev_{{ ln.review_id }}" name="reviewed_{{ ln.review_id }}" value="YES" {% if
-                  ln.reviewed.value=='YES' %}checked{% endif %}>
+                  ln.reviewed and (ln.reviewed.value=='YES' if ln.reviewed.value is defined else ln.reviewed=='YES') %}checked{% endif %}>
                 <label for="rev_{{ ln.review_id }}"
                   style="font-size: 12.5px; text-transform: none; font-weight: 500; cursor: pointer;">
                   Mark item verified & mapped
@@ -1290,24 +1342,236 @@
     // Run reconciliation on page load
     updateReconciliation();
 
-    // Image Zoom Logic
+    // ==========================================
+    // INSPECTION CANVAS & SMART TOOLS (FEATURE 1)
+    // ==========================================
     let currentZoom = 1;
-    function zoomImg(factor) {
+    let currentRotation = 0;
+    let isContrastEnhanced = false;
+    let panX = 0;
+    let panY = 0;
+    let isDragging = false;
+    let dragStartX = 0;
+    let dragStartY = 0;
+
+    function applyImgTransform() {
       const img = document.getElementById('billImagePreview');
-      if (img) {
-        currentZoom *= factor;
-        if (currentZoom < 0.5) currentZoom = 0.5;
-        if (currentZoom > 3) currentZoom = 3;
-        img.style.transform = `scale(${currentZoom})`;
+      const indicator = document.getElementById('zoomLevelIndicator');
+      const contrastBtn = document.getElementById('btnContrastToggle');
+      if (!img) return;
+
+      img.style.transform = `translate(${panX}px, ${panY}px) scale(${currentZoom}) rotate(${currentRotation}deg)`;
+      
+      if (indicator) {
+        indicator.textContent = `${Math.round(currentZoom * 100)}%` + (currentRotation ? ` · ${currentRotation}°` : '');
+      }
+
+      if (isContrastEnhanced) {
+        img.style.filter = 'contrast(180%) brightness(108%) grayscale(100%)';
+        if (contrastBtn) {
+          contrastBtn.style.background = '#0284c7';
+          contrastBtn.style.color = '#ffffff';
+          contrastBtn.style.borderColor = '#0284c7';
+        }
+      } else {
+        img.style.filter = 'none';
+        if (contrastBtn) {
+          contrastBtn.style.background = '#ffffff';
+          contrastBtn.style.color = 'var(--text-body)';
+          contrastBtn.style.borderColor = 'var(--border)';
+        }
       }
     }
 
+    function zoomImg(factor) {
+      currentZoom *= factor;
+      if (currentZoom < 0.4) currentZoom = 0.4;
+      if (currentZoom > 4.0) currentZoom = 4.0;
+      applyImgTransform();
+    }
+
+    function rotateImg(deg) {
+      currentRotation = (currentRotation + deg) % 360;
+      applyImgTransform();
+    }
+
+    function toggleContrast() {
+      isContrastEnhanced = !isContrastEnhanced;
+      applyImgTransform();
+      showToast(isContrastEnhanced ? 'High-contrast mode enabled (optimized for faded receipts)' : 'Standard image view restored', 'info');
+    }
+
     function resetImg() {
-      const img = document.getElementById('billImagePreview');
-      if (img) {
-        currentZoom = 1;
-        img.style.transform = 'scale(1)';
+      currentZoom = 1;
+      currentRotation = 0;
+      isContrastEnhanced = false;
+      panX = 0;
+      panY = 0;
+      applyImgTransform();
+      showToast('Canvas view reset', 'info');
+    }
+
+    // Pan & Drag on canvas wrapper
+    const imgWrap = document.getElementById('imgViewerWrap');
+    if (imgWrap) {
+      imgWrap.addEventListener('mousedown', function (e) {
+        // Only drag if left click
+        if (e.button !== 0) return;
+        isDragging = true;
+        dragStartX = e.clientX - panX;
+        dragStartY = e.clientY - panY;
+        imgWrap.style.cursor = 'grabbing';
+      });
+
+      window.addEventListener('mousemove', function (e) {
+        if (!isDragging) return;
+        panX = e.clientX - dragStartX;
+        panY = e.clientY - dragStartY;
+        applyImgTransform();
+      });
+
+      window.addEventListener('mouseup', function () {
+        if (isDragging) {
+          isDragging = false;
+          if (imgWrap) imgWrap.style.cursor = 'grab';
+        }
+      });
+
+      // Mouse wheel zoom inside viewer
+      imgWrap.addEventListener('wheel', function (e) {
+        e.preventDefault();
+        if (e.deltaY < 0) {
+          zoomImg(1.15);
+        } else {
+          zoomImg(0.85);
+        }
+      }, { passive: false });
+    }
+
+    // ==========================================
+    // 1-CLICK BATCH AI SUGGESTION ACCEPTOR
+    // ==========================================
+    function acceptAllAISuggestions() {
+      const pills = document.querySelectorAll('.ai-sug-pill[data-ai-suggested-sku]');
+      if (!pills || pills.length === 0) {
+        showToast('All items are already normalized or have no pending AI suggestions.', 'info');
+        return;
       }
+
+      let acceptedCount = 0;
+      pills.forEach(pill => {
+        if (pill.style.display === 'none') return;
+        const sku = pill.getAttribute('data-ai-suggested-sku');
+        const selectId = pill.getAttribute('data-target-select');
+        const checkId = pill.getAttribute('data-target-check');
+
+        const selectEl = document.getElementById(selectId);
+        const checkEl = document.getElementById(checkId);
+
+        if (selectEl && sku) {
+          selectEl.value = sku;
+          acceptedCount++;
+        }
+        if (checkEl) {
+          checkEl.checked = true;
+        }
+        pill.style.display = 'none';
+      });
+
+      if (acceptedCount > 0) {
+        updateReconciliation();
+        showToast(`✨ Automatically accepted ${acceptedCount} AI SKU suggestions!`, 'success');
+      } else {
+        showToast('No pending AI suggestions found to apply.', 'info');
+      }
+    }
+
+    // ==========================================
+    // REVIEWER KEYBOARD SHORTCUTS
+    // ==========================================
+    window.addEventListener('keydown', function (e) {
+      // Don't trigger shortcuts if user is typing inside an input or textarea
+      const tag = (e.target.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') {
+        // Still allow Ctrl+Enter inside inputs
+        if (!(e.ctrlKey && e.key === 'Enter')) return;
+      }
+
+      // Ctrl + Enter: Submit approval form
+      if (e.ctrlKey && e.key === 'Enter') {
+        e.preventDefault();
+        const form = document.getElementById('approvalForm');
+        if (form) {
+          form.requestSubmit ? form.requestSubmit() : form.submit();
+        }
+      }
+
+      // Alt + A: Accept all suggestions
+      if (e.altKey && (e.key === 'a' || e.key === 'A')) {
+        e.preventDefault();
+        acceptAllAISuggestions();
+      }
+
+      // Alt + R: Rotate image 90 deg
+      if (e.altKey && (e.key === 'r' || e.key === 'R')) {
+        e.preventDefault();
+        rotateImg(90);
+      }
+
+      // Alt + C: Toggle high contrast
+      if (e.altKey && (e.key === 'c' || e.key === 'C')) {
+        e.preventDefault();
+        toggleContrast();
+      }
+    });
+
+    // ==========================================
+    // LIGHTWEIGHT FLOATING TOAST NOTIFICATION
+    // ==========================================
+    function showToast(message, type = 'info') {
+      let toast = document.getElementById('liveAppToast');
+      if (!toast) {
+        toast = document.createElement('div');
+        toast.id = 'liveAppToast';
+        toast.style.position = 'fixed';
+        toast.style.bottom = '24px';
+        toast.style.right = '24px';
+        toast.style.zIndex = '9999';
+        toast.style.padding = '12px 20px';
+        toast.style.borderRadius = '8px';
+        toast.style.fontSize = '13px';
+        toast.style.fontWeight = '500';
+        toast.style.boxShadow = '0 10px 25px -5px rgba(0, 0, 0, 0.2), 0 8px 10px -6px rgba(0, 0, 0, 0.1)';
+        toast.style.transition = 'all 0.25s cubic-bezier(0.16, 1, 0.3, 1)';
+        toast.style.display = 'flex';
+        toast.style.alignItems = 'center';
+        toast.style.gap = '8px';
+        document.body.appendChild(toast);
+      }
+
+      if (type === 'success') {
+        toast.style.background = '#065f46';
+        toast.style.color = '#ffffff';
+        toast.style.border = '1px solid #059669';
+      } else if (type === 'danger') {
+        toast.style.background = '#991b1b';
+        toast.style.color = '#ffffff';
+        toast.style.border = '1px solid #dc2626';
+      } else {
+        toast.style.background = '#1e293b';
+        toast.style.color = '#f8fafc';
+        toast.style.border = '1px solid #334155';
+      }
+
+      toast.textContent = message;
+      toast.style.opacity = '1';
+      toast.style.transform = 'translateY(0)';
+
+      if (window.toastTimer) clearTimeout(window.toastTimer);
+      window.toastTimer = setTimeout(() => {
+        toast.style.opacity = '0';
+        toast.style.transform = 'translateY(12px)';
+      }, 3200);
     }
   </script>
 </body>
