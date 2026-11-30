@@ -1366,6 +1366,143 @@
       color: var(--text-muted);
       font-size: 12.5px;
     }
+
+    /* =========================================================
+       PRINT STYLES: EOD PURCHASE LEDGER & RECONCILIATION SHEET
+       ========================================================= */
+    .print-only-header {
+      display: none;
+    }
+
+    @media print {
+      @page {
+        size: A4 portrait;
+        margin: 12mm 10mm;
+      }
+
+      body {
+        background: #ffffff !important;
+        color: #000000 !important;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+        font-size: 10pt !important;
+      }
+
+      /* Hide non-printable navigation, buttons, modals, and decorations */
+      .app-sidebar,
+      .app-topbar,
+      .sidebar-backdrop,
+      .no-print,
+      .btn,
+      .filter-pills,
+      .search-input-box,
+      .modal-backdrop,
+      .app-footer,
+      #commandPaletteModal,
+      #exportModal,
+      #demoBillModal,
+      .toast,
+      .kpi-grid,
+      .kpi-grid-5,
+      .analytics-grid,
+      .kpi-icon-wrap,
+      .kpi-icon-badge,
+      .card-header-bar > div:last-child {
+        display: none !important;
+      }
+
+      .app-layout {
+        display: block !important;
+      }
+
+      .app-main {
+        margin: 0 !important;
+        padding: 0 !important;
+        max-width: 100% !important;
+      }
+
+      .main-content {
+        padding: 0 !important;
+      }
+
+      .content-card {
+        border: none !important;
+        box-shadow: none !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        background: transparent !important;
+      }
+
+      /* Print Header */
+      .print-only-header {
+        display: block !important;
+        margin-bottom: 14px;
+        padding-bottom: 10px;
+        border-bottom: 2px solid #0f172a;
+      }
+
+      .print-title {
+        font-size: 16pt;
+        font-weight: 800;
+        color: #0f172a;
+        margin: 0 0 2px 0;
+      }
+
+      .print-meta {
+        font-size: 9pt;
+        color: #475569;
+        display: flex;
+        justify-content: space-between;
+      }
+
+      /* Clean Data Table for Paper */
+      .table-responsive {
+        overflow: visible !important;
+      }
+
+      .data-table {
+        width: 100% !important;
+        border-collapse: collapse !important;
+        font-size: 8.5pt !important;
+      }
+
+      .data-table th {
+        background: #f1f5f9 !important;
+        color: #0f172a !important;
+        border: 1px solid #cbd5e1 !important;
+        padding: 5px 6px !important;
+        font-weight: 700 !important;
+        text-transform: uppercase !important;
+        font-size: 7.5pt !important;
+      }
+
+      .data-table td {
+        border: 1px solid #e2e8f0 !important;
+        padding: 5px 6px !important;
+        color: #1e293b !important;
+      }
+
+      .status-pill {
+        border: 1px solid #94a3b8 !important;
+        background: transparent !important;
+        color: #0f172a !important;
+        padding: 1px 4px !important;
+        font-size: 7.5pt !important;
+      }
+
+      .status-dot {
+        display: none !important;
+      }
+
+      .bill-code {
+        font-family: monospace !important;
+        font-size: 8pt !important;
+      }
+
+      .currency-val {
+        font-weight: 700 !important;
+        text-align: right !important;
+      }
+    }
   </style>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 </head>
@@ -1720,6 +1857,12 @@
           </div>
 
           <div style="display:flex; align-items:center; gap:8px;">
+            <button type="button" onclick="window.print()" class="btn btn-secondary no-print" title="Print End-of-Day (EOD) Purchase Ledger Sheet" style="font-size:12px; padding:6px 12px; display:inline-flex; align-items:center; gap:5px; font-weight:600;">
+              <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"></path>
+              </svg>
+              Print EOD Ledger
+            </button>
             <button type="button" onclick="openExportModal()" class="btn btn-secondary" title="Accounting & Tax Export Center" style="font-size:12px; padding:6px 12px; display:inline-flex; align-items:center; gap:5px; font-weight:600;">
               <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
@@ -1732,6 +1875,25 @@
             <a href="/ui/export/tally" class="btn btn-secondary" title="Direct download Tally XML" style="font-size:12px; padding:6px 10px; display:inline-flex; align-items:center; gap:4px;">
               Tally XML
             </a>
+          </div>
+        </div>
+
+        <!-- PRINT-ONLY HEADER FOR EOD RECONCILIATION -->
+        <div class="print-only-header">
+          <div style="display:flex; justify-content:space-between; align-items:flex-start;">
+            <div>
+              <div class="print-title">KiranaIQ — Daily Purchase Inward Ledger</div>
+              <div style="font-size: 10pt; color: #475569;">Daily Inward Verification & Supplier Goods Received Note (GRN) Summary</div>
+            </div>
+            <div style="text-align: right;">
+              <div style="font-weight: 700; font-size: 11pt;">STORE RECONCILIATION SHEET</div>
+              <div style="font-size: 9pt; color: #64748b;">Status: <strong>{{ status_filter }}</strong></div>
+            </div>
+          </div>
+          <div class="print-meta" style="margin-top: 10px; padding-top: 8px; border-top: 1px dashed #cbd5e1;">
+            <span><strong>Total Inward Vouchers:</strong> {{ bills|length }} records</span>
+            <span><strong>Export Timestamp:</strong> Live KiranaIQ System</span>
+            <span><strong>Sign-Off:</strong> _______________________ (Manager / Owner)</span>
           </div>
         </div>
 
@@ -1770,7 +1932,7 @@
                 <th>Supplier (Extracted)</th>
                 <th>Invoice No</th>
                 <th style="text-align: right;">Net Total (INR)</th>
-                <th style="text-align: center;">Action</th>
+                <th class="no-print" style="text-align: center;">Action</th>
               </tr>
             </thead>
             <tbody>
@@ -1817,7 +1979,7 @@
                     <span style="color: var(--text-dim);">-</span>
                   {% endif %}
                 </td>
-                <td style="text-align: right; white-space: nowrap;">
+                <td class="no-print" style="text-align: right; white-space: nowrap;">
                   <div style="display:inline-flex; align-items:center; gap:6px;">
                     {% if b.status.value in ('SCANNING', 'QUEUED') or (b.notes and 'error' in b.notes|lower) %}
                     <form action="/ui/bills/{{ b.bill_id }}/retry" method="POST" style="margin:0;">
@@ -1979,7 +2141,7 @@
                 <td style="font-family:var(--font-mono); font-size:12px; color:var(--text-muted);">
                   {{ a.wamid or '-' }}
                 </td>
-                <td style="text-align: right; white-space: nowrap;">
+                <td class="no-print" style="text-align: right; white-space: nowrap;">
                   <button type="button" class="btn btn-secondary" onclick="openNegotiationModal('{{ a.alert_id }}')" style="font-size:11.5px; padding:4px 9px; color:#16a34a; border-color:#86efac; background:#f0fdf4; display:inline-flex; align-items:center; gap:4px; font-weight:600;">
                     <svg width="12" height="12" fill="currentColor" viewBox="0 0 24 24">
                       <path d="M12.031 2C6.496 2 2 6.496 2 12.031c0 1.953.563 3.773 1.531 5.313L2 22l4.828-1.5a10.015 10.015 0 005.203 1.531c5.535 0 10.031-4.496 10.031-10.031S17.566 2 12.031 2z"></path>
@@ -2879,6 +3041,7 @@
       
       { id: "act_upload", title: "Upload New Invoice", subtitle: "Inward paper or digital receipt image", category: "Actions", icon: "📤", action: () => { closeCommandPalette(); openUploadModal(); } },
       { id: "act_playground", title: "Test Demo Invoices (Playground)", subtitle: "1-Click test samples: Metro, Mandi & Distributor", category: "Actions", icon: "🧪", action: () => { closeCommandPalette(); openUploadModal(); } },
+      { id: "act_print_ledger", title: "Print Purchase Ledger (EOD Reconciliation)", subtitle: "Print-ready A4 daily purchase reconciliation sheet", category: "Actions", icon: "🖨️", action: () => { closeCommandPalette(); window.print(); } },
       { id: "act_export_tally", title: "Export Tally Prime XML", subtitle: "Download purchase vouchers ready for Tally Prime", category: "Export", icon: "📥", action: () => window.location.href = "/ui/export/tally" },
       { id: "act_export_csv", title: "Export Excel CSV", subtitle: "Download raw purchase transactions spreadsheet", category: "Export", icon: "📥", action: () => window.location.href = "/ui/export/csv" },
       { id: "act_export_hub", title: "Accounting Export Center", subtitle: "Open Tally & Excel export center dialog", category: "Export", icon: "📊", action: () => { closeCommandPalette(); openExportModal(); } },
