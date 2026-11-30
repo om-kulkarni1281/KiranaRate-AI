@@ -1132,6 +1132,56 @@ async def ui_bills_dashboard(
                 "purchases": p_list,
             })
 
+    # Supplier Intelligence & Performance Scorecards (Feature C)
+    supplier_scorecards = []
+    supplier_leak_counts = {}
+    for a in alerts:
+        sup_key = getattr(a, "high_supplier", "")
+        supplier_leak_counts[sup_key] = supplier_leak_counts.get(sup_key, 0) + 1
+
+    supplier_spends = {}
+    supplier_bill_counts = {}
+    for b in all_bills:
+        if b.supplier_id:
+            supplier_bill_counts[b.supplier_id] = supplier_bill_counts.get(b.supplier_id, 0) + 1
+
+    all_purchases_for_spend = store.list_purchases(shop_id=current_shop_id, limit=1000)
+    for p in all_purchases_for_spend:
+        if p.supplier_id:
+            supplier_spends[p.supplier_id] = supplier_spends.get(p.supplier_id, 0) + p.net_paise
+
+    for s in suppliers:
+        s_id = s.supplier_id
+        s_name = s.supplier_name
+        b_count = supplier_bill_counts.get(s_id, 0)
+        spend_paise = supplier_spends.get(s_id, 0)
+        spend_inr = round(spend_paise / 100, 2)
+        leak_count = supplier_leak_counts.get(s_name, 0) + supplier_leak_counts.get(s_id, 0)
+
+        if leak_count == 0 and b_count > 0:
+            rating_label = "🏆 Best Rate Leader"
+            rating_badge = "badge-APPROVED"
+        elif leak_count > 0 and leak_count >= b_count:
+            rating_label = f"⚠️ {leak_count} Price Leak(s)"
+            rating_badge = "badge-REJECTED"
+        elif leak_count > 0:
+            rating_label = f"⚖️ Competitive ({leak_count} Gap)"
+            rating_badge = "badge-REVIEW"
+        else:
+            rating_label = "⚪ New Supplier"
+            rating_badge = "badge-QUEUED"
+
+        supplier_scorecards.append({
+            "supplier_id": s_id,
+            "supplier_name": s_name,
+            "active": getattr(s.active, "value", str(s.active)),
+            "bills_count": b_count,
+            "spend_inr": spend_inr,
+            "leak_count": leak_count,
+            "rating_label": rating_label,
+            "rating_badge": rating_badge,
+        })
+
     return templates.TemplateResponse(
         request=request,
         name="review.html",
@@ -1145,6 +1195,7 @@ async def ui_bills_dashboard(
             "has_pending_alert": pending_alert is not None,
             "pending_alert": pending_alert,
             "suppliers": suppliers,
+            "supplier_scorecards": supplier_scorecards,
             "products": products,
             "purchases": purchases,
             "sku_analytics": sku_analytics,

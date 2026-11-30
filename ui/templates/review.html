@@ -2008,6 +2008,78 @@
 
       <!-- VIEW 3: SUPPLIERS -->
       {% if current_view == 'suppliers' %}
+      <div class="kpi-grid-5" style="margin-bottom: 22px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));">
+        <div class="kpi-card">
+          <div class="kpi-top">
+            <span class="kpi-title">Total Vendors</span>
+            <div class="kpi-icon-wrap icon-primary">
+              <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"></path>
+              </svg>
+            </div>
+          </div>
+          <div class="kpi-val">{{ suppliers|length }}</div>
+          <div class="kpi-sub">Configured distributor profiles</div>
+        </div>
+
+        <div class="kpi-card">
+          <div class="kpi-top">
+            <span class="kpi-title">Active Suppliers</span>
+            <div class="kpi-icon-wrap icon-success">
+              <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+              </svg>
+            </div>
+          </div>
+          <div class="kpi-val">
+            {% set active_count = 0 %}
+            {% for sc in supplier_scorecards %}
+              {% if sc.active == 'YES' %}{% set active_count = active_count + 1 %}{% endif %}
+            {% endfor %}
+            {{ active_count }}
+          </div>
+          <div class="kpi-sub">Active billing accounts</div>
+        </div>
+
+        <div class="kpi-card">
+          <div class="kpi-top">
+            <span class="kpi-title">Total Procurement Spend</span>
+            <div class="kpi-icon-wrap icon-primary">
+              <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+              </svg>
+            </div>
+          </div>
+          <div class="kpi-val">
+            {% set total_spend = 0 %}
+            {% for sc in supplier_scorecards %}
+              {% set total_spend = total_spend + sc.spend_inr %}
+            {% endfor %}
+            ₹{{ "%.2f"|format(total_spend) }}
+          </div>
+          <div class="kpi-sub">Inwarded invoice cumulative</div>
+        </div>
+
+        <div class="kpi-card">
+          <div class="kpi-top">
+            <span class="kpi-title">Price Gaps Flagged</span>
+            <div class="kpi-icon-wrap icon-danger">
+              <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path>
+              </svg>
+            </div>
+          </div>
+          <div class="kpi-val">
+            {% set total_leaks = 0 %}
+            {% for sc in supplier_scorecards %}
+              {% set total_leaks = total_leaks + sc.leak_count %}
+            {% endfor %}
+            {{ total_leaks }}
+          </div>
+          <div class="kpi-sub">High rate vs benchmark alerts</div>
+        </div>
+      </div>
+
       <div class="content-card">
         <div class="card-header-bar">
           <div>
@@ -2015,10 +2087,10 @@
               <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" style="color:var(--primary);">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"></path>
               </svg>
-              Suppliers Master & Performance
+              Supplier Price Competitiveness & Reliability Scorecards
             </h3>
             <div class="card-header-sub">
-              Configured vendor accounts eligible for purchase recording and rate comparison.
+              Comparative vendor performance evaluating inward volume, historical spend, and price leakage against 30-day market lows.
             </div>
           </div>
         </div>
@@ -2027,36 +2099,58 @@
           <table class="data-table">
             <thead>
               <tr>
-                <th>Supplier ID</th>
-                <th>Supplier Name</th>
+                <th>Vendor / Distributor</th>
+                <th>Price Rating</th>
+                <th>Total Inward Spend</th>
+                <th>Inward Bills</th>
+                <th>Price Gaps</th>
                 <th>Active Status</th>
-                <th>Linked Inward Bills</th>
+                <th>Action</th>
               </tr>
             </thead>
             <tbody>
-              {% for s in suppliers %}
+              {% for sc in supplier_scorecards %}
               <tr>
-                <td><span class="bill-code">{{ s.supplier_id }}</span></td>
-                <td><strong>{{ s.supplier_name }}</strong></td>
                 <td>
-                  <span class="status-pill {% if s.active.value == 'YES' %}badge-APPROVED{% else %}badge-REJECTED{% endif %}">
+                  <div style="font-weight: 600; color: var(--text-dark);">{{ sc.supplier_name }}</div>
+                  <span class="bill-code" style="font-size: 0.75rem;">{{ sc.supplier_id }}</span>
+                </td>
+                <td>
+                  <span class="status-pill {{ sc.rating_badge }}">
                     <span class="status-dot"></span>
-                    {{ s.active.value }}
+                    {{ sc.rating_label }}
+                  </span>
+                </td>
+                <td style="font-weight: 600; color: var(--text-dark);">
+                  ₹{{ "%.2f"|format(sc.spend_inr) }}
+                </td>
+                <td>
+                  <span class="badge" style="background: rgba(30,41,59,0.06); color: var(--text-slate); font-size: 0.8rem; padding: 3px 8px; border-radius: 6px;">
+                    {{ sc.bills_count }} bill(s)
                   </span>
                 </td>
                 <td>
-                  {% set bill_count = 0 %}
-                  {% for b in all_bills %}
-                    {% if b.supplier_id == s.supplier_id %}
-                      {% set bill_count = bill_count + 1 %}
-                    {% endif %}
-                  {% endfor %}
-                  {{ bill_count }} bill(s) recorded
+                  {% if sc.leak_count > 0 %}
+                    <span style="color: #ef4444; font-weight: 600; font-size: 0.85rem;">⚠️ {{ sc.leak_count }} Leak(s)</span>
+                  {% else %}
+                    <span style="color: #10b981; font-size: 0.85rem; font-weight: 500;">✓ 0 Gaps</span>
+                  {% endif %}
+                </td>
+                <td>
+                  <span class="status-pill {% if sc.active == 'YES' %}badge-APPROVED{% else %}badge-REJECTED{% endif %}">
+                    <span class="status-dot"></span>
+                    {{ sc.active }}
+                  </span>
+                </td>
+                <td>
+                  <a href="/ui/bills" class="btn btn-secondary btn-sm" style="padding: 4px 10px; font-size: 0.78rem;">
+                    View Bills
+                  </a>
                 </td>
               </tr>
               {% else %}
               <tr>
-                <td colspan="4">
+                <td colspan="7">
                   <div class="empty-state-box">
                     <div class="empty-title">No suppliers configured</div>
                   </div>
