@@ -1,0 +1,16 @@
+.git
+.github
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+.venv
+env/
+.pytest_cache
+.coverage
+htmlcov/
+*.log
+.env
+data/*.db
+media/*.jpg
+media/*.png
