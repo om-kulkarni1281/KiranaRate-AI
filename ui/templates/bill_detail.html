@@ -1171,6 +1171,31 @@
                   Mark item verified & mapped
                 </label>
               </div>
+
+              {% if benchmarks and benchmarks.get(ln.review_id) %}
+              {% set bm = benchmarks[ln.review_id] %}
+              <div class="benchmark-pill" style="margin-top:10px; display:inline-flex; align-items:center; gap:8px; background:#fffbeb; border:1px solid #fde68a; border-radius:6px; padding:5px 10px; font-size:11.5px; color:#92400e;">
+                <span>⚠️ Rate Alert: <strong>+₹{{ bm.diff_inr }}/u</strong> (+{{ bm.gap_pct }}%) vs <strong>{{ bm.low_supplier }}</strong> (₹{{ "%.2f"|format(bm.low_rate_inr) }})</span>
+                <button type="button" 
+                  class="btn-open-negotiation" 
+                  data-neg-sku="{{ bm.sku }}"
+                  data-neg-prod="{{ bm.product_name }}"
+                  data-neg-high-sup="{{ bm.high_supplier }}"
+                  data-neg-low-sup="{{ bm.low_supplier }}"
+                  data-neg-high-rate="{{ bm.high_rate_inr }}"
+                  data-neg-low-rate="{{ bm.low_rate_inr }}"
+                  data-neg-diff="{{ bm.diff_inr }}"
+                  data-neg-pct="{{ bm.gap_pct }}"
+                  data-neg-en="{{ bm.english_message }}"
+                  data-neg-hi="{{ bm.hinglish_message }}"
+                  data-neg-url-en="{{ bm.whatsapp_url_en }}"
+                  data-neg-url-hi="{{ bm.whatsapp_url_hi }}"
+                  onclick="openNegotiationModalFromBtn(this)"
+                  style="background:#10b981; color:#ffffff; border:none; border-radius:4px; padding:3px 9px; font-size:11px; font-weight:600; cursor:pointer; display:inline-flex; align-items:center; gap:4px; transition:background 0.15s ease;">
+                  💬 Draft WhatsApp
+                </button>
+              </div>
+              {% endif %}
             </div>
             {% else %}
             <div style="text-align: center; color: var(--text-muted); padding: 24px;">
@@ -1573,7 +1598,193 @@
         toast.style.transform = 'translateY(12px)';
       }, 3200);
     }
+    // ==========================================
+    // WHATSAPP RATE NEGOTIATION MODAL (FEATURE 2)
+    // ==========================================
+    let currentNegData = null;
+    let currentNegLang = 'hi';
+
+    function openNegotiationModalFromBtn(btn) {
+      currentNegData = {
+        sku: btn.getAttribute('data-neg-sku') || '',
+        productName: btn.getAttribute('data-neg-prod') || '',
+        highSupplier: btn.getAttribute('data-neg-high-sup') || '',
+        lowSupplier: btn.getAttribute('data-neg-low-sup') || '',
+        highRate: parseFloat(btn.getAttribute('data-neg-high-rate') || 0),
+        lowRate: parseFloat(btn.getAttribute('data-neg-low-rate') || 0),
+        diff: parseFloat(btn.getAttribute('data-neg-diff') || 0),
+        pct: parseFloat(btn.getAttribute('data-neg-pct') || 0),
+        enMsg: btn.getAttribute('data-neg-en') || '',
+        hiMsg: btn.getAttribute('data-neg-hi') || '',
+        urlEn: btn.getAttribute('data-neg-url-en') || '',
+        urlHi: btn.getAttribute('data-neg-url-hi') || ''
+      };
+
+      document.getElementById('negModalSkuHeader').textContent = `${currentNegData.productName} (${currentNegData.sku})`;
+      document.getElementById('negHighRate').textContent = `₹${currentNegData.highRate.toFixed(2)}`;
+      document.getElementById('negHighSupplier').textContent = `Invoice: ${currentNegData.highSupplier}`;
+      document.getElementById('negLowRate').textContent = `₹${currentNegData.lowRate.toFixed(2)}`;
+      document.getElementById('negLowSupplier').textContent = `Benchmark: ${currentNegData.lowSupplier}`;
+      document.getElementById('negSavingsSummary').textContent = `Savings: ₹${currentNegData.diff.toFixed(2)}/unit (-${currentNegData.pct.toFixed(1)}%)`;
+
+      switchNegLanguage('hi');
+
+      const modal = document.getElementById('negotiationModal');
+      if (modal) {
+        modal.style.display = 'flex';
+      }
+    }
+
+    function switchNegLanguage(lang) {
+      if (!currentNegData) return;
+      currentNegLang = lang;
+
+      const tabHi = document.getElementById('tabHinglish');
+      const tabEn = document.getElementById('tabEnglish');
+      const txt = document.getElementById('negMessageText');
+      const waBtn = document.getElementById('btnSendWhatsApp');
+
+      if (lang === 'hi') {
+        if (tabHi) {
+          tabHi.style.background = '#ffffff';
+          tabHi.style.color = '#0f172a';
+          tabHi.style.borderColor = 'var(--border)';
+          tabHi.style.borderBottomColor = '#ffffff';
+          tabHi.style.fontWeight = '600';
+        }
+        if (tabEn) {
+          tabEn.style.background = '#f8fafc';
+          tabEn.style.color = 'var(--text-muted)';
+          tabEn.style.borderColor = 'transparent';
+          tabEn.style.fontWeight = '500';
+        }
+        if (txt) txt.value = currentNegData.hiMsg;
+        if (waBtn) waBtn.href = currentNegData.urlHi;
+      } else {
+        if (tabEn) {
+          tabEn.style.background = '#ffffff';
+          tabEn.style.color = '#0f172a';
+          tabEn.style.borderColor = 'var(--border)';
+          tabEn.style.borderBottomColor = '#ffffff';
+          tabEn.style.fontWeight = '600';
+        }
+        if (tabHi) {
+          tabHi.style.background = '#f8fafc';
+          tabHi.style.color = 'var(--text-muted)';
+          tabHi.style.borderColor = 'transparent';
+          tabHi.style.fontWeight = '500';
+        }
+        if (txt) txt.value = currentNegData.enMsg;
+        if (waBtn) waBtn.href = currentNegData.urlEn;
+      }
+    }
+
+    function closeNegotiationModal() {
+      const modal = document.getElementById('negotiationModal');
+      if (modal) {
+        modal.style.display = 'none';
+      }
+    }
+
+    function copyNegotiationMessage() {
+      const txt = document.getElementById('negMessageText');
+      if (!txt || !txt.value) return;
+
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt.value).then(() => {
+          showToast('📋 Negotiation message copied to clipboard!', 'success');
+        }).catch(() => {
+          txt.select();
+          document.execCommand('copy');
+          showToast('📋 Negotiation message copied to clipboard!', 'success');
+        });
+      } else {
+        txt.select();
+        document.execCommand('copy');
+        showToast('📋 Negotiation message copied to clipboard!', 'success');
+      }
+    }
+
+    // Keep WhatsApp link synced if retailer edits message in textarea
+    const negMsgBox = document.getElementById('negMessageText');
+    if (negMsgBox) {
+      negMsgBox.addEventListener('input', function () {
+        const waBtn = document.getElementById('btnSendWhatsApp');
+        if (waBtn) {
+          waBtn.href = `https://api.whatsapp.com/send?text=${encodeURIComponent(negMsgBox.value)}`;
+        }
+      });
+    }
   </script>
+
+  <!-- WHATSAPP SUPPLIER NEGOTIATION MODAL (FEATURE 2) -->
+  <div id="negotiationModal" style="display:none; position:fixed; inset:0; z-index:10000; background:rgba(15,23,42,0.65); backdrop-filter:blur(4px); align-items:center; justify-content:center; padding:16px;">
+    <div style="background:#ffffff; border-radius:12px; width:100%; max-width:580px; box-shadow:0 20px 25px -5px rgba(0,0,0,0.2), 0 10px 10px -5px rgba(0,0,0,0.1); overflow:hidden; border:1px solid var(--border);">
+      
+      <!-- Modal Header -->
+      <div style="padding:16px 20px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; background:#f8fafc;">
+        <div style="display:flex; align-items:center; gap:10px;">
+          <div style="width:32px; height:32px; border-radius:8px; background:#dcfce7; color:#16a34a; display:flex; align-items:center; justify-content:center; font-size:16px;">
+            💬
+          </div>
+          <div>
+            <h3 style="margin:0; font-size:15px; font-weight:700; color:var(--text-main);">Supplier Rate Negotiation Note</h3>
+            <span id="negModalSkuHeader" style="font-size:11.5px; color:var(--text-muted); font-family:var(--font-mono);"></span>
+          </div>
+        </div>
+        <button type="button" onclick="closeNegotiationModal()" style="background:none; border:none; font-size:22px; cursor:pointer; color:var(--text-muted); padding:4px 8px; line-height:1;">&times;</button>
+      </div>
+
+      <!-- Comparison Summary Card -->
+      <div style="padding:16px 20px; background:#f1f5f9; border-bottom:1px solid var(--border); display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+        <div style="background:#ffffff; padding:10px 12px; border-radius:8px; border:1px solid #fee2e2;">
+          <span style="font-size:11px; text-transform:uppercase; font-weight:600; color:#dc2626;">Current Invoice Rate</span>
+          <div id="negHighRate" style="font-size:17px; font-weight:700; color:#b91c1c; margin-top:2px;">₹0.00</div>
+          <div id="negHighSupplier" style="font-size:11px; color:var(--text-muted); text-overflow:ellipsis; overflow:hidden; white-space:nowrap;"></div>
+        </div>
+        <div style="background:#ffffff; padding:10px 12px; border-radius:8px; border:1px solid #bbf7d0;">
+          <span style="font-size:11px; text-transform:uppercase; font-weight:600; color:#16a34a;">Best Benchmark Rate</span>
+          <div id="negLowRate" style="font-size:17px; font-weight:700; color:#15803d; margin-top:2px;">₹0.00</div>
+          <div id="negLowSupplier" style="font-size:11px; color:var(--text-muted); text-overflow:ellipsis; overflow:hidden; white-space:nowrap;"></div>
+        </div>
+      </div>
+
+      <!-- Language Selector Tabs -->
+      <div style="padding:12px 20px 0 20px; display:flex; gap:8px;">
+        <button type="button" id="tabHinglish" onclick="switchNegLanguage('hi')" style="padding:6px 14px; border-radius:6px 6px 0 0; border:1px solid var(--border); border-bottom:none; background:#ffffff; font-size:12px; font-weight:600; cursor:pointer; color:#0f172a;">
+          🇮🇳 Hinglish (Recommended)
+        </button>
+        <button type="button" id="tabEnglish" onclick="switchNegLanguage('en')" style="padding:6px 14px; border-radius:6px 6px 0 0; border:1px solid transparent; background:#f8fafc; font-size:12px; font-weight:500; cursor:pointer; color:var(--text-muted);">
+          🌐 English Formal
+        </button>
+      </div>
+
+      <!-- Message Preview Box -->
+      <div style="padding:0 20px 16px 20px;">
+        <textarea id="negMessageText" rows="7" style="width:100%; border:1px solid var(--border); border-radius:0 8px 8px 8px; padding:12px; font-size:12.5px; line-height:1.5; font-family:var(--font-sans); color:var(--text-main); background:#fafafa; resize:vertical;"></textarea>
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-top:6px;">
+          <span style="font-size:11px; color:var(--text-muted);">You can edit message text before sending or copying.</span>
+          <span id="negSavingsSummary" style="font-size:11.5px; font-weight:600; color:#059669;"></span>
+        </div>
+      </div>
+
+      <!-- Modal Footer Actions -->
+      <div style="padding:14px 20px; border-top:1px solid var(--border); background:#f8fafc; display:flex; justify-content:space-between; align-items:center;">
+        <button type="button" onclick="closeNegotiationModal()" style="background:#ffffff; border:1px solid var(--border); border-radius:6px; padding:7px 14px; font-size:12.5px; font-weight:500; color:var(--text-body); cursor:pointer;">
+          Dismiss
+        </button>
+        <div style="display:flex; gap:8px;">
+          <button type="button" onclick="copyNegotiationMessage()" style="background:#ffffff; border:1px solid var(--border-dark); border-radius:6px; padding:7px 14px; font-size:12.5px; font-weight:600; color:var(--text-main); cursor:pointer; display:inline-flex; align-items:center; gap:6px;">
+            📋 Copy Text
+          </button>
+          <a id="btnSendWhatsApp" href="#" target="_blank" rel="noopener noreferrer" style="background:#25d366; color:#ffffff; border-radius:6px; padding:7px 16px; font-size:12.5px; font-weight:600; text-decoration:none; display:inline-flex; align-items:center; gap:6px; box-shadow:0 2px 4px rgba(37,211,102,0.25);">
+            📲 Open WhatsApp
+          </a>
+        </div>
+      </div>
+
+    </div>
+  </div>
 </body>
 
 </html>

@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Optional
 from urllib.parse import quote
 
-from fastapi import FastAPI, File, Form, HTTPException, Request, Response, UploadFile, status
+from fastapi import Body, FastAPI, File, Form, HTTPException, Request, Response, UploadFile, status
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -57,6 +57,7 @@ from app.services.security import (
     validate_image_magic_bytes,
 )
 from app.services.gemini_scanner import GeminiScanner, MockGeminiScanner
+from app.services.negotiation_generator import NegotiationGenerator
 from app.services.sku_matcher import SKUMatcher
 from app.services.tax_engine import TaxEngine
 from app.services.whatsapp import MockWhatsAppClient, WhatsAppClient
@@ -1295,6 +1296,77 @@ async def ui_bill_detail(request: Request, bill_id: str, msg: Optional[str] = No
     if media_jpg.exists() or media_png.exists():
         image_url = f"/ui/media/{bill.bill_id}"
 
+    # Calculate price benchmarks against historical purchases (Feature 2)
+    supplier_map = {s.supplier_id: getattr(s, "supplier_name", getattr(s, "name", "Supplier")) for s in suppliers}
+    product_map = {p.sku: getattr(p, "product_name", p.sku) for p in products}
+    benchmarks = {}
+    bill_supplier_name = (
+        getattr(bill, "supplier_name", getattr(bill, "supplier_raw", None))
+        or (supplier_map.get(getattr(bill, "supplier_id", None)) if getattr(bill, "supplier_id", None) else None)
+        or "Supplier"
+    )
+    bill_date_val = getattr(bill, "invoice_date", getattr(bill, "bill_date", None))
+    bill_date_str = (
+        bill_date_val.strftime("%d-%b-%Y")
+        if hasattr(bill_date_val, "strftime") and bill_date_val
+        else str(bill_date_val or "")
+    )
+
+    for ln in lines:
+        target_sku = ln.sku or (suggestions.get(ln.review_id, {}).get("sku"))
+        if not target_sku:
+            continue
+        try:
+            purchases = store.get_purchases_for_sku(target_sku, shop_id=current_shop_id)
+            other_purchases = [
+                p for p in purchases
+                if p.bill_id != bill.bill_id and p.units > 0 and p.net_paise > 0
+            ]
+            if not other_purchases:
+                continue
+
+            lowest_p = min(other_purchases, key=lambda p: p.net_paise // p.units)
+            low_rate_paise = lowest_p.net_paise // lowest_p.units
+
+            curr_rate_paise = 0
+            if ln.net_amount and ln.units and int(ln.units) > 0:
+                curr_rate_paise = int(round(float(ln.net_amount) * 100)) // int(ln.units)
+            elif ln.rate_raw:
+                clean_r = "".join(c for c in str(ln.rate_raw) if c.isdigit() or c == '.')
+                if clean_r:
+                    curr_rate_paise = int(round(float(clean_r) * 100))
+
+            if curr_rate_paise > low_rate_paise:
+                low_supplier_name = supplier_map.get(lowest_p.supplier_id, "Another Supplier")
+                prod_name = product_map.get(target_sku, target_sku)
+
+                note = NegotiationGenerator.generate_custom_note(
+                    sku=target_sku,
+                    product_name=prod_name,
+                    high_supplier=bill_supplier_name,
+                    low_supplier=low_supplier_name,
+                    high_rate_inr=round(curr_rate_paise / 100, 2),
+                    low_rate_inr=round(low_rate_paise / 100, 2),
+                    high_date_str=bill_date_str,
+                )
+
+                benchmarks[ln.review_id] = {
+                    "sku": target_sku,
+                    "product_name": prod_name,
+                    "high_supplier": bill_supplier_name,
+                    "low_supplier": low_supplier_name,
+                    "high_rate_inr": note.high_rate_inr,
+                    "low_rate_inr": note.low_rate_inr,
+                    "diff_inr": note.gap_diff_inr,
+                    "gap_pct": note.gap_pct,
+                    "english_message": note.english_message,
+                    "hinglish_message": note.hinglish_message,
+                    "whatsapp_url_en": note.whatsapp_url_en,
+                    "whatsapp_url_hi": note.whatsapp_url_hi,
+                }
+        except Exception:
+            pass
+
     return templates.TemplateResponse(
         request=request,
         name="bill_detail.html",
@@ -1304,6 +1376,7 @@ async def ui_bill_detail(request: Request, bill_id: str, msg: Optional[str] = No
             "suppliers": suppliers,
             "products": products,
             "suggestions": suggestions,
+            "benchmarks": benchmarks,
             "msg": msg,
             "image_url": image_url,
             "csrf_token": _get_or_create_csrf_token(request),
@@ -1658,3 +1731,47 @@ async def ui_trigger_worker(
         url=f"/ui/bills?status_filter=ALL&msg={msg}",
         status_code=status.HTTP_303_SEE_OTHER,
     )
+
+
+@app.post("/api/negotiation/draft")
+async def api_negotiation_draft(
+    payload: dict = Body(...),
+):
+    """Generate on-the-fly WhatsApp negotiation messages for an arbitrary SKU comparison."""
+    sku = payload.get("sku", "SKU")
+    product_name = payload.get("product_name") or sku
+    high_supplier = payload.get("high_supplier", "Distributor")
+    low_supplier = payload.get("low_supplier", "Competitive Supplier")
+    try:
+        high_rate_inr = float(payload.get("high_rate_inr", 0))
+    except (ValueError, TypeError):
+        high_rate_inr = 0.0
+    try:
+        low_rate_inr = float(payload.get("low_rate_inr", 0))
+    except (ValueError, TypeError):
+        low_rate_inr = 0.0
+    bill_date = payload.get("bill_date", "")
+
+    note = NegotiationGenerator.generate_custom_note(
+        sku=sku,
+        product_name=product_name,
+        high_supplier=high_supplier,
+        low_supplier=low_supplier,
+        high_rate_inr=high_rate_inr,
+        low_rate_inr=low_rate_inr,
+        high_date_str=bill_date,
+    )
+    return {
+        "sku": note.sku,
+        "product_name": note.product_name,
+        "high_supplier": note.high_supplier,
+        "low_supplier": note.low_supplier,
+        "high_rate_inr": note.high_rate_inr,
+        "low_rate_inr": note.low_rate_inr,
+        "gap_diff_inr": note.gap_diff_inr,
+        "gap_pct": note.gap_pct,
+        "english_message": note.english_message,
+        "hinglish_message": note.hinglish_message,
+        "whatsapp_url_en": note.whatsapp_url_en,
+        "whatsapp_url_hi": note.whatsapp_url_hi,
+    }
