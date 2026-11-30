@@ -1711,17 +1711,17 @@
           </div>
 
           <div style="display:flex; align-items:center; gap:8px;">
-            <a href="/bills/export/csv" class="btn btn-secondary" title="Download Excel CSV of all purchases" style="font-size:12px; padding:6px 12px; display:inline-flex; align-items:center; gap:5px;">
-              <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
-              </svg>
-              Export CSV (Excel)
-            </a>
-            <a href="/bills/export/tally" class="btn btn-secondary" title="Export XML vouchers for Tally Prime import" style="font-size:12px; padding:6px 12px; display:inline-flex; align-items:center; gap:5px;">
+            <button type="button" onclick="openExportModal()" class="btn btn-secondary" title="Accounting & Tax Export Center" style="font-size:12px; padding:6px 12px; display:inline-flex; align-items:center; gap:5px; font-weight:600;">
               <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
               </svg>
-              Export Tally XML
+              Export Center (Tally / CSV)
+            </button>
+            <a href="/ui/export/csv" class="btn btn-secondary" title="Direct download Excel CSV" style="font-size:12px; padding:6px 10px; display:inline-flex; align-items:center; gap:4px;">
+              CSV
+            </a>
+            <a href="/ui/export/tally" class="btn btn-secondary" title="Direct download Tally XML" style="font-size:12px; padding:6px 10px; display:inline-flex; align-items:center; gap:4px;">
+              Tally XML
             </a>
           </div>
         </div>
@@ -2356,6 +2356,66 @@
     </div>
   </div>
 
+  <!-- ACCOUNTING EXPORT HUB MODAL -->
+  <div id="exportModal" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.65); z-index:9999; align-items:center; justify-content:center; padding:20px; backdrop-filter:blur(2px);">
+    <div style="background:#ffffff; border-radius:14px; max-width:540px; width:100%; box-shadow:0 20px 25px -5px rgba(0,0,0,0.15); border:1px solid var(--border); overflow:hidden;">
+      <div style="padding:18px 24px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; background:#f8fafc;">
+        <h3 style="margin:0; font-size:16px; font-weight:700; color:var(--text-main); display:flex; align-items:center; gap:8px;">
+          📊 Accounting & Tax Export Hub
+        </h3>
+        <button type="button" onclick="closeExportModal()" style="background:transparent; border:none; font-size:18px; color:var(--text-muted); cursor:pointer;">✕</button>
+      </div>
+
+      <div style="padding:22px 24px;">
+        <p style="font-size:13px; color:var(--text-muted); margin:0 0 16px 0;">
+          Export store purchases, line items, and GST data directly formatted for Indian accounting platforms:
+        </p>
+
+        <!-- Option 1: Tally Prime XML -->
+        <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:10px; padding:16px; margin-bottom:14px;">
+          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px;">
+            <div>
+              <div style="display:flex; align-items:center; gap:6px;">
+                <span style="font-size:14px; font-weight:700; color:#0f172a;">Tally Prime XML Vouchers</span>
+                <span style="font-size:10.5px; background:#ecfdf5; color:#059669; padding:2px 7px; border-radius:10px; font-weight:600;">Standard XML</span>
+              </div>
+              <p style="font-size:12px; color:#64748b; margin:4px 0 0 0;">
+                Ready for <code>Gateway of Tally &gt; Import Data &gt; Vouchers</code>. Generates complete purchase vouchers with party ledger, units, and rates.
+              </p>
+            </div>
+            <a href="/ui/export/tally" class="btn btn-primary" style="font-size:12px; padding:6px 14px; white-space:nowrap; text-decoration:none; display:inline-flex; align-items:center; gap:5px;">
+              📥 Tally XML
+            </a>
+          </div>
+        </div>
+
+        <!-- Option 2: Excel / Sheets CSV -->
+        <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:10px; padding:16px; margin-bottom:16px;">
+          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px;">
+            <div>
+              <div style="display:flex; align-items:center; gap:6px;">
+                <span style="font-size:14px; font-weight:700; color:#0f172a;">Excel / Google Sheets Ledger</span>
+                <span style="font-size:10.5px; background:#eff6ff; color:#2563eb; padding:2px 7px; border-radius:10px; font-weight:600;">CSV Format</span>
+              </div>
+              <p style="font-size:12px; color:#64748b; margin:4px 0 0 0;">
+                Complete purchase ledger with Invoice Date, Supplier Name, SKU, Units, Effective Rate, and Total Net Amount.
+              </p>
+            </div>
+            <a href="/ui/export/csv" class="btn btn-secondary" style="font-size:12px; padding:6px 14px; white-space:nowrap; text-decoration:none; display:inline-flex; align-items:center; gap:5px;">
+              📥 Excel CSV
+            </a>
+          </div>
+        </div>
+
+        <!-- Instructions alert -->
+        <div style="font-size:11.5px; color:#64748b; background:#f1f5f9; padding:10px 14px; border-radius:6px; display:flex; gap:8px;">
+          <span>💡</span>
+          <span>All amounts are normalized in Indian Rupees and zero-loss integer paise. Compatible with Tally Prime Release 1.0 through 4.x.</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- PRICE TREND CHART MODAL -->
   <div id="chartModal" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.65); z-index:9999; align-items:center; justify-content:center; padding:20px; backdrop-filter:blur(2px);">
     <div style="background:#ffffff; border-radius:14px; max-width:680px; width:100%; box-shadow:0 25px 50px -12px rgba(0,0,0,0.25); border:1px solid var(--border); overflow:hidden;">
@@ -2654,6 +2714,20 @@
         const overlay = document.getElementById('liveScanOverlay');
         if (form) form.style.display = 'block';
         if (overlay) overlay.style.display = 'none';
+      }
+    }
+
+    function openExportModal() {
+      const modal = document.getElementById('exportModal');
+      if (modal) {
+        modal.style.display = 'flex';
+      }
+    }
+
+    function closeExportModal() {
+      const modal = document.getElementById('exportModal');
+      if (modal) {
+        modal.style.display = 'none';
       }
     }
 

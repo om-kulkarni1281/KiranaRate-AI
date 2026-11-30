@@ -37,6 +37,7 @@ from app.models import (
     User,
     UserRole,
 )
+from app.services.accounting_export import AccountingExporter
 from app.services.auth import (
     generate_csrf_token,
     hash_password,
@@ -1731,6 +1732,52 @@ async def ui_trigger_worker(
     return RedirectResponse(
         url=f"/ui/bills?status_filter=ALL&msg={msg}",
         status_code=status.HTTP_303_SEE_OTHER,
+    )
+
+
+@app.get("/ui/export/csv")
+@app.get("/bills/export/csv")
+async def ui_export_purchases_csv(request: Request):
+    """Export purchase transactions to CSV for Excel / Google Sheets with session auth."""
+    user = _require_ui_session(request)
+    if not user:
+        cfg: Settings = getattr(request.app.state, "settings", settings)
+        if cfg.is_auth_enabled:
+            auth_header = request.headers.get("Authorization")
+            if not auth_header or not auth_header.startswith("Bearer "):
+                return RedirectResponse(url="/ui/login", status_code=status.HTTP_303_SEE_OTHER)
+
+    current_shop_id = _get_session_shop_id(request)
+    store: SQLiteStore = request.app.state.store
+    csv_data = AccountingExporter.generate_csv(store, shop_id=current_shop_id)
+    filename = f"KiranaIQ_Purchases_{datetime.now(timezone.utc).strftime('%Y%m%d')}.csv"
+    return Response(
+        content=csv_data,
+        media_type="text/csv",
+        headers={"Content-Disposition": f"attachment; filename={filename}"},
+    )
+
+
+@app.get("/ui/export/tally")
+@app.get("/bills/export/tally")
+async def ui_export_tally_xml(request: Request):
+    """Export posted purchase vouchers formatted for direct Tally Prime XML import with session auth."""
+    user = _require_ui_session(request)
+    if not user:
+        cfg: Settings = getattr(request.app.state, "settings", settings)
+        if cfg.is_auth_enabled:
+            auth_header = request.headers.get("Authorization")
+            if not auth_header or not auth_header.startswith("Bearer "):
+                return RedirectResponse(url="/ui/login", status_code=status.HTTP_303_SEE_OTHER)
+
+    current_shop_id = _get_session_shop_id(request)
+    store: SQLiteStore = request.app.state.store
+    xml_data = AccountingExporter.generate_tally_xml(store, shop_id=current_shop_id)
+    filename = f"KiranaIQ_Tally_Vouchers_{datetime.now(timezone.utc).strftime('%Y%m%d')}.xml"
+    return Response(
+        content=xml_data,
+        media_type="application/xml",
+        headers={"Content-Disposition": f"attachment; filename={filename}"},
     )
 
 
