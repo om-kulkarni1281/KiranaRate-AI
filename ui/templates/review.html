@@ -4,6 +4,18 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>KiranaIQ — AI-Powered Purchase Intelligence | AI Bill Scanner Dashboard</title>
+  <script>
+    (function() {
+      try {
+        var collapsed = localStorage.getItem('kiranaiq_sidebar_collapsed');
+        if (collapsed === 'true' && window.innerWidth > 1024) {
+          document.documentElement.classList.add('sidebar-collapsed');
+        } else if (window.innerWidth <= 1024 && window.innerWidth > 768 && collapsed !== 'false') {
+          document.documentElement.classList.add('sidebar-collapsed');
+        }
+      } catch (e) {}
+    })();
+  </script>
   <style>
     :root {
       /* FinTech Slate & Light Palette */
@@ -81,7 +93,7 @@
       -webkit-font-smoothing: antialiased;
     }
 
-    /* SIDEBAR NAVIGATION */
+    /* SIDEBAR NAVIGATION (CHATGPT-INSPIRED COLLAPSIBLE) */
     aside.app-sidebar {
       width: 260px;
       background: var(--sidebar-bg);
@@ -89,24 +101,53 @@
       display: flex;
       flex-direction: column;
       flex-shrink: 0;
+      height: 100vh;
       min-height: 100vh;
       border-right: 1px solid var(--sidebar-border);
       position: sticky;
       top: 0;
       z-index: 100;
+      transition: width 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+      overflow-x: hidden;
+      overflow-y: auto;
+    }
+
+    aside.app-sidebar::-webkit-scrollbar {
+      width: 4px;
+    }
+    aside.app-sidebar::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    aside.app-sidebar::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.12);
+      border-radius: 4px;
+    }
+
+    /* SIDEBAR HEADER */
+    .sidebar-header {
+      padding: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+      min-height: 64px;
+      gap: 10px;
+      transition: padding 0.25s cubic-bezier(0.4, 0, 0.2, 1);
     }
 
     .sidebar-brand {
-      padding: 24px 20px 20px;
       display: flex;
       align-items: center;
       gap: 12px;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+      min-width: 0;
+      text-decoration: none;
+      color: inherit;
     }
 
     .brand-mark {
-      width: 38px;
-      height: 38px;
+      width: 36px;
+      height: 36px;
+      min-width: 36px;
       background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
       border-radius: 9px;
       display: flex;
@@ -114,19 +155,28 @@
       justify-content: center;
       color: #ffffff;
       font-weight: 800;
-      font-size: 19px;
+      font-size: 18px;
       letter-spacing: -0.04em;
       box-shadow: 0 2px 8px rgba(37, 99, 235, 0.35);
       flex-shrink: 0;
+      transition: transform 0.2s ease;
+      cursor: pointer;
+    }
+
+    .brand-mark:hover {
+      transform: scale(1.05);
     }
 
     .brand-title-wrap {
       display: flex;
       flex-direction: column;
+      overflow: hidden;
+      white-space: nowrap;
+      transition: opacity 0.2s ease;
     }
 
     .brand-title {
-      font-size: 18px;
+      font-size: 17px;
       font-weight: 700;
       color: #ffffff;
       letter-spacing: -0.03em;
@@ -140,22 +190,76 @@
       letter-spacing: 0.02em;
     }
 
+    /* TOGGLE BUTTONS */
+    .sidebar-toggle-btn {
+      width: 32px;
+      height: 32px;
+      min-width: 32px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 7px;
+      color: #94a3b8;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      padding: 0;
+      flex-shrink: 0;
+    }
+
+    .sidebar-toggle-btn:hover {
+      background: rgba(255, 255, 255, 0.08);
+      color: #ffffff;
+      border-color: rgba(255, 255, 255, 0.1);
+    }
+
+    .sidebar-close-mobile-btn {
+      display: none;
+      width: 32px;
+      height: 32px;
+      min-width: 32px;
+      align-items: center;
+      justify-content: center;
+      background: transparent;
+      border: none;
+      border-radius: 7px;
+      color: #94a3b8;
+      cursor: pointer;
+      padding: 0;
+    }
+    .sidebar-close-mobile-btn:hover {
+      background: rgba(255, 255, 255, 0.08);
+      color: #ffffff;
+    }
+
+    /* NAVIGATION ITEMS */
     nav.sidebar-nav {
-      padding: 20px 14px;
+      padding: 16px 10px;
       flex-grow: 1;
       display: flex;
       flex-direction: column;
-      gap: 4px;
+      gap: 6px;
+    }
+
+    .nav-section-wrap {
+      padding: 6px 6px 2px;
     }
 
     .nav-section-title {
       font-size: 10.5px;
       font-weight: 700;
-      color: #667085;
+      color: #64748b;
       text-transform: uppercase;
-      letter-spacing: 0.06em;
-      padding: 10px 12px 4px;
-      margin-top: 4px;
+      letter-spacing: 0.08em;
+      display: block;
+      transition: opacity 0.2s ease;
+    }
+
+    .nav-section-secondary {
+      margin-top: 18px;
+      padding-top: 14px;
+      border-top: 1px solid rgba(255, 255, 255, 0.07);
     }
 
     .nav-item {
@@ -163,43 +267,58 @@
       align-items: center;
       justify-content: space-between;
       padding: 9px 12px;
-      border-radius: 8px;
-      color: var(--sidebar-text);
+      min-height: 42px;
+      border-radius: 9px;
+      color: #94a3b8;
       text-decoration: none;
       font-size: 13.5px;
       font-weight: 500;
-      transition: all 0.15s ease-in-out;
+      transition: background 0.15s ease, color 0.15s ease, transform 0.15s ease;
+      position: relative;
     }
 
     .nav-item-left {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 12px;
+      min-width: 0;
     }
 
-    .nav-item svg {
-      width: 18px;
-      height: 18px;
-      color: #667085;
-      transition: color 0.15s;
+    .nav-icon {
+      width: 19px;
+      height: 19px;
+      min-width: 19px;
+      min-height: 19px;
+      color: #64748b;
+      transition: color 0.15s ease, transform 0.15s ease;
+      flex-shrink: 0;
+    }
+
+    .nav-label {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      transition: opacity 0.2s ease;
     }
 
     .nav-item:hover {
-      background: var(--sidebar-hover);
-      color: var(--sidebar-text-hover);
+      background: rgba(255, 255, 255, 0.06);
+      color: #ffffff;
     }
 
-    .nav-item:hover svg {
-      color: #ffffff;
+    .nav-item:hover .nav-icon {
+      color: #e2e8f0;
+      transform: scale(1.05);
     }
 
     .nav-item.active {
-      background: var(--sidebar-active);
+      background: linear-gradient(90deg, rgba(37, 99, 235, 0.22) 0%, rgba(37, 99, 235, 0.08) 100%);
       color: #ffffff;
       font-weight: 600;
+      box-shadow: inset 3px 0 0 #3b82f6;
     }
 
-    .nav-item.active svg {
+    .nav-item.active .nav-icon {
       color: #60a5fa;
     }
 
@@ -207,10 +326,13 @@
       font-size: 11px;
       padding: 2px 7px;
       border-radius: 9999px;
-      background: rgba(255, 255, 255, 0.1);
-      color: #e2e8f0;
+      background: rgba(255, 255, 255, 0.09);
+      color: #cbd5e1;
       font-weight: 600;
       font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
+      margin-left: auto;
+      transition: all 0.15s ease;
     }
 
     .nav-item.active .nav-badge {
@@ -218,18 +340,28 @@
       color: #ffffff;
     }
 
+    .nav-badge.badge-danger {
+      background: #dc2626 !important;
+      color: #ffffff !important;
+    }
+
+    .nav-badge.badge-success {
+      background: #059669 !important;
+      color: #ffffff !important;
+    }
+
     /* SIDEBAR FOOTER */
     .sidebar-footer {
-      padding: 16px 14px;
+      padding: 14px 10px;
       border-top: 1px solid rgba(255, 255, 255, 0.07);
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 10px;
     }
 
     .system-health-pill {
       background: rgba(255, 255, 255, 0.04);
-      border: 1px solid rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.07);
       border-radius: 8px;
       padding: 8px 12px;
       display: flex;
@@ -237,45 +369,62 @@
       gap: 8px;
       font-size: 12px;
       color: #cbd5e1;
+      white-space: nowrap;
+      overflow: hidden;
     }
 
     .pulse-dot {
       width: 8px;
       height: 8px;
+      min-width: 8px;
       border-radius: 50%;
       background: #10b981;
       box-shadow: 0 0 8px #10b981;
       animation: pulse-op 2s infinite;
+      flex-shrink: 0;
     }
 
-    @keyframes pulse-op {
-      0%, 100% { opacity: 1; transform: scale(1); }
-      50% { opacity: 0.4; transform: scale(0.9); }
+    .health-label {
+      transition: opacity 0.2s ease;
+      white-space: nowrap;
     }
 
     .user-profile-strip {
       display: flex;
       align-items: center;
       gap: 10px;
-      padding: 4px 6px;
+      padding: 6px 8px;
+      border-radius: 8px;
+      transition: background 0.15s ease;
+      cursor: pointer;
+    }
+
+    .user-profile-strip:hover {
+      background: rgba(255, 255, 255, 0.06);
     }
 
     .user-avatar {
       width: 32px;
       height: 32px;
+      min-width: 32px;
       border-radius: 50%;
-      background: #2563eb;
+      background: linear-gradient(135deg, #2563eb 0%, #1e40af 100%);
       color: #ffffff;
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 12px;
+      font-size: 13px;
       font-weight: 700;
+      flex-shrink: 0;
+      border: 1px solid rgba(255, 255, 255, 0.15);
     }
 
     .user-meta {
       display: flex;
       flex-direction: column;
+      overflow: hidden;
+      white-space: nowrap;
+      transition: opacity 0.2s ease;
     }
 
     .user-name {
@@ -286,7 +435,295 @@
 
     .user-role {
       font-size: 11px;
-      color: #98a2b3;
+      color: #94a3b8;
+    }
+
+    /* =========================================================================
+       COLLAPSED MODE (CHATGPT ICON-ONLY COMPACT SIDEBAR)
+       ========================================================================= */
+    html.sidebar-collapsed aside.app-sidebar,
+    body.sidebar-collapsed aside.app-sidebar {
+      width: 68px;
+    }
+
+    html.sidebar-collapsed .brand-title-wrap,
+    body.sidebar-collapsed .brand-title-wrap,
+    html.sidebar-collapsed .nav-label,
+    body.sidebar-collapsed .nav-label,
+    html.sidebar-collapsed .nav-section-title,
+    body.sidebar-collapsed .nav-section-title,
+    html.sidebar-collapsed .health-label,
+    body.sidebar-collapsed .health-label,
+    html.sidebar-collapsed .user-meta,
+    body.sidebar-collapsed .user-meta {
+      display: none !important;
+      opacity: 0;
+      width: 0;
+    }
+
+    html.sidebar-collapsed .sidebar-header,
+    body.sidebar-collapsed .sidebar-header {
+      padding: 16px 8px;
+      flex-direction: column;
+      gap: 12px;
+      align-items: center;
+      justify-content: center;
+    }
+
+    html.sidebar-collapsed .sidebar-brand,
+    body.sidebar-collapsed .sidebar-brand {
+      justify-content: center;
+    }
+
+    html.sidebar-collapsed .sidebar-toggle-btn,
+    body.sidebar-collapsed .sidebar-toggle-btn {
+      margin: 0 auto;
+      background: rgba(255, 255, 255, 0.05);
+    }
+    html.sidebar-collapsed .sidebar-toggle-btn:hover,
+    body.sidebar-collapsed .sidebar-toggle-btn:hover {
+      background: rgba(255, 255, 255, 0.12);
+    }
+
+    html.sidebar-collapsed nav.sidebar-nav,
+    body.sidebar-collapsed nav.sidebar-nav {
+      padding: 16px 6px;
+      gap: 8px;
+      align-items: center;
+    }
+
+    html.sidebar-collapsed .nav-section-wrap,
+    body.sidebar-collapsed .nav-section-wrap {
+      padding: 4px 0;
+      width: 100%;
+    }
+
+    html.sidebar-collapsed .nav-section-secondary,
+    body.sidebar-collapsed .nav-section-secondary {
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid rgba(255, 255, 255, 0.07);
+      width: 36px;
+    }
+
+    html.sidebar-collapsed .nav-item,
+    body.sidebar-collapsed .nav-item {
+      width: 44px;
+      height: 42px;
+      min-height: 42px;
+      padding: 0;
+      justify-content: center;
+      border-radius: 9px;
+    }
+
+    html.sidebar-collapsed .nav-item-left,
+    body.sidebar-collapsed .nav-item-left {
+      justify-content: center;
+      gap: 0;
+      width: 100%;
+    }
+
+    html.sidebar-collapsed .nav-item.active,
+    body.sidebar-collapsed .nav-item.active {
+      box-shadow: none;
+      background: rgba(37, 99, 235, 0.28);
+      border: 1px solid rgba(96, 165, 250, 0.3);
+    }
+
+    html.sidebar-collapsed .nav-badge,
+    body.sidebar-collapsed .nav-badge {
+      position: absolute;
+      top: 6px;
+      right: 6px;
+      min-width: 8px;
+      width: 8px;
+      height: 8px;
+      padding: 0;
+      border-radius: 50%;
+      font-size: 0;
+      line-height: 0;
+      border: 2px solid var(--sidebar-bg);
+      margin: 0;
+    }
+
+    html.sidebar-collapsed .sidebar-footer,
+    body.sidebar-collapsed .sidebar-footer {
+      padding: 14px 6px;
+      align-items: center;
+    }
+
+    html.sidebar-collapsed .system-health-pill,
+    body.sidebar-collapsed .system-health-pill {
+      padding: 8px 0;
+      width: 44px;
+      justify-content: center;
+    }
+
+    html.sidebar-collapsed .user-profile-strip,
+    body.sidebar-collapsed .user-profile-strip {
+      padding: 4px 0;
+      justify-content: center;
+    }
+
+    /* FLOATING TOOLTIP FOR COLLAPSED SIDEBAR */
+    .sidebar-floating-tooltip {
+      position: fixed;
+      background: #0f172a;
+      color: #f8fafc;
+      padding: 6px 12px;
+      border-radius: 7px;
+      font-size: 12px;
+      font-weight: 500;
+      line-height: 1.2;
+      white-space: nowrap;
+      pointer-events: none;
+      opacity: 0;
+      transform: translateY(-50%) translateX(-6px);
+      transition: opacity 0.15s ease, transform 0.15s ease;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      z-index: 9999;
+    }
+
+    .sidebar-floating-tooltip.visible {
+      opacity: 1;
+      transform: translateY(-50%) translateX(0);
+    }
+
+    /* TOP NAVBAR COLLAPSE/DRAWER TOGGLE BUTTON */
+    .navbar-toggle-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 34px;
+      height: 34px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--card-bg);
+      color: var(--text-muted);
+      cursor: pointer;
+      margin-right: 6px;
+      transition: all 0.15s ease;
+      padding: 0;
+      flex-shrink: 0;
+    }
+    .navbar-toggle-btn:hover {
+      background: var(--surface-subtle);
+      color: var(--text-main);
+      border-color: var(--border-dark);
+    }
+
+    /* BACKDROP FOR MOBILE DRAWER */
+    .sidebar-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.65);
+      backdrop-filter: blur(2px);
+      z-index: 1040;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s ease;
+    }
+
+    /* RESPONSIVE BREAKPOINTS */
+    @media (max-width: 1024px) {
+      header.top-navbar {
+        padding: 14px 20px;
+      }
+      .content-area {
+        padding: 20px;
+      }
+    }
+
+    @media (max-width: 768px) {
+      aside.app-sidebar {
+        position: fixed;
+        top: 0;
+        left: 0;
+        bottom: 0;
+        width: 280px !important;
+        z-index: 1050;
+        transform: translateX(-100%);
+        transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1);
+        box-shadow: none;
+      }
+
+      body.mobile-drawer-open aside.app-sidebar {
+        transform: translateX(0);
+        box-shadow: 0 0 35px rgba(0, 0, 0, 0.55);
+      }
+
+      body.mobile-drawer-open .brand-title-wrap,
+      body.mobile-drawer-open .nav-label,
+      body.mobile-drawer-open .nav-section-title,
+      body.mobile-drawer-open .health-label,
+      body.mobile-drawer-open .user-meta {
+        display: flex !important;
+        opacity: 1 !important;
+        width: auto !important;
+      }
+      body.mobile-drawer-open .sidebar-header {
+        padding: 16px !important;
+        flex-direction: row !important;
+        justify-content: space-between !important;
+      }
+      body.mobile-drawer-open nav.sidebar-nav {
+        padding: 16px 12px !important;
+        align-items: stretch !important;
+      }
+      body.mobile-drawer-open .nav-item {
+        width: 100% !important;
+        height: auto !important;
+        min-height: 42px !important;
+        padding: 10px 14px !important;
+        justify-content: space-between !important;
+      }
+      body.mobile-drawer-open .nav-item-left {
+        gap: 12px !important;
+        width: auto !important;
+      }
+      body.mobile-drawer-open .nav-badge {
+        position: static !important;
+        font-size: 11px !important;
+        width: auto !important;
+        height: auto !important;
+        min-width: auto !important;
+        padding: 2px 7px !important;
+        border: none !important;
+      }
+      body.mobile-drawer-open .sidebar-close-mobile-btn {
+        display: flex !important;
+      }
+      body.mobile-drawer-open .sidebar-footer {
+        padding: 16px 12px !important;
+        align-items: stretch !important;
+      }
+      body.mobile-drawer-open .system-health-pill {
+        width: 100% !important;
+        padding: 8px 12px !important;
+        justify-content: flex-start !important;
+      }
+      body.mobile-drawer-open .user-profile-strip {
+        padding: 6px 8px !important;
+        justify-content: flex-start !important;
+      }
+
+      body.mobile-drawer-open .sidebar-backdrop {
+        opacity: 1;
+        pointer-events: auto;
+      }
+
+      body.mobile-drawer-open {
+        overflow: hidden !important;
+      }
+
+      header.top-navbar {
+        padding: 12px 16px;
+      }
+
+      .content-area {
+        padding: 16px;
+      }
     }
 
     /* MAIN CONTENT VIEW */
@@ -295,7 +732,10 @@
       display: flex;
       flex-direction: column;
       min-width: 0;
+      width: 100%;
       background: var(--bg-canvas);
+      overflow-x: hidden;
+      transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
     }
 
     /* TOP BAR */
@@ -931,99 +1371,120 @@
 </head>
 <body>
 
-  <!-- LEFT DARK NAVY SIDEBAR -->
-  <aside class="app-sidebar">
-    <div class="sidebar-brand">
-      <div class="brand-mark">K</div>
-      <div class="brand-title-wrap">
-        <span class="brand-title">KiranaIQ</span>
-        <span class="brand-tagline">Purchase Intelligence</span>
+  <!-- LEFT DARK NAVY SIDEBAR (CHATGPT-INSPIRED) -->
+  <aside class="app-sidebar" id="appSidebar">
+    <!-- Header with Brand & Collapse Toggle -->
+    <div class="sidebar-header">
+      <div class="sidebar-brand">
+        <div class="brand-mark" id="brandMarkBtn" title="KiranaIQ">K</div>
+        <div class="brand-title-wrap">
+          <span class="brand-title">KiranaIQ</span>
+          <span class="brand-tagline">Purchase Intelligence</span>
+        </div>
       </div>
+      <button type="button" class="sidebar-toggle-btn" id="sidebarToggleBtn" aria-label="Toggle sidebar" title="Toggle sidebar (Ctrl+B)">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect width="18" height="18" x="3" y="3" rx="2"></rect>
+          <path d="M9 3v18"></path>
+        </svg>
+      </button>
+      <button type="button" class="sidebar-close-mobile-btn" id="sidebarCloseMobileBtn" aria-label="Close menu">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
     </div>
 
+    <!-- Navigation Menu -->
     <nav class="sidebar-nav">
-      <span class="nav-section-title">Operations</span>
+      <div class="nav-section-wrap">
+        <span class="nav-section-title">Operations</span>
+      </div>
       
-      <a href="/ui/bills?view=overview" class="nav-item {% if current_view == 'overview' %}active{% endif %}" title="Purchase intelligence executive overview">
+      <a href="/ui/bills?view=overview" class="nav-item {% if current_view == 'overview' %}active{% endif %}" data-tooltip="Overview" title="Purchase intelligence executive overview">
         <div class="nav-item-left">
-          <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <svg class="nav-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"></path>
           </svg>
-          <span>Overview</span>
+          <span class="nav-label">Overview</span>
         </div>
       </a>
 
-      <a href="/ui/bills?view=bills" class="nav-item {% if current_view == 'bills' %}active{% endif %}" title="Inward purchase bills & invoices">
+      <a href="/ui/bills?view=bills" class="nav-item {% if current_view == 'bills' %}active{% endif %}" data-tooltip="Bills & Invoices" title="Inward purchase bills & invoices">
         <div class="nav-item-left">
-          <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <svg class="nav-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
           </svg>
-          <span>Bills & Invoices</span>
+          <span class="nav-label">Bills & Invoices</span>
         </div>
         <span class="nav-badge">{{ all_bills|length }}</span>
       </a>
 
-      <a href="/ui/bills?view=price-intelligence" class="nav-item {% if current_view == 'price-intelligence' %}active{% endif %}" title="Cross-supplier rate comparison & price alerts">
+      <a href="/ui/bills?view=price-intelligence" class="nav-item {% if current_view == 'price-intelligence' %}active{% endif %}" data-tooltip="Price Intelligence" title="Cross-supplier rate comparison & price alerts">
         <div class="nav-item-left">
-          <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <svg class="nav-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"></path>
           </svg>
-          <span>Price Intelligence</span>
+          <span class="nav-label">Price Intelligence</span>
         </div>
         {% if alerts %}
-        <span class="nav-badge" style="background:#dc2626; color:#fff;">{{ alerts|length }}</span>
+        <span class="nav-badge badge-danger">{{ alerts|length }}</span>
         {% endif %}
       </a>
 
-      <a href="/ui/bills?view=suppliers" class="nav-item {% if current_view == 'suppliers' %}active{% endif %}" title="Vendor master & purchase distribution">
+      <a href="/ui/bills?view=suppliers" class="nav-item {% if current_view == 'suppliers' %}active{% endif %}" data-tooltip="Suppliers" title="Vendor master & purchase distribution">
         <div class="nav-item-left">
-          <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <svg class="nav-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"></path>
           </svg>
-          <span>Suppliers</span>
+          <span class="nav-label">Suppliers</span>
         </div>
         <span class="nav-badge">{{ suppliers|length }}</span>
       </a>
 
-      <a href="/ui/bills?view=gst-itc" class="nav-item {% if current_view == 'gst-itc' %}active{% endif %}" title="Input Tax Credit (ITC) & GST reconciliation">
+      <a href="/ui/bills?view=gst-itc" class="nav-item {% if current_view == 'gst-itc' %}active{% endif %}" data-tooltip="GST & Tax Credits" title="Input Tax Credit (ITC) & GST reconciliation">
         <div class="nav-item-left">
-          <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <svg class="nav-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M9 14l6-6m-5.5.5h.01m4.99 5h.01M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16l4-2 4 2 4-2 4 2z"></path>
           </svg>
-          <span>GST & Tax Credits</span>
+          <span class="nav-label">GST & Tax Credits</span>
         </div>
-        <span class="nav-badge" style="background:#059669; color:#fff;">ITC</span>
+        <span class="nav-badge badge-success">ITC</span>
       </a>
 
-      <span class="nav-section-title" style="margin-top:14px;">System</span>
+      <div class="nav-section-wrap nav-section-secondary">
+        <span class="nav-section-title">System</span>
+      </div>
 
-      <a href="/ui/bills?view=activity" class="nav-item {% if current_view == 'activity' %}active{% endif %}" title="Event logs, scheduler health & worker triggers">
+      <a href="/ui/bills?view=activity" class="nav-item {% if current_view == 'activity' %}active{% endif %}" data-tooltip="Activity Center" title="Event logs, scheduler health & worker triggers">
         <div class="nav-item-left">
-          <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <svg class="nav-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"></path>
           </svg>
-          <span>Activity Center</span>
+          <span class="nav-label">Activity Center</span>
         </div>
       </a>
 
-      <a href="/ui/bills?view=settings" class="nav-item {% if current_view == 'settings' %}active{% endif %}" title="Store pilot rules, lookback window & API parameters">
+      <a href="/ui/bills?view=settings" class="nav-item {% if current_view == 'settings' %}active{% endif %}" data-tooltip="Settings" title="Store pilot rules, lookback window & API parameters">
         <div class="nav-item-left">
-          <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <svg class="nav-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path>
             <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
           </svg>
-          <span>Settings</span>
+          <span class="nav-label">Settings</span>
         </div>
       </a>
     </nav>
 
+    <!-- Sidebar Footer -->
     <div class="sidebar-footer">
-      <div class="system-health-pill">
+      <div class="system-health-pill" data-tooltip="KiranaIQ Engine Active" title="KiranaIQ Engine Active">
         <span class="pulse-dot"></span>
-        <span>KiranaIQ Engine Active</span>
+        <span class="health-label">KiranaIQ Engine Active</span>
       </div>
 
-      <a href="/ui/account" class="user-profile-strip" style="text-decoration:none; color:inherit;" title="Manage user profile & credentials">
+      <a href="/ui/account" class="user-profile-strip" style="text-decoration:none; color:inherit;" data-tooltip="{{ current_user or 'Administrator' }} (Account)" title="Manage user profile & credentials">
         <div class="user-avatar">{{ (current_user[0]|upper) if current_user else 'A' }}</div>
         <div class="user-meta">
           <span class="user-name">{{ current_user or 'Administrator' }}</span>
@@ -1033,12 +1494,21 @@
     </div>
   </aside>
 
+  <!-- Mobile Backdrop -->
+  <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+
   <!-- MAIN VIEWPORT -->
   <main class="main-viewport">
     
     <!-- TOP NAVIGATION & CONTROLS -->
     <header class="top-navbar">
       <div class="navbar-breadcrumbs">
+        <button type="button" class="navbar-toggle-btn" id="navbarToggleBtn" aria-label="Toggle navigation" title="Toggle sidebar (Ctrl+B)">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect width="18" height="18" x="3" y="3" rx="2"></rect>
+            <path d="M9 3v18"></path>
+          </svg>
+        </button>
         <a href="/ui/bills" class="breadcrumb-root">KiranaIQ</a>
         <span class="breadcrumb-sep">/</span>
         <span style="font-weight:600; color:var(--text-main);">{{ current_view|replace('-', ' ')|title }}</span>
@@ -2152,6 +2622,179 @@
         });
       });
     }
+
+    // -------------------------------------------------------------------------
+    // SIDEBAR NAVIGATION & RESPONSIVE DRAWER (CHATGPT-INSPIRED)
+    // -------------------------------------------------------------------------
+    const SIDEBAR_STORAGE_KEY = 'kiranaiq_sidebar_collapsed';
+    const sidebarToggleBtn = document.getElementById('sidebarToggleBtn');
+    const navbarToggleBtn = document.getElementById('navbarToggleBtn');
+    const sidebarCloseMobileBtn = document.getElementById('sidebarCloseMobileBtn');
+    const sidebarBackdrop = document.getElementById('sidebarBackdrop');
+    const brandMarkBtn = document.getElementById('brandMarkBtn');
+
+    function isCollapsed() {
+      return document.documentElement.classList.contains('sidebar-collapsed') ||
+             document.body.classList.contains('sidebar-collapsed');
+    }
+
+    function updateToggleButtons(collapsed) {
+      const tooltip = collapsed ? 'Expand sidebar (Ctrl+B)' : 'Collapse sidebar (Ctrl+B)';
+      if (sidebarToggleBtn) {
+        sidebarToggleBtn.title = tooltip;
+        sidebarToggleBtn.setAttribute('aria-expanded', String(!collapsed));
+      }
+      if (navbarToggleBtn) {
+        navbarToggleBtn.title = tooltip;
+        navbarToggleBtn.setAttribute('aria-expanded', String(!collapsed));
+      }
+    }
+
+    function toggleDesktopSidebar(forceState) {
+      const currentlyCollapsed = isCollapsed();
+      const newState = (typeof forceState === 'boolean') ? forceState : !currentlyCollapsed;
+      
+      if (newState) {
+        document.documentElement.classList.add('sidebar-collapsed');
+        document.body.classList.add('sidebar-collapsed');
+        try { localStorage.setItem(SIDEBAR_STORAGE_KEY, 'true'); } catch(e) {}
+      } else {
+        document.documentElement.classList.remove('sidebar-collapsed');
+        document.body.classList.remove('sidebar-collapsed');
+        try { localStorage.setItem(SIDEBAR_STORAGE_KEY, 'false'); } catch(e) {}
+      }
+      updateToggleButtons(newState);
+      hideFloatingTooltip();
+    }
+
+    function openMobileDrawer() {
+      document.body.classList.add('mobile-drawer-open');
+      document.body.style.overflow = 'hidden';
+    }
+
+    function closeMobileDrawer() {
+      document.body.classList.remove('mobile-drawer-open');
+      document.body.style.overflow = '';
+      hideFloatingTooltip();
+    }
+
+    // Toggle button click handlers
+    if (sidebarToggleBtn) {
+      sidebarToggleBtn.addEventListener('click', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (window.innerWidth <= 768) {
+          closeMobileDrawer();
+        } else {
+          toggleDesktopSidebar();
+        }
+      });
+    }
+
+    if (navbarToggleBtn) {
+      navbarToggleBtn.addEventListener('click', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (window.innerWidth <= 768) {
+          if (document.body.classList.contains('mobile-drawer-open')) {
+            closeMobileDrawer();
+          } else {
+            openMobileDrawer();
+          }
+        } else {
+          toggleDesktopSidebar();
+        }
+      });
+    }
+
+    if (sidebarCloseMobileBtn) {
+      sidebarCloseMobileBtn.addEventListener('click', function(e) {
+        e.preventDefault();
+        closeMobileDrawer();
+      });
+    }
+
+    if (sidebarBackdrop) {
+      sidebarBackdrop.addEventListener('click', function() {
+        closeMobileDrawer();
+      });
+    }
+
+    if (brandMarkBtn) {
+      brandMarkBtn.addEventListener('click', function(e) {
+        if (isCollapsed() && window.innerWidth > 768) {
+          toggleDesktopSidebar(false);
+        }
+      });
+    }
+
+    // Close drawer when a navigation link is clicked on mobile
+    document.querySelectorAll('.app-sidebar .nav-item').forEach(link => {
+      link.addEventListener('click', function() {
+        if (window.innerWidth <= 768) {
+          closeMobileDrawer();
+        }
+      });
+    });
+
+    // Keyboard shortcut: Ctrl+B or Cmd+B to toggle sidebar
+    window.addEventListener('keydown', function(e) {
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'b' || e.key === 'B')) {
+        e.preventDefault();
+        if (window.innerWidth <= 768) {
+          if (document.body.classList.contains('mobile-drawer-open')) {
+            closeMobileDrawer();
+          } else {
+            openMobileDrawer();
+          }
+        } else {
+          toggleDesktopSidebar();
+        }
+      } else if (e.key === 'Escape' && document.body.classList.contains('mobile-drawer-open')) {
+        closeMobileDrawer();
+      }
+    });
+
+    // -------------------------------------------------------------------------
+    // FLOATING TOOLTIP FOR COLLAPSED SIDEBAR
+    // -------------------------------------------------------------------------
+    const floatingTooltip = document.createElement('div');
+    floatingTooltip.className = 'sidebar-floating-tooltip';
+    floatingTooltip.setAttribute('role', 'tooltip');
+    document.body.appendChild(floatingTooltip);
+
+    function hideFloatingTooltip() {
+      floatingTooltip.classList.remove('visible');
+    }
+
+    document.querySelectorAll('.app-sidebar [data-tooltip]').forEach(el => {
+      el.addEventListener('mouseenter', function() {
+        if (!isCollapsed() || window.innerWidth <= 768) return;
+        const text = el.getAttribute('data-tooltip');
+        if (!text) return;
+        const rect = el.getBoundingClientRect();
+        floatingTooltip.textContent = text;
+        floatingTooltip.style.top = (rect.top + rect.height / 2) + 'px';
+        floatingTooltip.style.left = (rect.right + 12) + 'px';
+        floatingTooltip.classList.add('visible');
+      });
+
+      el.addEventListener('mouseleave', hideFloatingTooltip);
+      el.addEventListener('click', hideFloatingTooltip);
+    });
+
+    // Initialize toggle button tooltips and state on load
+    document.addEventListener('DOMContentLoaded', function() {
+      const stored = localStorage.getItem(SIDEBAR_STORAGE_KEY);
+      if (stored === 'true' && window.innerWidth > 1024) {
+        document.documentElement.classList.add('sidebar-collapsed');
+        document.body.classList.add('sidebar-collapsed');
+      } else if (window.innerWidth <= 1024 && window.innerWidth > 768 && stored !== 'false') {
+        document.documentElement.classList.add('sidebar-collapsed');
+        document.body.classList.add('sidebar-collapsed');
+      }
+      updateToggleButtons(isCollapsed());
+    });
   </script>
 </body>
 </html>
