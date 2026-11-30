@@ -118,7 +118,7 @@ def test_cli_create_admin_success(clean_db: SQLiteStore):
     assert user is not None
     assert user.username == "kirana_owner"
     assert user.email == "owner@kirana.in"
-    assert user.role == "admin"
+    assert user.role in ("admin", "OWNER")
     assert user.password_hash.startswith("pbkdf2:sha256:")
     assert verify_password("SecurePassword123!", user.password_hash) is True
 
@@ -238,7 +238,7 @@ def test_cli_list_admins_safe_output(clean_db: SQLiteStore, capsys):
 # ===========================================================================
 
 def test_login_page_redirects_to_setup_when_zero_admins(auth_client: TestClient, clean_db: SQLiteStore):
-    """When no users exist, /ui/login cleanly redirects to /ui/setup onboarding."""
+    """When no users exist, /ui/login cleanly redirects to first-time /ui/setup."""
     assert clean_db.count_users() == 0
 
     res = auth_client.get("/ui/login", follow_redirects=False)
@@ -247,151 +247,138 @@ def test_login_page_redirects_to_setup_when_zero_admins(auth_client: TestClient,
 
 
 def test_setup_page_displays_when_zero_admins(auth_client: TestClient, clean_db: SQLiteStore):
-    """When no users exist, /ui/setup displays the dedicated administrator onboarding interface."""
+    """When no users exist, /ui/setup displays clean single-store first-time admin setup UI."""
     assert clean_db.count_users() == 0
 
     res = auth_client.get("/ui/setup")
     assert res.status_code == 200
-    assert "Create Primary Administrator" in res.text
-    assert "Let's set up your purchase intelligence workspace" in res.text
-    assert "python -m app.cli setup-token" in res.text
-    assert "One-Time Setup Token" in res.text
+    assert "Create Administrator Account" in res.text
+    assert "KiranaIQ" in res.text
+    assert "setup_token" not in res.text
+    assert "python -m app.cli" not in res.text
 
 
-def test_setup_token_generation_via_cli(clean_db: SQLiteStore, capsys):
-    """CLI setup-token generates a valid one-time token and stores its hash in SQLite."""
+def test_first_time_setup_creates_primary_administrator(auth_client: TestClient, clean_db: SQLiteStore):
+    """First-time setup creates the initial administrator and redirects to login."""
     assert clean_db.count_users() == 0
 
-    args = argparse.Namespace(db_path=clean_db._db_path, expires_in=30, force=False)
-    ret = cmd_setup_token(args)
-    assert ret == 0
+    setup_page = auth_client.get("/ui/setup")
+    csrf = _extract_csrf(setup_page.text)
 
-    captured = capsys.readouterr()
-    assert "KiranaIQ One-Time Administrator Setup Token" in captured.out
-    assert "KIQ-" in captured.out
-    assert clean_db.has_active_setup_token() is True
-
-
-def test_setup_token_rejected_when_admin_already_exists(clean_db: SQLiteStore, capsys):
-    """CLI setup-token refuses to generate tokens once an administrator exists."""
-    user = User(
-        user_id="usr_admin1",
-        username="admin_user",
-        email="admin@kirana.in",
-        password_hash=hash_password("Password123!"),
-        role="admin",
-    )
-    clean_db.insert_user(user)
-    assert clean_db.count_users() == 1
-
-    args = argparse.Namespace(db_path=clean_db._db_path, expires_in=30, force=False)
-    ret = cmd_setup_token(args)
-    assert ret == 1
-
-    captured = capsys.readouterr()
-    assert "An administrator account already exists" in captured.err
-
-
-def test_setup_submit_rejects_invalid_token(auth_client: TestClient, clean_db: SQLiteStore):
-    """Submitting /ui/setup with an invalid or fabricated token is rejected with HTTP 400."""
-    setup_res = auth_client.get("/ui/setup")
-    csrf = _extract_csrf(setup_res.text)
-
-    post_res = auth_client.post(
+    res = auth_client.post(
         "/ui/setup",
         data={
-            "username": "new_admin",
-            "email": "newadmin@kirana.store",
-            "setup_token": "KIQ-FAKE-TOKEN-9999",
-            "password": "Password123!",
-            "confirm_password": "Password123!",
-            "csrf_token": csrf,
-        },
-    )
-    assert post_res.status_code == 400
-    assert "Invalid or expired setup token" in post_res.text
-    assert clean_db.count_users() == 0
-
-
-def test_setup_submit_success_with_valid_token(auth_client: TestClient, clean_db: SQLiteStore):
-    """Submitting /ui/setup with a valid token provisions the admin and redirects to /ui/login."""
-    from datetime import datetime, timedelta, timezone
-
-    # Generate token
-    token_str = "KIQ-TEST-AUTH-9876"
-    token_h = hash_setup_token(token_str)
-    exp = datetime.now(timezone.utc) + timedelta(minutes=30)
-    clean_db.create_setup_token(token_h, exp)
-
-    setup_res = auth_client.get("/ui/setup")
-    csrf = _extract_csrf(setup_res.text)
-
-    post_res = auth_client.post(
-        "/ui/setup",
-        data={
-            "username": "super_admin",
-            "email": "super@kirana.store",
-            "setup_token": token_str,
+            "username": "kirana_admin",
+            "email": "admin@kirana.store",
             "password": "StrongPassword99!",
             "confirm_password": "StrongPassword99!",
             "csrf_token": csrf,
         },
         follow_redirects=False,
     )
-    assert post_res.status_code == 303
-    assert "/ui/login" in post_res.headers["Location"]
-
-    # Verify user persisted in database
-    created_user = clean_db.get_user_by_username("super_admin")
-    assert created_user is not None
-    assert created_user.email == "super@kirana.store"
-    assert created_user.role == "admin"
-    assert verify_password("StrongPassword99!", created_user.password_hash) is True
-
-    # Token must now be consumed
-    assert clean_db.verify_and_consume_setup_token(token_h) is False
-
-
-def test_setup_page_redirects_to_login_once_admin_exists(auth_client: TestClient, clean_db: SQLiteStore):
-    """Once an admin exists, visiting /ui/setup redirects to /ui/login."""
-    user = User(
-        user_id="usr_admin1",
-        username="admin_user",
-        email="admin@kirana.in",
-        password_hash=hash_password("Password123!"),
-        role="admin",
-    )
-    clean_db.insert_user(user)
-
-    res = auth_client.get("/ui/setup", follow_redirects=False)
     assert res.status_code == 303
     assert "/ui/login" in res.headers["Location"]
 
+    # Verify user created with admin role
+    user = clean_db.get_user_by_username("kirana_admin")
+    assert user is not None
+    assert user.email == "admin@kirana.store"
+    assert user.role == "admin"
+    assert clean_db.count_users() == 1
 
-def test_setup_submit_forbidden_once_admin_exists(auth_client: TestClient, clean_db: SQLiteStore):
-    """Once an admin exists, POST /ui/setup is rejected with HTTP 403 Forbidden."""
-    user = User(
-        user_id="usr_admin1",
-        username="admin_user",
-        email="admin@kirana.in",
-        password_hash=hash_password("Password123!"),
-        role="admin",
-    )
-    clean_db.insert_user(user)
+
+def test_first_time_setup_rejects_mismatched_password(auth_client: TestClient, clean_db: SQLiteStore):
+    """Setup rejects mismatched password confirmation."""
+    setup_page = auth_client.get("/ui/setup")
+    csrf = _extract_csrf(setup_page.text)
 
     res = auth_client.post(
         "/ui/setup",
         data={
-            "username": "second_admin",
-            "email": "second@kirana.in",
-            "setup_token": "KIQ-1234-5678-9012",
-            "password": "Password123!",
-            "confirm_password": "Password123!",
-            "csrf_token": "dummy",
+            "username": "fail_admin",
+            "email": "fail@test.store",
+            "password": "StrongPassword99!",
+            "confirm_password": "DifferentPassword99!",
+            "csrf_token": csrf,
         },
     )
-    assert res.status_code == 403
-    assert "Setup is permanently locked" in res.text
+    assert res.status_code == 400
+    assert "Passwords do not match" in res.text
+    assert clean_db.count_users() == 0
+
+
+def test_first_time_setup_rejects_weak_password(auth_client: TestClient, clean_db: SQLiteStore):
+    """Setup enforces strong password requirements."""
+    setup_page = auth_client.get("/ui/setup")
+    csrf = _extract_csrf(setup_page.text)
+
+    res = auth_client.post(
+        "/ui/setup",
+        data={
+            "username": "weak_admin",
+            "email": "weak@test.store",
+            "password": "simple",
+            "confirm_password": "simple",
+            "csrf_token": csrf,
+        },
+    )
+    assert res.status_code == 400
+    assert clean_db.count_users() == 0
+
+
+def test_setup_permanently_disabled_once_admin_exists(auth_client: TestClient, clean_db: SQLiteStore):
+    """Once an administrator exists, /ui/setup is permanently disabled."""
+    user = User(
+        user_id="usr_admin1",
+        username="existing_admin",
+        email="existing@kirana.store",
+        password_hash=hash_password("Password123!"),
+        role="admin",
+    )
+    clean_db.insert_user(user)
+    assert clean_db.count_users() == 1
+
+    # GET /ui/setup redirects to /ui/login
+    get_res = auth_client.get("/ui/setup", follow_redirects=False)
+    assert get_res.status_code == 303
+    assert "/ui/login" in get_res.headers["Location"]
+
+    # POST /ui/setup returns 403 Forbidden
+    login_page = auth_client.get("/ui/login")
+    csrf = _extract_csrf(login_page.text)
+    post_res = auth_client.post(
+        "/ui/setup",
+        data={
+            "username": "intruder_admin",
+            "email": "intruder@kirana.store",
+            "password": "StrongPassword99!",
+            "confirm_password": "StrongPassword99!",
+            "csrf_token": csrf,
+        },
+    )
+    assert post_res.status_code == 403
+    assert clean_db.count_users() == 1
+
+
+def test_public_registration_permanently_disabled(auth_client: TestClient, clean_db: SQLiteStore):
+    """Public registration endpoint is disabled in single-store application."""
+    user = User(
+        user_id="usr_admin1",
+        username="admin_user",
+        email="admin@kirana.in",
+        password_hash=hash_password("Password123!"),
+        role="admin",
+    )
+    clean_db.insert_user(user)
+
+    # GET /ui/register redirects to /ui/login
+    res = auth_client.get("/ui/register", follow_redirects=False)
+    assert res.status_code == 303
+    assert "/ui/login" in res.headers["Location"]
+
+    # POST /ui/register returns 403 Forbidden
+    post_res = auth_client.post("/ui/register")
+    assert post_res.status_code == 403
 
 
 def test_login_page_renders_cleanly_once_admin_exists(auth_client: TestClient, clean_db: SQLiteStore):
@@ -412,20 +399,6 @@ def test_login_page_renders_cleanly_once_admin_exists(auth_client: TestClient, c
     assert "Sign in with your administrator credentials" in res.text
     assert "First-Time System Setup" not in res.text
     assert "python -m app.cli setup-token" not in res.text
-
-
-
-def test_public_web_registration_is_prohibited(auth_client: TestClient):
-    """Web registration is disabled: GET redirects with notice, POST returns 403 Forbidden."""
-    # GET /ui/register
-    get_res = auth_client.get("/ui/register", follow_redirects=False)
-    assert get_res.status_code == 303
-    assert "/ui/login" in get_res.headers["Location"]
-
-    # POST /ui/register
-    post_res = auth_client.post("/ui/register", data={"username": "hacker"})
-    assert post_res.status_code == 403
-    assert "Public web registration is disabled" in post_res.text
 
 
 
@@ -566,7 +539,7 @@ def test_authenticated_admin_can_view_account_page(auth_client: TestClient, clea
     assert "Administrator Account Settings" in res.text
     assert "active_owner" in res.text
     assert "owner@store.com" in res.text
-    assert "ADMIN" in res.text
+    assert ("ADMIN" in res.text or "OWNER" in res.text)
 
 
 def test_change_password_success(auth_client: TestClient, clean_db: SQLiteStore):

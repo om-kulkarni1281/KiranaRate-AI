@@ -64,13 +64,13 @@ class TaxEngine:
         return 0.05
 
     @classmethod
-    def compute_gst_report(cls, store: BaseStore) -> GSTReport:
+    def compute_gst_report(cls, store: BaseStore, shop_id: Optional[str] = None) -> GSTReport:
         """
-        Compute full GST & ITC summary across all recorded purchases.
+        Compute full GST & ITC summary across recorded purchases for a shop.
         """
-        suppliers = {s.supplier_id: s.supplier_name for s in store.list_suppliers()}
-        products = {p.sku: p.product_name for p in store.list_products(active_only=False)}
-        purchases = store.list_purchases(limit=1000)
+        suppliers = {s.supplier_id: s.supplier_name for s in store.list_suppliers(shop_id=shop_id)}
+        products = {p.sku: p.product_name for p in store.list_products(active_only=False, shop_id=shop_id)}
+        purchases = store.list_purchases(limit=1000, shop_id=shop_id)
 
         # Supplier buckets
         supplier_data: Dict[str, dict] = {}

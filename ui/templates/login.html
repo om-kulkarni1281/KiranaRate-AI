@@ -835,18 +835,18 @@
           </button>
         </form>
 
-        <p class="form-footer-note">
-          KiranaIQ v2.0 • Zero-Drift Indian Retail Ledger Architecture
+        <p class="form-footer-note" style="margin-top: 28px;">
+          KiranaIQ • Indian Retail Procurement & Bill Intelligence
         </p>
       </div>
     </div>
   </div>
 
-  <!-- Forgot Password Recovery Modal -->
+  <!-- Password Reset Assistance Modal (Customer-Facing) -->
   <div class="modal-backdrop" id="forgotModal" onclick="if(event.target===this) closeForgotModal()">
     <div class="modal-card">
       <div class="modal-header">
-        <div class="modal-title">Administrator Password Recovery</div>
+        <div class="modal-title">Password Reset Assistance</div>
         <button class="modal-close" onclick="closeForgotModal()" aria-label="Close modal">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <line x1="18" y1="6" x2="6" y2="18"></line>
@@ -855,21 +855,14 @@
         </button>
       </div>
       <div class="modal-body">
-        Because KiranaIQ is a private single-owner business deployment, password recovery requires direct host access to prevent unauthorized web takeovers.
+        For security and multi-tenant data protection:
         <br><br>
-        Run this recovery command in your server terminal:
-        <div class="modal-cmd-box">
-          <code>python -m app.cli reset-password</code>
-          <button
-            type="button"
-            class="btn-copy-mini"
-            style="color:#0F172A; background:#FFFFFF; border:none; padding:3px 8px; border-radius:4px; font-weight:600; cursor:pointer;"
-            onclick="navigator.clipboard.writeText('python -m app.cli reset-password'); this.innerText='Copied!'; setTimeout(()=>this.innerText='Copy', 2000)"
-          >Copy</button>
-        </div>
+        <strong>If you are a staff member:</strong> Please ask your store owner or manager to update your account access from the Store Settings dashboard.
+        <br><br>
+        <strong>If you are the store owner:</strong> Reach out to our dedicated support team at <a href="mailto:support@kiranaiq.com" style="color:var(--brand-blue); text-decoration:underline;">support@kiranaiq.com</a> or via WhatsApp support to verify your account identity.
       </div>
       <button type="button" class="btn-submit" style="height:38px; font-size:13px;" onclick="closeForgotModal()">
-        Got it, close
+        Understood
       </button>
     </div>
   </div>

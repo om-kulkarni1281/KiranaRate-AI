@@ -35,6 +35,18 @@ def get_settings(request: Request) -> Settings:
     return getattr(request.app.state, "settings", None) or Settings()
 
 
+def get_current_shop_id(request: Request) -> str:
+    """Return the active shop_id for the current session or request."""
+    if hasattr(request, "session"):
+        shop_id = request.session.get("shop_id")
+        if shop_id:
+            return str(shop_id)
+    header_shop = request.headers.get("X-Shop-ID")
+    if header_shop:
+        return header_shop.strip()
+    return "shop_default"
+
+
 def require_auth(
     request: Request,
     settings: Settings = Depends(get_settings),

@@ -23,7 +23,7 @@ class AccountingExporter:
     """Generates accounting exports for Kirana retail stores."""
 
     @classmethod
-    def generate_csv(cls, store: BaseStore) -> str:
+    def generate_csv(cls, store: BaseStore, shop_id: Optional[str] = None) -> str:
         """
         Generate CSV string of all recorded purchases with invoice and supplier details.
         """
@@ -46,9 +46,9 @@ class AccountingExporter:
             "Posted At",
         ])
 
-        suppliers = {s.supplier_id: s.supplier_name for s in store.list_suppliers()}
-        products = {p.sku: p.product_name for p in store.list_products(active_only=False)}
-        purchases = store.list_purchases(limit=1000)
+        suppliers = {s.supplier_id: s.supplier_name for s in store.list_suppliers(shop_id=shop_id)}
+        products = {p.sku: p.product_name for p in store.list_products(active_only=False, shop_id=shop_id)}
+        purchases = store.list_purchases(limit=1000, shop_id=shop_id)
 
         for p in purchases:
             rate_inr = f"{round(p.net_paise / (p.units * 100), 2):.2f}" if p.units > 0 else "0.00"
@@ -71,16 +71,16 @@ class AccountingExporter:
         return output.getvalue()
 
     @classmethod
-    def generate_tally_xml(cls, store: BaseStore) -> str:
+    def generate_tally_xml(cls, store: BaseStore, shop_id: Optional[str] = None) -> str:
         """
         Generate Tally Prime compatible XML purchase vouchers for posted bills.
         Format compliant with Tally XML Import Specification.
         """
-        suppliers = {s.supplier_id: s.supplier_name for s in store.list_suppliers()}
-        products = {p.sku: p for p in store.list_products(active_only=False)}
+        suppliers = {s.supplier_id: s.supplier_name for s in store.list_suppliers(shop_id=shop_id)}
+        products = {p.sku: p for p in store.list_products(active_only=False, shop_id=shop_id)}
 
-        # Get all POSTED bills
-        posted_bills = [b for b in store.list_bills() if b.status == BillStatus.POSTED]
+        # Get all POSTED bills for the shop
+        posted_bills = [b for b in store.list_bills(shop_id=shop_id) if b.status == BillStatus.POSTED]
 
         # Root envelope
         envelope = ET.Element("ENVELOPE")

@@ -284,6 +284,7 @@ class WorkflowEngine:
         filename: str,
         mime_type: str,
         sender: str = "web-admin",
+        shop_id: str = "shop_default",
     ) -> str:
         """
         Intake a bill uploaded directly via Web Dashboard.
@@ -326,9 +327,10 @@ class WorkflowEngine:
             mime_type=effective_mime,
             received_at=datetime.now(_UTC),
             status=BillStatus.QUEUED,
+            shop_id=shop_id or "shop_default",
         )
         self._store.insert_bill(bill)
-        logger.info("Inserted web-uploaded bill bill_id=%r (%d bytes)", bill_id, len(image_bytes))
+        logger.info("Inserted web-uploaded bill bill_id=%r (%d bytes) for shop_id=%r", bill_id, len(image_bytes), bill.shop_id)
         return bill_id
 
     # ------------------------------------------------------------------
@@ -436,6 +438,7 @@ class WorkflowEngine:
                     rate_raw=raw_line.get("rate_raw") or "",
                     line_total_raw=raw_line.get("line_total_raw") or "",
                     reviewed=Reviewed.NO,
+                    shop_id=bill.shop_id,
                 )
                 self._store.insert_review_line(review_line)
 
@@ -579,6 +582,7 @@ class WorkflowEngine:
             fy_start=fy_start,
             fy_end=fy_end,
             invoice_no=bill.invoice_no,
+            shop_id=bill.shop_id,
         ):
             reject(
                 f"Duplicate invoice: supplier={bill.supplier_id!r} "
@@ -705,6 +709,7 @@ class WorkflowEngine:
                 units=agg["units"],
                 net_paise=agg["net_paise"],
                 posted_at=now_utc,
+                shop_id=bill.shop_id,
             )
             self._store.insert_purchase(purchase)
             purchases.append(purchase)
@@ -740,10 +745,11 @@ class WorkflowEngine:
         sku: str,
         supplier_id: str,
         since_30_days: datetime,
+        shop_id: Optional[str] = None,
     ) -> Optional[tuple[int, str, str, date]]:
         """
         Find the cheapest EX_GST rate for ``sku`` from any supplier other
-        than ``supplier_id`` within the last 30 days.
+        than ``supplier_id`` within the last 30 days, scoped to shop_id.
 
         Returns
         -------
@@ -754,6 +760,7 @@ class WorkflowEngine:
             sku=sku,
             since_dt=since_30_days,
             exclude_supplier=supplier_id,
+            shop_id=shop_id,
         )
         if not candidates:
             return None
@@ -836,6 +843,7 @@ class WorkflowEngine:
                 sku=purchase.sku,
                 supplier_id=purchase.supplier_id,
                 since_30_days=lookback_dt,
+                shop_id=bill.shop_id,
             )
             if other is None:
                 logger.debug(
@@ -895,8 +903,8 @@ class WorkflowEngine:
                 continue
 
             # ── Resolve supplier names for template params ──────────────
-            low_supplier_obj = self._store.get_supplier(low_supplier_id)
-            high_supplier_obj = self._store.get_supplier(high_supplier_id)
+            low_supplier_obj = self._store.get_supplier(low_supplier_id, shop_id=bill.shop_id)
+            high_supplier_obj = self._store.get_supplier(high_supplier_id, shop_id=bill.shop_id)
             low_supplier_name = (
                 low_supplier_obj.supplier_name if low_supplier_obj else low_supplier_id
             )
@@ -933,6 +941,7 @@ class WorkflowEngine:
                 gap_pct=gap_pct,
                 status=AlertStatus.PENDING,
                 created_at=now_utc,
+                shop_id=bill.shop_id,
             )
             self._store.insert_alert(alert)
             logger.info(

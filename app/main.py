@@ -13,7 +13,7 @@ import json
 import logging
 import secrets
 from contextlib import asynccontextmanager
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 from typing import Optional
@@ -32,7 +32,10 @@ from app.models import (
     CostBasis,
     HeaderVerified,
     Reviewed,
+    Shop,
+    StaffInvite,
     User,
+    UserRole,
 )
 from app.services.auth import (
     generate_csrf_token,
@@ -44,7 +47,7 @@ from app.services.auth import (
     verify_csrf_token,
     verify_password,
 )
-from app.storage.base import BaseStore
+from app.storage.base import DEFAULT_SHOP_ID, BaseStore
 from app.services.security import (
     check_rate_limit,
     get_client_ip,
@@ -294,6 +297,40 @@ def _get_session_user(request: Request) -> Optional[str]:
     return None
 
 
+def _get_session_user_id(request: Request) -> Optional[str]:
+    """Retrieve logged in user_id from session, or None."""
+    if hasattr(request, "session"):
+        return request.session.get("user_id")
+    return None
+
+
+def _get_session_role(request: Request) -> str:
+    """Retrieve user role from session, or 'OWNER' by default."""
+    if hasattr(request, "session"):
+        role = request.session.get("user_role")
+        if role:
+            return UserRole.from_str(role).value
+    return UserRole.OWNER.value
+
+
+def _get_session_shop_id(request: Request) -> str:
+    """Retrieve active shop_id from session, or DEFAULT_SHOP_ID."""
+    if hasattr(request, "session"):
+        shop_id = request.session.get("shop_id")
+        if shop_id:
+            return str(shop_id)
+    return DEFAULT_SHOP_ID
+
+
+def _get_session_shop_name(request: Request) -> str:
+    """Retrieve active shop name from session, or fallback."""
+    if hasattr(request, "session"):
+        name = request.session.get("shop_name")
+        if name:
+            return str(name)
+    return "KiranaIQ Store"
+
+
 def _require_ui_session(request: Request) -> Optional[str]:
     """
     Validate that user has an active session.
@@ -321,31 +358,28 @@ def _get_or_create_csrf_token(request: Request) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Authentication UI Routes (Login / Logout) & Protected Media
-# ---------------------------------------------------------------------------
-
-# ---------------------------------------------------------------------------
-# First-Time Administrator Onboarding (CLI Setup Token Protected)
+# First-Time Setup & Administrator Initialization Routes
 # ---------------------------------------------------------------------------
 
 @app.get("/ui/setup", response_class=HTMLResponse)
 async def ui_setup_page(request: Request):
     """
-    Render dedicated first-time administrator onboarding interface.
-    Permanently disabled once an administrator account exists.
+    Render clean first-time administrator setup interface.
+    Available ONLY when no administrator exists.
+    Once initialized, redirects to /ui/login.
     """
+    if _get_session_user(request):
+        return RedirectResponse(url="/ui/bills", status_code=status.HTTP_303_SEE_OTHER)
+
     cfg: Settings = getattr(request.app.state, "settings", settings)
     store: Optional[BaseStore] = getattr(request.app.state, "store", None)
-    admin_exists = (store.count_users() > 0) if store else False
 
-    if admin_exists:
+    # If an admin already exists, permanently disable first-time setup
+    if store and store.count_users() > 0:
         return RedirectResponse(
             url="/ui/login?msg=Setup+has+already+been+completed.+Please+sign+in.",
             status_code=status.HTTP_303_SEE_OTHER,
         )
-
-    if _get_session_user(request):
-        return RedirectResponse(url="/ui/bills", status_code=status.HTTP_303_SEE_OTHER)
 
     try:
         check_rate_limit(
@@ -363,23 +397,21 @@ async def ui_setup_page(request: Request):
                 "error": exc.detail,
                 "username": "",
                 "email": "",
-                "setup_token": "",
             },
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             headers={"Retry-After": exc.headers.get("Retry-After", "60") if exc.headers else "60"},
         )
 
     csrf_token = _get_or_create_csrf_token(request)
-    prefill_token = request.query_params.get("token", "")
     return templates.TemplateResponse(
         request=request,
         name="setup.html",
         context={
             "csrf_token": csrf_token,
             "error": None,
+            "message": request.query_params.get("msg"),
             "username": "",
             "email": "",
-            "setup_token": prefill_token,
         },
     )
 
@@ -389,26 +421,34 @@ async def ui_setup_submit(
     request: Request,
     username: str = Form(...),
     email: str = Form(...),
-    setup_token: str = Form(...),
     password: str = Form(...),
     confirm_password: str = Form(...),
     csrf_token: str = Form(""),
 ):
     """
     Process first-time administrator account creation.
-    Requires a valid, unexpired, single-use token generated locally via CLI.
+    Protected to only allow creating the initial administrator.
+    Once created, setup is permanently closed.
     """
     cfg: Settings = getattr(request.app.state, "settings", settings)
     store: Optional[BaseStore] = getattr(request.app.state, "store", None)
-    admin_exists = (store.count_users() > 0) if store else False
 
-    if admin_exists:
-        raise HTTPException(
+    # 1. Permanently disabled if an admin already exists
+    if store and store.count_users() > 0:
+        logger.warning("Attempted setup when administrator already exists from IP %s", get_client_ip(request))
+        return templates.TemplateResponse(
+            request=request,
+            name="setup.html",
+            context={
+                "csrf_token": _get_or_create_csrf_token(request),
+                "error": "Initial setup has already been completed. Further registration is disabled.",
+                "username": username,
+                "email": email,
+            },
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Setup is permanently locked. An administrator account already exists.",
         )
 
-    # 1. Rate limiting
+    # 2. Rate limiting
     try:
         check_rate_limit(
             request,
@@ -425,13 +465,12 @@ async def ui_setup_submit(
                 "error": exc.detail,
                 "username": username,
                 "email": email,
-                "setup_token": setup_token,
             },
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             headers={"Retry-After": exc.headers.get("Retry-After", "60") if exc.headers else "60"},
         )
 
-    # 2. Anti-CSRF verification
+    # 3. Anti-CSRF verification
     session_csrf = request.session.get("csrf_token") if hasattr(request, "session") else None
     if not verify_csrf_token(session_csrf, csrf_token):
         return templates.TemplateResponse(
@@ -442,26 +481,8 @@ async def ui_setup_submit(
                 "error": "Invalid or expired session security token. Please try again.",
                 "username": username,
                 "email": email,
-                "setup_token": setup_token,
             },
             status_code=status.HTTP_403_FORBIDDEN,
-        )
-
-    # 3. Setup Token Verification & Consumption
-    token_clean = setup_token.strip().upper()
-    token_h = hash_setup_token(token_clean)
-    if not (store and store.verify_and_consume_setup_token(token_h)):
-        return templates.TemplateResponse(
-            request=request,
-            name="setup.html",
-            context={
-                "csrf_token": _get_or_create_csrf_token(request),
-                "error": "Invalid or expired setup token. Generate a new token by running 'python -m app.cli setup-token' in your server console.",
-                "username": username,
-                "email": email,
-                "setup_token": setup_token,
-            },
-            status_code=status.HTTP_400_BAD_REQUEST,
         )
 
     # 4. Username validation
@@ -475,21 +496,6 @@ async def ui_setup_submit(
                 "error": u_err,
                 "username": username,
                 "email": email,
-                "setup_token": setup_token,
-            },
-            status_code=status.HTTP_400_BAD_REQUEST,
-        )
-
-    if store and store.get_user_by_username(username.strip()):
-        return templates.TemplateResponse(
-            request=request,
-            name="setup.html",
-            context={
-                "csrf_token": _get_or_create_csrf_token(request),
-                "error": f"Username '{username.strip()}' is already taken.",
-                "username": username,
-                "email": email,
-                "setup_token": setup_token,
             },
             status_code=status.HTTP_400_BAD_REQUEST,
         )
@@ -505,26 +511,11 @@ async def ui_setup_submit(
                 "error": e_err,
                 "username": username,
                 "email": email,
-                "setup_token": setup_token,
             },
             status_code=status.HTTP_400_BAD_REQUEST,
         )
 
-    if store and store.get_user_by_email(email.strip()):
-        return templates.TemplateResponse(
-            request=request,
-            name="setup.html",
-            context={
-                "csrf_token": _get_or_create_csrf_token(request),
-                "error": f"Email '{email.strip()}' is already registered.",
-                "username": username,
-                "email": email,
-                "setup_token": setup_token,
-            },
-            status_code=status.HTTP_400_BAD_REQUEST,
-        )
-
-    # 6. Password validation & confirmation match
+    # 6. Password confirmation & strength
     if password != confirm_password:
         return templates.TemplateResponse(
             request=request,
@@ -534,7 +525,6 @@ async def ui_setup_submit(
                 "error": "Passwords do not match. Please re-enter your password.",
                 "username": username,
                 "email": email,
-                "setup_token": setup_token,
             },
             status_code=status.HTTP_400_BAD_REQUEST,
         )
@@ -549,31 +539,50 @@ async def ui_setup_submit(
                 "error": p_err,
                 "username": username,
                 "email": email,
-                "setup_token": setup_token,
             },
             status_code=status.HTTP_400_BAD_REQUEST,
         )
 
-    # 7. Persist Administrator Account in SQLite
+    # 7. Create single store administrator account
+    new_user_id = f"usr_{secrets.token_hex(8)}"
     p_hash = hash_password(password)
-    new_user = User(
-        user_id=f"usr_{secrets.token_hex(8)}",
-        username=username.strip(),
+    admin_user = User(
+        user_id=new_user_id,
+        username=username.strip().lower(),
         email=email.strip().lower(),
         password_hash=p_hash,
         role="admin",
+        shop_id=DEFAULT_SHOP_ID,
+        full_name=username.strip(),
     )
     if store:
-        store.insert_user(new_user)
-        store.invalidate_all_setup_tokens()
+        store.insert_user(admin_user)
 
     login_tracker.reset()
-    logger.info("First-time administrator successfully provisioned: username=%r (email=%r)", new_user.username, new_user.email)
+    logger.info("Primary administrator account created successfully: username=%r (email=%r)", admin_user.username, admin_user.email)
 
+    # Clear setup session and redirect to login page with success message
+    request.session.clear()
+    success_msg = quote("Administrator account created successfully! Please sign in.")
     return RedirectResponse(
-        url="/ui/login?msg=Administrator+account+created+successfully.+Please+sign+in.",
+        url=f"/ui/login?msg={success_msg}",
         status_code=status.HTTP_303_SEE_OTHER,
     )
+
+
+@app.get("/ui/register", response_class=HTMLResponse)
+async def ui_register_page(request: Request):
+    """Public registration is disabled in single-store mode; redirect to setup or login."""
+    store: Optional[BaseStore] = getattr(request.app.state, "store", None)
+    if store and store.count_users() == 0:
+        return RedirectResponse(url="/ui/setup", status_code=status.HTTP_303_SEE_OTHER)
+    return RedirectResponse(url="/ui/login", status_code=status.HTTP_303_SEE_OTHER)
+
+
+@app.post("/ui/register", response_class=HTMLResponse)
+async def ui_register_submit(request: Request):
+    """Public registration is permanently disabled in single-store mode."""
+    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Registration is disabled for this single-store application.")
 
 
 # ---------------------------------------------------------------------------
@@ -756,56 +765,43 @@ async def ui_login_submit(
     # 5. Clear failed attempt tracker on success
     login_tracker.record_success(lockout_key)
 
+    shop_id = getattr(db_user, "shop_id", DEFAULT_SHOP_ID) if db_user else DEFAULT_SHOP_ID
+    shop_name = "KiranaIQ Store"
+    if store and shop_id:
+        sh = store.get_shop(shop_id)
+        if sh and sh.name:
+            shop_name = sh.name
+
+    norm_role = UserRole.from_str(user_role).value
+
     # Prevent session fixation: regenerate session completely before storing user state
     request.session.clear()
     request.session["authenticated_user"] = authenticated_username
     request.session["user_id"] = user_id
-    request.session["user_role"] = user_role
+    request.session["user_role"] = norm_role
+    request.session["shop_id"] = shop_id
+    request.session["shop_name"] = shop_name
     request.session["csrf_token"] = generate_csrf_token()
     request.session["login_time"] = datetime.now(timezone.utc).isoformat()
-    logger.info("Successful dashboard login for username=%r (role=%s)", authenticated_username, user_role)
+    logger.info("Successful dashboard login for username=%r (role=%s, shop_id=%r)", authenticated_username, norm_role, shop_id)
 
     target = next if (next and next.startswith("/") and not next.startswith("//")) else "/ui/bills"
     return RedirectResponse(url=target, status_code=status.HTTP_303_SEE_OTHER)
 
 
-@app.get("/ui/register", response_class=HTMLResponse)
-async def ui_register_page(request: Request):
-    """
-    Public web registration is permanently disabled.
-    Administrators must be provisioned via the secure setup portal (/ui/setup) with a CLI token.
-    """
-    return RedirectResponse(
-        url="/ui/login?msg=Public+registration+is+disabled.+Use+the+secure+setup+portal.",
-        status_code=status.HTTP_303_SEE_OTHER,
-    )
-
-
-@app.post("/ui/register", response_class=HTMLResponse)
-async def ui_register_submit(request: Request):
-    """Reject public web registration attempts."""
-    raise HTTPException(
-        status_code=status.HTTP_403_FORBIDDEN,
-        detail="Public web registration is disabled. Administrator provisioning requires authorized onboarding via /ui/setup with a CLI setup token.",
-    )
-
-
-
 @app.get("/ui/account", response_class=HTMLResponse)
 async def ui_account_page(request: Request):
     """
-    Render secure administrator account profile and settings page.
-    Requires active authenticated session with admin role.
+    Render user account profile and settings page.
+    Requires active authenticated session.
     """
     cfg: Settings = getattr(request.app.state, "settings", settings)
     user_name = _get_session_user(request)
     if not user_name and cfg.is_auth_enabled:
         return RedirectResponse(url="/ui/login?next=/ui/account", status_code=status.HTTP_303_SEE_OTHER)
 
-    user_role = request.session.get("user_role", "admin")
-    if user_role != "admin":
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied. Administrator privileges required.")
-
+    user_role = _get_session_role(request)
+    current_shop_name = _get_session_shop_name(request)
     store: Optional[BaseStore] = getattr(request.app.state, "store", None)
     user = None
     if store:
@@ -822,7 +818,7 @@ async def ui_account_page(request: Request):
             username=user_name or "admin",
             email="admin@store.local",
             password_hash="***",
-            role="admin",
+            role=user_role,
             created_at=datetime.now(timezone.utc),
         )
 
@@ -838,6 +834,7 @@ async def ui_account_page(request: Request):
             "csrf_token": csrf_token,
             "current_user": user_name,
             "current_user_role": user_role,
+            "current_shop_name": current_shop_name,
             "message": msg,
             "error": err,
         },
@@ -962,6 +959,41 @@ async def ui_logout(request: Request):
     return RedirectResponse(url="/ui/login", status_code=status.HTTP_303_SEE_OTHER)
 
 
+# ---------------------------------------------------------------------------
+# Store Administrator Settings Routes (Redirect to Account)
+# ---------------------------------------------------------------------------
+
+@app.get("/ui/settings", response_class=HTMLResponse)
+async def ui_settings_page(request: Request):
+    """In single-store mode, redirect settings to account management."""
+    return RedirectResponse(url="/ui/account", status_code=status.HTTP_303_SEE_OTHER)
+
+
+@app.post("/ui/settings/shop")
+async def ui_settings_update_shop(request: Request):
+    return RedirectResponse(url="/ui/account", status_code=status.HTTP_303_SEE_OTHER)
+
+
+@app.post("/ui/settings/team/invite")
+async def ui_settings_invite_team_member(request: Request):
+    return RedirectResponse(url="/ui/account", status_code=status.HTTP_303_SEE_OTHER)
+
+
+@app.post("/ui/settings/team/role")
+async def ui_settings_update_team_role(request: Request):
+    return RedirectResponse(url="/ui/account", status_code=status.HTTP_303_SEE_OTHER)
+
+
+@app.post("/ui/settings/team/remove")
+async def ui_settings_remove_team_member(request: Request):
+    return RedirectResponse(url="/ui/account", status_code=status.HTTP_303_SEE_OTHER)
+
+
+@app.post("/ui/settings/team/revoke-invite")
+async def ui_settings_revoke_invite(request: Request):
+    return RedirectResponse(url="/ui/account", status_code=status.HTTP_303_SEE_OTHER)
+
+
 @app.get("/ui/media/{bill_id}")
 async def ui_get_bill_media(
     bill_id: str,
@@ -969,11 +1001,19 @@ async def ui_get_bill_media(
 ):
     """
     Serve invoice images strictly to authenticated sessions or authorized API callers.
-    Guarantees strict path traversal containment within MEDIA_DIR.
+    Guarantees strict path traversal containment within MEDIA_DIR and tenant isolation.
     """
     cfg: Settings = getattr(request.app.state, "settings", settings)
     user = _get_session_user(request)
-    if not user and cfg.is_auth_enabled:
+    store = getattr(request.app.state, "store", None)
+
+    if user:
+        current_shop_id = _get_session_shop_id(request)
+        if store:
+            b = store.get_bill(bill_id, shop_id=current_shop_id)
+            if not b:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Invoice image for bill '{bill_id}' not found")
+    elif cfg.is_auth_enabled:
         auth_h = request.headers.get("Authorization", "").strip()
         key_h = request.headers.get("X-API-Key", "").strip()
         token = auth_h[7:].strip() if auth_h.startswith("Bearer ") else key_h
@@ -1016,6 +1056,10 @@ async def ui_bills_dashboard(
         return RedirectResponse(url=f"/ui/login?next={next_path}", status_code=status.HTTP_303_SEE_OTHER)
 
     store: SQLiteStore = request.app.state.store
+    current_shop_id = _get_session_shop_id(request)
+    current_user_role = _get_session_role(request)
+    current_shop_name = _get_session_shop_name(request)
+
     filter_enum = None
     if status_filter and status_filter.upper() != "ALL":
         try:
@@ -1023,17 +1067,17 @@ async def ui_bills_dashboard(
         except ValueError:
             pass
 
-    all_bills = store.list_bills()
+    all_bills = store.list_bills(shop_id=current_shop_id)
     if filter_enum:
         bills = [b for b in all_bills if b.status == filter_enum]
     else:
         bills = all_bills
 
-    suppliers = store.list_suppliers()
-    products = store.list_products()
-    purchases = store.list_purchases(limit=50)
-    alerts = store.list_alerts(limit=50)
-    pending_alert = store.get_oldest_pending_alert()
+    suppliers = store.list_suppliers(shop_id=current_shop_id)
+    products = store.list_products(shop_id=current_shop_id)
+    purchases = store.list_purchases(shop_id=current_shop_id, limit=50)
+    alerts = store.list_alerts(shop_id=current_shop_id, limit=50)
+    pending_alert = store.get_oldest_pending_alert(shop_id=current_shop_id)
 
     active_suppliers_count = sum(1 for s in suppliers if getattr(s.active, "value", s.active) == "YES")
 
@@ -1067,7 +1111,7 @@ async def ui_bills_dashboard(
     # SKU Price Intelligence Summary
     sku_analytics = []
     for prod in products:
-        p_list = store.get_purchases_for_sku(prod.sku)
+        p_list = store.get_purchases_for_sku(prod.sku, shop_id=current_shop_id)
         if p_list:
             rates_inr = [round(p.net_paise / (p.units * 100), 2) for p in p_list if p.units > 0]
             min_r = min(rates_inr)
@@ -1101,7 +1145,7 @@ async def ui_bills_dashboard(
             "products": products,
             "purchases": purchases,
             "sku_analytics": sku_analytics,
-            "gst_report": TaxEngine.compute_gst_report(store),
+            "gst_report": TaxEngine.compute_gst_report(store, shop_id=current_shop_id),
             "alerts": alerts,
             "current_view": view or "overview",
             "now_ist": now_ist,
@@ -1109,6 +1153,9 @@ async def ui_bills_dashboard(
             "settings": request.app.state.settings,
             "csrf_token": _get_or_create_csrf_token(request),
             "current_user": user,
+            "current_user_role": current_user_role,
+            "current_shop_id": current_shop_id,
+            "current_shop_name": current_shop_name,
         },
     )
 
@@ -1176,12 +1223,14 @@ async def ui_upload_bill(
         )
 
     engine: WorkflowEngine = request.app.state.engine
+    current_shop_id = _get_session_shop_id(request)
     try:
         bill_id = await engine.intake_uploaded_bill(
             image_bytes=content,
             filename=file.filename or "uploaded_bill.jpg",
             mime_type=detected_mime,
             sender="web-dashboard",
+            shop_id=current_shop_id,
         )
         if scan_now:
             await engine.run_scan_worker()
@@ -1215,14 +1264,17 @@ async def ui_bill_detail(request: Request, bill_id: str, msg: Optional[str] = No
         next_path = quote(request.url.path + (f"?{request.url.query}" if request.url.query else ""))
         return RedirectResponse(url=f"/ui/login?next={next_path}", status_code=status.HTTP_303_SEE_OTHER)
 
+    current_shop_id = _get_session_shop_id(request)
+    current_user_role = _get_session_role(request)
+    current_shop_name = _get_session_shop_name(request)
     store: SQLiteStore = request.app.state.store
-    bill = store.get_bill(bill_id)
+    bill = store.get_bill(bill_id, shop_id=current_shop_id)
     if not bill:
         raise HTTPException(status_code=404, detail="Bill not found")
 
-    lines = store.get_review_lines(bill_id)
-    suppliers = store.list_suppliers(active_only=True)
-    products = store.list_products(active_only=True)
+    lines = store.get_review_lines(bill_id, shop_id=current_shop_id)
+    suppliers = store.list_suppliers(shop_id=current_shop_id, active_only=True)
+    products = store.list_products(shop_id=current_shop_id, active_only=True)
 
     # Compute intelligent fuzzy SKU suggestions for unmapped lines
     suggestions = {}
@@ -1256,6 +1308,9 @@ async def ui_bill_detail(request: Request, bill_id: str, msg: Optional[str] = No
             "image_url": image_url,
             "csrf_token": _get_or_create_csrf_token(request),
             "current_user": user,
+            "current_user_role": current_user_role,
+            "current_shop_id": current_shop_id,
+            "current_shop_name": current_shop_name,
         },
     )
 
@@ -1279,6 +1334,10 @@ async def ui_approve_bill(
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid or missing CSRF token")
 
     store: SQLiteStore = request.app.state.store
+    current_shop_id = _get_session_shop_id(request)
+    bill = store.get_bill(bill_id, shop_id=current_shop_id)
+    if not bill:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Bill not found")
 
     reviewer = str(form_data.get("reviewer", "")).strip()
     supplier_id = str(form_data.get("supplier_id", "")).strip()
@@ -1310,7 +1369,7 @@ async def ui_approve_bill(
         )
 
     # Process line updates from form
-    lines = store.get_review_lines(bill_id)
+    lines = store.get_review_lines(bill_id, shop_id=current_shop_id)
     for ln in lines:
         sku = str(form_data.get(f"sku_{ln.review_id}", "")).strip()
         units_str = str(form_data.get(f"units_{ln.review_id}", "")).strip()
@@ -1379,6 +1438,11 @@ async def ui_reject_bill(
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid or missing CSRF token")
 
     store: SQLiteStore = request.app.state.store
+    current_shop_id = _get_session_shop_id(request)
+    bill = store.get_bill(bill_id, shop_id=current_shop_id)
+    if not bill:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Bill not found")
+
     store.update_bill(
         bill_id,
         reviewer=reviewer.strip(),
@@ -1415,8 +1479,9 @@ async def ui_quick_approve_bill(
 
     store: SQLiteStore = request.app.state.store
     engine: WorkflowEngine = request.app.state.engine
+    current_shop_id = _get_session_shop_id(request)
 
-    bill = store.get_bill(bill_id)
+    bill = store.get_bill(bill_id, shop_id=current_shop_id)
     if not bill:
         return RedirectResponse(url="/ui/bills?msg=Error:+Bill+not+found", status_code=status.HTTP_303_SEE_OTHER)
 
@@ -1426,7 +1491,7 @@ async def ui_quick_approve_bill(
             status_code=status.HTTP_303_SEE_OTHER,
         )
 
-    lines = store.get_review_lines(bill_id)
+    lines = store.get_review_lines(bill_id, shop_id=current_shop_id)
     if not lines:
         return RedirectResponse(
             url=f"/ui/bills/{bill_id}?msg=Error:+Cannot+quick-approve+bill+with+no+line+items",
@@ -1434,7 +1499,7 @@ async def ui_quick_approve_bill(
         )
 
     # Resolve supplier
-    suppliers = store.list_suppliers(active_only=True)
+    suppliers = store.list_suppliers(shop_id=current_shop_id, active_only=True)
     supplier_id = None
     if bill.supplier_raw:
         norm_raw = bill.supplier_raw.lower().strip()
@@ -1448,7 +1513,7 @@ async def ui_quick_approve_bill(
         supplier_id = suppliers[0].supplier_id
 
     # Resolve products & lines
-    products = store.list_products(active_only=True)
+    products = store.list_products(shop_id=current_shop_id, active_only=True)
     running_total = Decimal("0.00")
 
     for ln in lines:
@@ -1531,7 +1596,8 @@ async def ui_retry_bill(
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid or missing CSRF token")
 
     store: SQLiteStore = request.app.state.store
-    bill = store.get_bill(bill_id)
+    current_shop_id = _get_session_shop_id(request)
+    bill = store.get_bill(bill_id, shop_id=current_shop_id)
     if not bill:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Bill not found")
 

@@ -21,9 +21,14 @@ from app.models import (
     Product,
     Purchase,
     ReviewLine,
+    Shop,
+    StaffInvite,
     Supplier,
     User,
+    UserRole,
 )
+
+DEFAULT_SHOP_ID = "shop_default"
 
 
 class BaseStore(ABC):
@@ -50,16 +55,64 @@ class BaseStore(ABC):
         """
 
     @abstractmethod
-    def seed_demo_data(self) -> None:
+    def seed_demo_data(self, shop_id: str = DEFAULT_SHOP_ID) -> None:
         """
-        Insert a minimal set of demo suppliers and products so the
-        application is immediately usable after first setup.
+        Insert a minimal set of demo suppliers and products for a shop so the
+        workspace is immediately usable after registration.
         Records that already exist (by primary key) must not be overwritten.
         """
 
     def close(self) -> None:
         """Release any database connections or open file handles."""
         pass
+
+    # ------------------------------------------------------------------
+    # Shops & Multi-Tenant Workspaces
+    # ------------------------------------------------------------------
+
+    def create_shop(self, shop: Shop) -> None:
+        """Persist a new Shop workspace record."""
+        pass
+
+    def get_shop(self, shop_id: str) -> Optional[Shop]:
+        """Return Shop by shop_id, or None if not found."""
+        return None
+
+    def update_shop(self, shop_id: str, **fields) -> None:
+        """Update fields on an existing Shop record."""
+        pass
+
+    def list_shops(self) -> list[Shop]:
+        """Return all registered shops."""
+        return []
+
+    def count_shops(self) -> int:
+        """Return total count of registered shops."""
+        return 0
+
+    # ------------------------------------------------------------------
+    # Staff Invitations
+    # ------------------------------------------------------------------
+
+    def create_staff_invite(self, invite: StaffInvite) -> None:
+        """Create and persist a staff invitation."""
+        pass
+
+    def get_staff_invite(self, token: str) -> Optional[StaffInvite]:
+        """Return StaffInvite by unique invitation token, or None."""
+        return None
+
+    def list_staff_invites(self, shop_id: str) -> list[StaffInvite]:
+        """Return all pending staff invitations for a shop."""
+        return []
+
+    def revoke_staff_invite(self, invite_id: str, shop_id: str) -> None:
+        """Revoke a staff invite."""
+        pass
+
+    def consume_staff_invite(self, token: str) -> Optional[StaffInvite]:
+        """Mark invite as accepted and return it if valid."""
+        return None
 
     # ------------------------------------------------------------------
     # Bills
@@ -70,8 +123,8 @@ class BaseStore(ABC):
         """Persist a new Bill record.  Raises if ``bill_id`` already exists."""
 
     @abstractmethod
-    def get_bill(self, bill_id: str) -> Optional[Bill]:
-        """Return the Bill with the given ``bill_id``, or ``None``."""
+    def get_bill(self, bill_id: str, shop_id: Optional[str] = None) -> Optional[Bill]:
+        """Return the Bill with the given ``bill_id`` (and optional ``shop_id``), or ``None``."""
 
     @abstractmethod
     def update_bill(self, bill_id: str, **fields) -> None:
@@ -80,29 +133,28 @@ class BaseStore(ABC):
 
         Only the keyword arguments supplied are written; all other fields
         are left unchanged.  Raises if ``bill_id`` does not exist.
-
-        Example::
-
-            store.update_bill(bill_id, status=BillStatus.SCANNING,
-                              scan_id="abc", scan_started_at=datetime.utcnow())
         """
 
     @abstractmethod
-    def list_bills(self, status: Optional[BillStatus] = None) -> list[Bill]:
+    def list_bills(
+        self,
+        status: Optional[BillStatus] = None,
+        shop_id: Optional[str] = None,
+    ) -> list[Bill]:
         """
-        Return all bills, optionally filtered by ``status``.
+        Return all bills, optionally filtered by ``status`` and ``shop_id``.
         Results are ordered by ``received_at`` ascending (oldest first).
         """
 
     @abstractmethod
-    def get_oldest_queued_bill(self) -> Optional[Bill]:
+    def get_oldest_queued_bill(self, shop_id: Optional[str] = None) -> Optional[Bill]:
         """
         Return the oldest bill (by ``received_at``) whose status is QUEUED,
         or ``None`` if none exist.
         """
 
     @abstractmethod
-    def get_oldest_approved_bill(self) -> Optional[Bill]:
+    def get_oldest_approved_bill(self, shop_id: Optional[str] = None) -> Optional[Bill]:
         """
         Return the oldest bill (by ``received_at``) whose status is APPROVED,
         or ``None`` if none exist.
@@ -142,13 +194,17 @@ class BaseStore(ABC):
     # ------------------------------------------------------------------
 
     @abstractmethod
-    def get_supplier(self, supplier_id: str) -> Optional[Supplier]:
-        """Return the Supplier with the given ``supplier_id``, or ``None``."""
+    def get_supplier(self, supplier_id: str, shop_id: Optional[str] = None) -> Optional[Supplier]:
+        """Return the Supplier with the given ``supplier_id`` (and optional ``shop_id``), or ``None``."""
 
     @abstractmethod
-    def list_suppliers(self, active_only: bool = True) -> list[Supplier]:
+    def list_suppliers(
+        self,
+        active_only: bool = True,
+        shop_id: Optional[str] = None,
+    ) -> list[Supplier]:
         """
-        Return all suppliers.
+        Return suppliers for the shop.
         When ``active_only`` is True (the default), only suppliers whose
         ``active`` field is ``SupplierActive.YES`` are returned.
         """
@@ -166,13 +222,17 @@ class BaseStore(ABC):
     # ------------------------------------------------------------------
 
     @abstractmethod
-    def get_product(self, sku: str) -> Optional[Product]:
-        """Return the Product with the given ``sku``, or ``None``."""
+    def get_product(self, sku: str, shop_id: Optional[str] = None) -> Optional[Product]:
+        """Return the Product with the given ``sku`` (and optional ``shop_id``), or ``None``."""
 
     @abstractmethod
-    def list_products(self, active_only: bool = True) -> list[Product]:
+    def list_products(
+        self,
+        active_only: bool = True,
+        shop_id: Optional[str] = None,
+    ) -> list[Product]:
         """
-        Return all products.
+        Return products for the shop.
         When ``active_only`` is True (the default), only products whose
         ``active`` field is ``ProductActive.YES`` are returned.
         """
@@ -197,11 +257,19 @@ class BaseStore(ABC):
     def get_purchases_by_bill(self, bill_id: str) -> list[Purchase]:
         """Return all Purchase records for the given ``bill_id``."""
 
-    def list_purchases(self, limit: int = 50) -> list[Purchase]:
-        """Return recently posted purchases (up to limit)."""
+    def list_purchases(
+        self,
+        limit: int = 50,
+        shop_id: Optional[str] = None,
+    ) -> list[Purchase]:
+        """Return recently posted purchases for a shop (up to limit)."""
         return []
 
-    def get_purchases_for_sku(self, sku: str) -> list[Purchase]:
+    def get_purchases_for_sku(
+        self,
+        sku: str,
+        shop_id: Optional[str] = None,
+    ) -> list[Purchase]:
         """Return all posted purchases for the given SKU ordered by invoice_date ascending."""
         return []
 
@@ -211,15 +279,12 @@ class BaseStore(ABC):
         sku: str,
         since_dt: datetime,
         exclude_supplier: str,
+        shop_id: Optional[str] = None,
     ) -> list[Purchase]:
         """
         Return all posted EX_GST Purchases for ``sku`` whose ``posted_at``
-        is >= ``since_dt``, excluding purchases from ``exclude_supplier``.
-
-        Used by the alert-generation logic to find historical comparison
-        purchases within the last 30 days from other suppliers.
-
-        Results are ordered by ``posted_at`` descending (most recent first).
+        is >= ``since_dt``, excluding purchases from ``exclude_supplier``,
+        scoped to ``shop_id``.
         """
 
     @abstractmethod
@@ -229,14 +294,12 @@ class BaseStore(ABC):
         fy_start: date,
         fy_end: date,
         invoice_no: str,
+        shop_id: Optional[str] = None,
     ) -> bool:
         """
         Return True if a POSTED bill already exists for the combination of
-        ``supplier_id`` + ``invoice_no`` where the bill's ``invoice_date``
-        falls within [``fy_start``, ``fy_end``] (inclusive).
-
-        Used to prevent double-posting of the same invoice within an Indian
-        financial year (April 1 – March 31).
+        ``supplier_id`` + ``invoice_no`` within [``fy_start``, ``fy_end``] (inclusive)
+        scoped to ``shop_id``.
         """
 
     # ------------------------------------------------------------------
@@ -248,18 +311,22 @@ class BaseStore(ABC):
         """Persist a new Alert record.  Raises if ``alert_id`` already exists."""
 
     @abstractmethod
-    def get_oldest_pending_alert(self) -> Optional[Alert]:
+    def get_oldest_pending_alert(self, shop_id: Optional[str] = None) -> Optional[Alert]:
         """
         Return the oldest Alert (by ``created_at``) whose status is PENDING
         and whose parent bill has status POSTED, or ``None`` if none exist.
         """
 
-    def list_alerts(self, limit: int = 50) -> list[Alert]:
-        """Return all alerts ordered by creation date descending (up to limit)."""
+    def list_alerts(
+        self,
+        limit: int = 50,
+        shop_id: Optional[str] = None,
+    ) -> list[Alert]:
+        """Return all alerts for a shop ordered by creation date descending (up to limit)."""
         return []
 
-    def get_alert(self, alert_id: str) -> Optional[Alert]:
-        """Return Alert by its alert_id, or None if not found."""
+    def get_alert(self, alert_id: str, shop_id: Optional[str] = None) -> Optional[Alert]:
+        """Return Alert by its alert_id (and optional shop_id), or None if not found."""
         return None
 
     @abstractmethod
@@ -281,7 +348,7 @@ class BaseStore(ABC):
         """Return User by exact user_id, or None if not found."""
         return None
 
-    def get_user_by_username(self, username: str) -> Optional[User]:
+    def get_user_by_username(self, username: str, shop_id: Optional[str] = None) -> Optional[User]:
         """Return User by username, or None if not found."""
         return None
 
@@ -301,16 +368,20 @@ class BaseStore(ABC):
         """Update email address for a user."""
         pass
 
+    def update_user_role(self, user_id: str, role: str) -> None:
+        """Update role for a user."""
+        pass
+
     def delete_user(self, user_id: str) -> None:
         """Remove a user by user_id."""
         pass
 
-    def count_users(self) -> int:
-        """Return total number of registered users."""
+    def count_users(self, shop_id: Optional[str] = None) -> int:
+        """Return total number of registered users (optionally scoped to shop)."""
         return 0
 
-    def list_users(self) -> list[User]:
-        """Return all registered users."""
+    def list_users(self, shop_id: Optional[str] = None) -> list[User]:
+        """Return registered users (optionally scoped to shop)."""
         return []
 
     # ------------------------------------------------------------------

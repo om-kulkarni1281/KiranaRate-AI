@@ -15,7 +15,7 @@ scan text keep their ``Decimal`` type until the Verify pipeline converts them.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from enum import Enum
 from typing import Optional
@@ -24,6 +24,19 @@ from typing import Optional
 # ---------------------------------------------------------------------------
 # Enumerations
 # ---------------------------------------------------------------------------
+
+
+class UserRole(str, Enum):
+    """User access role for single-store administration."""
+
+    ADMIN = "admin"
+    OWNER = "admin"
+    MANAGER = "admin"
+    STAFF = "admin"
+
+    @classmethod
+    def from_str(cls, val: Optional[str]) -> "UserRole":
+        return cls.ADMIN
 
 
 class BillStatus(str, Enum):
@@ -105,6 +118,59 @@ class ProductActive(str, Enum):
 
 
 @dataclass
+class Shop:
+    """A business workspace/tenant representing a retail store."""
+
+    shop_id: str
+    """Unique tenant identifier, e.g. 'shop_abc123'."""
+
+    name: str
+    """Business display name, e.g. 'Gupta Kirana Store'."""
+
+    owner_id: str
+    """User ID of the registering store owner."""
+
+    gstin: Optional[str] = None
+    """Goods and Services Tax Identification Number."""
+
+    phone: Optional[str] = None
+    """Business contact phone number."""
+
+    address: Optional[str] = None
+    """Store address / location."""
+
+    created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    updated_at: Optional[datetime] = None
+
+
+@dataclass
+class StaffInvite:
+    """An invitation for a team member to join a shop."""
+
+    invite_id: str
+    """Unique invite ID."""
+
+    shop_id: str
+    """Tenant workspace ID."""
+
+    email: str
+    """Invited email address."""
+
+    role: str
+    """Assigned role: 'MANAGER' or 'STAFF'."""
+
+    token: str
+    """Secure invitation token."""
+
+    invited_by: str
+    """User ID of the inviter (Owner)."""
+
+    created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    expires_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc) + timedelta(days=7))
+    accepted_at: Optional[datetime] = None
+
+
+@dataclass
 class Bill:
     """
     Represents a single supplier bill submitted via WhatsApp.
@@ -129,6 +195,9 @@ class Bill:
 
     received_at: datetime
     """UTC timestamp when the webhook delivered the message."""
+
+    shop_id: str = "shop_default"
+    """Tenant workspace ID."""
 
     # --- Pipeline state ---
     status: BillStatus = BillStatus.QUEUED
@@ -209,6 +278,7 @@ class ReviewLine:
     """Net line amount in INR (EX_GST); must be positive."""
 
     reviewed: Reviewed = Reviewed.NO
+    shop_id: str = "shop_default"
 
 
 @dataclass
@@ -222,6 +292,7 @@ class Supplier:
     """Display name shown in alerts and the UI."""
 
     active: SupplierActive = SupplierActive.YES
+    shop_id: str = "shop_default"
 
 
 @dataclass
@@ -244,6 +315,7 @@ class Product:
     """Base unit of measure for this SKU, e.g. 'PACK', 'KG', 'LITRE'."""
 
     active: ProductActive = ProductActive.YES
+    shop_id: str = "shop_default"
 
 
 @dataclass
@@ -285,6 +357,8 @@ class Purchase:
 
     posted_at: datetime
     """UTC timestamp when this purchase record was written."""
+
+    shop_id: str = "shop_default"
 
 
 @dataclass
@@ -349,6 +423,8 @@ class Alert:
     wamid: Optional[str] = None
     """WhatsApp message ID returned on successful delivery."""
 
+    shop_id: str = "shop_default"
+
 
 @dataclass
 class User:
@@ -359,5 +435,7 @@ class User:
     email: str
     password_hash: str
     role: str = "admin"
+    shop_id: str = "shop_default"
+    full_name: Optional[str] = None
     created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: Optional[datetime] = None

@@ -41,7 +41,7 @@ class NegotiationGenerator:
 
     @classmethod
     def generate_note(cls, alert: Alert, store: BaseStore) -> NegotiationNote:
-        product = store.get_product(alert.sku)
+        product = store.get_product(alert.sku, shop_id=getattr(alert, "shop_id", None))
         product_name = product.product_name if product else alert.sku
 
         high_rate = round(alert.high_rate / 100, 2)

@@ -657,7 +657,7 @@
           <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
           <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
         </svg>
-        <span>Cryptographically verified initial admin bootstrap.</span>
+        <span>Single-store learning application with local SQLite storage.</span>
       </div>
     </div>
 
@@ -665,8 +665,8 @@
     <div class="form-section">
       <div class="form-container">
         <div class="form-header">
-          <h1>Create Primary Administrator</h1>
-          <p>Initialize your workspace account. To prevent unauthorized registration, enter the setup token generated on your server console.</p>
+          <h1>Create Administrator Account</h1>
+          <p>Initialize your KiranaIQ store administrator account. This first-time setup creates the store's primary account and automatically locks after completion.</p>
         </div>
 
         {% if error %}
@@ -724,36 +724,6 @@
                 autocomplete="email"
                 required
               >
-            </div>
-          </div>
-
-          <!-- One-Time Setup Token -->
-          <div class="form-group">
-            <label for="setup_token" class="form-label">One-Time Setup Token</label>
-            <div class="input-wrapper">
-              <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
-                <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
-              </svg>
-              <input
-                type="text"
-                id="setup_token"
-                name="setup_token"
-                class="form-input token-input"
-                placeholder="KIQ-XXXX-XXXX-XXXX"
-                value="{{ setup_token or '' }}"
-                autocomplete="off"
-                required
-              >
-            </div>
-            <div class="token-helper-box">
-              <span class="token-helper-code">python -m app.cli setup-token</span>
-              <button
-                type="button"
-                class="btn-copy-mini"
-                onclick="navigator.clipboard.writeText('python -m app.cli setup-token'); this.innerText='Copied!'; setTimeout(()=>this.innerText='Copy', 2000)"
-                title="Copy command to clipboard"
-              >Copy</button>
             </div>
           </div>
 

@@ -752,8 +752,7 @@
           <h1>Bill Review</h1>
           <span class="bill-id-tag">{{ bill.bill_id }}</span>
           <span
-            style="font-size:11px; background:#f1f5f9; color:#475569; border:1px solid #e2e8f0; padding:2px 8px; border-radius:12px; font-weight:600; font-family:var(--font-mono);">Single
-            Store Pilot · INR · EX_GST</span>
+            style="font-size:11px; background:#f1f5f9; color:#475569; border:1px solid #e2e8f0; padding:2px 8px; border-radius:12px; font-weight:600; font-family:var(--font-mono);">{{ current_shop_name or 'KiranaIQ' }} · INR · EX_GST</span>
         </div>
         <div class="meta-bar">
           <span class="meta-item">
@@ -790,7 +789,7 @@
         {% if current_user %}
         <a href="/ui/account" class="btn btn-secondary"
           style="text-decoration:none; font-weight:600; padding:6px 12px; border-radius:6px; font-size:12px;"
-          title="Manage administrator profile & credentials">Account</a>
+          title="Manage administrator account & credentials">⚙️ Account</a>
         <a href="/ui/logout" class="btn"
           style="background:#fef2f2; border:1px solid #fecaca; color:#dc2626; text-decoration:none; font-weight:600; padding:6px 12px; border-radius:6px; font-size:12px;"
           title="Sign out of KiranaIQ session">Sign Out</a>
