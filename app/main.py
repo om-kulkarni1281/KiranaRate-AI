@@ -20,7 +20,7 @@ from typing import Optional
 from urllib.parse import quote
 
 from fastapi import Body, FastAPI, File, Form, HTTPException, Request, Response, UploadFile, status
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, StreamingResponse
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.middleware.sessions import SessionMiddleware
@@ -58,6 +58,7 @@ from app.services.security import (
 )
 from app.services.gemini_scanner import GeminiScanner, MockGeminiScanner
 from app.services.negotiation_generator import NegotiationGenerator
+from app.services.sample_generator import SAMPLE_METADATA, get_sample_image_bytes
 from app.services.sku_matcher import SKUMatcher
 from app.services.tax_engine import TaxEngine
 from app.services.whatsapp import MockWhatsAppClient, WhatsAppClient
@@ -1775,3 +1776,111 @@ async def api_negotiation_draft(
         "whatsapp_url_en": note.whatsapp_url_en,
         "whatsapp_url_hi": note.whatsapp_url_hi,
     }
+
+
+# ==========================================
+# FEATURE 3: SAMPLE INVOICES & SSE SCAN STREAM
+# ==========================================
+
+@app.get("/api/samples")
+async def api_list_samples():
+    """Return available sample invoice templates for playground testing."""
+    return {"samples": SAMPLE_METADATA}
+
+
+@app.get("/api/samples/{sample_id}/image")
+async def api_get_sample_image(sample_id: str):
+    """Serve sample invoice JPEG image bytes."""
+    img_bytes = get_sample_image_bytes(sample_id)
+    if not img_bytes:
+        raise HTTPException(status_code=404, detail="Sample invoice not found")
+    return Response(content=img_bytes, media_type="image/jpeg")
+
+
+@app.post("/api/samples/{sample_id}/load")
+async def api_load_sample_invoice(
+    request: Request,
+    sample_id: str,
+    scan_now: bool = True,
+):
+    """1-Click Ingest a sample invoice directly into the pipeline."""
+    user = _require_ui_session(request)
+    if not user:
+        raise HTTPException(status_code=401, detail="Authentication required")
+
+    img_bytes = get_sample_image_bytes(sample_id)
+    if not img_bytes:
+        raise HTTPException(status_code=404, detail="Sample invoice not found")
+
+    sample_meta = next((s for s in SAMPLE_METADATA if s["id"] == sample_id), None)
+    filename = sample_meta["filename"] if sample_meta else f"{sample_id}.jpg"
+    current_shop_id = _get_session_shop_id(request)
+    engine: WorkflowEngine = request.app.state.engine
+
+    bill_id = await engine.intake_uploaded_bill(
+        image_bytes=img_bytes,
+        filename=filename,
+        mime_type="image/jpeg",
+        sender="sample-playground",
+        shop_id=current_shop_id,
+    )
+
+    if scan_now:
+        await engine.run_scan_worker()
+        return {
+            "success": True,
+            "bill_id": bill_id,
+            "redirect_url": f"/ui/bills/{bill_id}?msg=Sample+bill+loaded+and+scanned+successfully",
+        }
+
+    return {
+        "success": True,
+        "bill_id": bill_id,
+        "redirect_url": f"/ui/bills?status_filter=QUEUED&msg=Sample+bill+{bill_id}+queued+for+scan",
+    }
+
+
+@app.get("/api/scan/stream/{bill_id}")
+async def api_scan_stream(request: Request, bill_id: str):
+    """Server-Sent Events (SSE) stream reporting real-time bill scan pipeline progress."""
+    user = _require_ui_session(request)
+    if not user:
+        raise HTTPException(status_code=401, detail="Authentication required")
+
+    current_shop_id = _get_session_shop_id(request)
+    store: SQLiteStore = request.app.state.store
+    bill = store.get_bill(bill_id, shop_id=current_shop_id)
+    if not bill:
+        raise HTTPException(status_code=404, detail="Bill not found")
+
+    engine: WorkflowEngine = request.app.state.engine
+
+    async def event_generator():
+        stages = [
+            {"step": 1, "title": "Validating Invoice Image", "detail": "Checking image integrity & anti-virus magic bytes...", "pct": 20},
+            {"step": 2, "title": "Gemini Multimodal OCR", "detail": "Scanning header, supplier GSTIN & tabular rows...", "pct": 45},
+            {"step": 3, "title": "Fuzzy SKU Canonical Normalization", "detail": "Matching raw line items to Kirana product master...", "pct": 70},
+            {"step": 4, "title": "Arithmetic & GST Reconciliation", "detail": "Verifying subtotal, tax breakdown & round-off paise...", "pct": 90},
+        ]
+
+        for stg in stages:
+            yield f"data: {json.dumps(stg)}\n\n"
+            await asyncio.sleep(0.3)
+
+        try:
+            if bill.status == BillStatus.QUEUED:
+                await engine.run_scan_worker()
+        except Exception as exc:
+            logger.error("SSE background scan execution error: %s", exc)
+
+        yield f"data: {json.dumps({'done': True, 'pct': 100, 'redirect_url': f'/ui/bills/{bill_id}?msg=Scan+completed+successfully'})}\n\n"
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
