@@ -1516,6 +1516,15 @@
       </div>
 
       <div class="navbar-actions">
+        <!-- Spotlight Command Palette Trigger -->
+        <button type="button" class="btn btn-secondary" onclick="openCommandPalette()" style="font-size:12px; padding:6px 12px; display:inline-flex; align-items:center; gap:6px; color:var(--text-muted); background:#f8fafc;" title="Spotlight Command Palette (Ctrl+K)">
+          <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
+          </svg>
+          <span>Search or command...</span>
+          <kbd style="font-size:10px; font-family:var(--font-mono); background:#ffffff; border:1px solid #cbd5e1; padding:1px 5px; border-radius:4px; color:#64748b; font-weight:600;">Ctrl K</kbd>
+        </button>
+
         <!-- Direct Upload Button -->
         <button type="button" class="btn btn-primary" onclick="openUploadModal()" style="display:inline-flex; align-items:center; gap:6px;">
           <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -2416,6 +2425,37 @@
     </div>
   </div>
 
+  <!-- COMMAND PALETTE SPOTLIGHT MODAL (FEATURE B) -->
+  <div id="commandPaletteModal" style="display:none; position:fixed; inset:0; z-index:10000; background:rgba(15,23,42,0.65); backdrop-filter:blur(4px); align-items:flex-start; justify-content:center; padding-top:10vh;">
+    <div style="background:#ffffff; border-radius:12px; width:100%; max-width:580px; box-shadow:0 25px 50px -12px rgba(0,0,0,0.25); border:1px solid var(--border); overflow:hidden; animation:slideDown 0.15s ease-out;">
+      
+      <!-- Search Input Bar -->
+      <div style="display:flex; align-items:center; gap:10px; padding:14px 18px; border-bottom:1px solid var(--border); background:#ffffff;">
+        <svg width="18" height="18" fill="none" stroke="#64748b" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
+        </svg>
+        <input type="text" id="cmdPaletteInput" placeholder="Type a command or search bills (e.g. Metro, Upload, Tally)..." style="border:none; outline:none; font-size:14.5px; width:100%; color:var(--text-main); font-family:var(--font-sans);" autocomplete="off">
+        <kbd style="font-size:10.5px; background:#f1f5f9; border:1px solid #cbd5e1; padding:2px 6px; border-radius:4px; color:#64748b; font-family:var(--font-mono); cursor:pointer;" onclick="closeCommandPalette()">ESC</kbd>
+      </div>
+
+      <!-- Commands & Results List -->
+      <div id="cmdPaletteResults" style="max-height:360px; overflow-y:auto; padding:8px 0;">
+        <!-- Populated dynamically via JS -->
+      </div>
+
+      <!-- Palette Footer -->
+      <div style="padding:10px 16px; border-top:1px solid var(--border); background:#f8fafc; display:flex; justify-content:space-between; align-items:center; font-size:11.5px; color:#64748b;">
+        <div style="display:flex; gap:12px;">
+          <span><kbd style="font-family:var(--font-mono); font-size:10px; background:#fff; border:1px solid #cbd5e1; padding:1px 4px; border-radius:3px;">↑</kbd> <kbd style="font-family:var(--font-mono); font-size:10px; background:#fff; border:1px solid #cbd5e1; padding:1px 4px; border-radius:3px;">↓</kbd> Navigate</span>
+          <span><kbd style="font-family:var(--font-mono); font-size:10px; background:#fff; border:1px solid #cbd5e1; padding:1px 4px; border-radius:3px;">↵</kbd> Select</span>
+          <span><kbd style="font-family:var(--font-mono); font-size:10px; background:#fff; border:1px solid #cbd5e1; padding:1px 4px; border-radius:3px;">ESC</kbd> Close</span>
+        </div>
+        <span style="font-weight:600; color:var(--primary); font-size:11px;">KiranaIQ Spotlight</span>
+      </div>
+
+    </div>
+  </div>
+
   <!-- PRICE TREND CHART MODAL -->
   <div id="chartModal" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.65); z-index:9999; align-items:center; justify-content:center; padding:20px; backdrop-filter:blur(2px);">
     <div style="background:#ffffff; border-radius:14px; max-width:680px; width:100%; box-shadow:0 25px 50px -12px rgba(0,0,0,0.25); border:1px solid var(--border); overflow:hidden;">
@@ -2729,6 +2769,237 @@
       if (modal) {
         modal.style.display = 'none';
       }
+    }
+
+    // -------------------------------------------------------------------------
+    // FEATURE B: COMMAND PALETTE SPOTLIGHT SEARCH (Ctrl+K)
+    // -------------------------------------------------------------------------
+    const COMMAND_ITEMS = [
+      { id: "nav_overview", title: "Overview & Analytics", subtitle: "KPI metrics, spending trends & savings", category: "Navigation", icon: "📊", action: () => window.location.href = "/ui/bills?view=overview" },
+      { id: "nav_bills", title: "Bills & Invoices Workbench", subtitle: "Manage, review & verify supplier bills", category: "Navigation", icon: "🧾", action: () => window.location.href = "/ui/bills?view=bills" },
+      { id: "nav_intel", title: "Price Intelligence", subtitle: "Supplier price discrepancy tracking & rate leaks", category: "Navigation", icon: "💡", action: () => window.location.href = "/ui/price-intelligence" },
+      { id: "nav_suppliers", title: "Supplier Directory", subtitle: "Supplier directory, metrics & contact sheets", category: "Navigation", icon: "🏢", action: () => window.location.href = "/ui/suppliers" },
+      { id: "nav_gst", title: "GST & Tax Credits", subtitle: "Input Tax Credit (ITC) reconciliation ledger", category: "Navigation", icon: "⚖️", action: () => window.location.href = "/ui/gst" },
+      { id: "nav_activity", title: "Activity Center", subtitle: "System audit logs, alerts & background operations", category: "Navigation", icon: "📋", action: () => window.location.href = "/ui/activity" },
+      { id: "nav_settings", title: "Settings & Profile", subtitle: "Store settings, credentials & preferences", category: "Navigation", icon: "⚙️", action: () => window.location.href = "/ui/settings" },
+      
+      { id: "act_upload", title: "Upload New Invoice", subtitle: "Inward paper or digital receipt image", category: "Actions", icon: "📤", action: () => { closeCommandPalette(); openUploadModal(); } },
+      { id: "act_playground", title: "Test Demo Invoices (Playground)", subtitle: "1-Click test samples: Metro, Mandi & Distributor", category: "Actions", icon: "🧪", action: () => { closeCommandPalette(); openUploadModal(); } },
+      { id: "act_export_tally", title: "Export Tally Prime XML", subtitle: "Download purchase vouchers ready for Tally Prime", category: "Export", icon: "📥", action: () => window.location.href = "/ui/export/tally" },
+      { id: "act_export_csv", title: "Export Excel CSV", subtitle: "Download raw purchase transactions spreadsheet", category: "Export", icon: "📥", action: () => window.location.href = "/ui/export/csv" },
+      { id: "act_export_hub", title: "Accounting Export Center", subtitle: "Open Tally & Excel export center dialog", category: "Export", icon: "📊", action: () => { closeCommandPalette(); openExportModal(); } },
+      
+      { id: "wrk_scan", title: "Run Gemini Scan Worker", subtitle: "Process oldest queued bill with Multimodal AI", category: "Workers", icon: "⚡", action: () => triggerWorkerForm('scan') },
+      { id: "wrk_post", title: "Run Ledger Post Worker", subtitle: "Post approved bills and calculate 30-day rate gaps", category: "Workers", icon: "⚖️", action: () => triggerWorkerForm('post') },
+      { id: "wrk_alert", title: "Run WhatsApp Alert Outbox", subtitle: "Dispatch price discrepancy alerts via WhatsApp", category: "Workers", icon: "📲", action: () => triggerWorkerForm('alert') }
+    ];
+
+    let cmdActiveIndex = 0;
+    let currentFilteredCommands = [];
+
+    function triggerWorkerForm(stage) {
+      closeCommandPalette();
+      const form = document.createElement('form');
+      form.method = 'POST';
+      form.action = `/ui/workers/run/${stage}`;
+      const csrfInput = document.createElement('input');
+      csrfInput.type = 'hidden';
+      csrfInput.name = 'csrf_token';
+      csrfInput.value = '{{ csrf_token }}';
+      form.appendChild(csrfInput);
+      document.body.appendChild(form);
+      form.submit();
+    }
+
+    function openCommandPalette() {
+      const modal = document.getElementById('commandPaletteModal');
+      const input = document.getElementById('cmdPaletteInput');
+      if (modal && input) {
+        modal.style.display = 'flex';
+        input.value = '';
+        cmdActiveIndex = 0;
+        renderCommandPaletteResults('');
+        setTimeout(() => input.focus(), 50);
+      }
+    }
+
+    function closeCommandPalette() {
+      const modal = document.getElementById('commandPaletteModal');
+      if (modal) {
+        modal.style.display = 'none';
+      }
+    }
+
+    function toggleCommandPalette() {
+      const modal = document.getElementById('commandPaletteModal');
+      if (modal && modal.style.display === 'flex') {
+        closeCommandPalette();
+      } else {
+        openCommandPalette();
+      }
+    }
+
+    function renderCommandPaletteResults(query) {
+      const container = document.getElementById('cmdPaletteResults');
+      if (!container) return;
+      const q = (query || '').toLowerCase().trim();
+
+      currentFilteredCommands = [];
+
+      // Filter predefined commands
+      const matchedCommands = COMMAND_ITEMS.filter(cmd => 
+        !q || cmd.title.toLowerCase().includes(q) || cmd.subtitle.toLowerCase().includes(q) || cmd.category.toLowerCase().includes(q)
+      );
+
+      // Search bills on the current page if user is looking for an invoice
+      const matchedBills = [];
+      if (q) {
+        const billRows = document.querySelectorAll('.bill-row');
+        billRows.forEach(row => {
+          const searchTxt = (row.getAttribute('data-search') || '').toLowerCase();
+          if (searchTxt.includes(q)) {
+            const billId = row.querySelector('.bill-id-link')?.textContent?.trim() || '';
+            const supplier = row.querySelector('.supplier-name-cell')?.textContent?.trim() || 'Invoice';
+            const date = row.querySelector('.date-cell')?.textContent?.trim() || '';
+            const total = row.querySelector('.total-cell')?.textContent?.trim() || '';
+            matchedBills.push({
+              id: "bill_" + billId,
+              title: `${supplier} (${billId})`,
+              subtitle: `Date: ${date} · Total: ${total}`,
+              category: "Matching Invoices",
+              icon: "🧾",
+              action: () => window.location.href = `/ui/bills/${billId}`
+            });
+          }
+        });
+      }
+
+      currentFilteredCommands = [...matchedCommands, ...matchedBills.slice(0, 5)];
+
+      if (currentFilteredCommands.length === 0) {
+        container.innerHTML = `
+          <div style="padding: 24px 16px; text-align: center; color: var(--text-muted); font-size: 13px;">
+            No commands or bills found for "<strong>${escapeHtml(query)}</strong>"
+          </div>
+        `;
+        return;
+      }
+
+      if (cmdActiveIndex >= currentFilteredCommands.length) {
+        cmdActiveIndex = 0;
+      }
+
+      let html = '';
+      let lastCategory = '';
+
+      currentFilteredCommands.forEach((item, idx) => {
+        if (item.category !== lastCategory) {
+          html += `
+            <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); padding: 8px 18px 4px 18px; margin-top: ${lastCategory ? '6px' : '0'};">
+              ${escapeHtml(item.category)}
+            </div>
+          `;
+          lastCategory = item.category;
+        }
+
+        const isSelected = idx === cmdActiveIndex;
+        html += `
+          <div class="cmd-item" data-idx="${idx}" onclick="executeCommand(${idx})"
+            style="display: flex; align-items: center; justify-content: space-between; padding: 9px 18px; cursor: pointer; background: ${isSelected ? 'var(--surface-subtle, #f1f5f9)' : 'transparent'}; border-left: 3px solid ${isSelected ? 'var(--primary, #2563eb)' : 'transparent'}; transition: background 0.1s ease;">
+            <div style="display: flex; align-items: center; gap: 10px;">
+              <span style="font-size: 16px; width: 22px; text-align: center;">${item.icon}</span>
+              <div>
+                <div style="font-size: 13px; font-weight: ${isSelected ? '600' : '500'}; color: var(--text-main);">${escapeHtml(item.title)}</div>
+                <div style="font-size: 11px; color: var(--text-muted);">${escapeHtml(item.subtitle)}</div>
+              </div>
+            </div>
+            ${isSelected ? '<kbd style="font-size: 10px; font-family: var(--font-mono); background: #ffffff; border: 1px solid #cbd5e1; padding: 1px 5px; border-radius: 4px; color: var(--text-muted);">↵</kbd>' : ''}
+          </div>
+        `;
+      });
+
+      container.innerHTML = html;
+    }
+
+    function executeCommand(idx) {
+      if (idx >= 0 && idx < currentFilteredCommands.length) {
+        const cmd = currentFilteredCommands[idx];
+        if (cmd && cmd.action) {
+          cmd.action();
+        }
+      }
+    }
+
+    function escapeHtml(str) {
+      if (!str) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    // Palette Search Input & Keyboard Listener
+    const cmdInput = document.getElementById('cmdPaletteInput');
+    if (cmdInput) {
+      cmdInput.addEventListener('input', function() {
+        cmdActiveIndex = 0;
+        renderCommandPaletteResults(this.value);
+      });
+
+      cmdInput.addEventListener('keydown', function(e) {
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          if (currentFilteredCommands.length > 0) {
+            cmdActiveIndex = (cmdActiveIndex + 1) % currentFilteredCommands.length;
+            renderCommandPaletteResults(cmdInput.value);
+            scrollToActiveCmd();
+          }
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          if (currentFilteredCommands.length > 0) {
+            cmdActiveIndex = (cmdActiveIndex - 1 + currentFilteredCommands.length) % currentFilteredCommands.length;
+            renderCommandPaletteResults(cmdInput.value);
+            scrollToActiveCmd();
+          }
+        } else if (e.key === 'Enter') {
+          e.preventDefault();
+          executeCommand(cmdActiveIndex);
+        }
+      });
+    }
+
+    function scrollToActiveCmd() {
+      const container = document.getElementById('cmdPaletteResults');
+      const activeEl = container?.querySelector(`[data-idx="${cmdActiveIndex}"]`);
+      if (activeEl && container) {
+        activeEl.scrollIntoView({ block: 'nearest' });
+      }
+    }
+
+    // Global keyboard listener for Ctrl+K / Cmd+K
+    window.addEventListener('keydown', function(e) {
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) {
+        e.preventDefault();
+        toggleCommandPalette();
+      }
+      if (e.key === 'Escape') {
+        const modal = document.getElementById('commandPaletteModal');
+        if (modal && modal.style.display === 'flex') {
+          closeCommandPalette();
+        }
+      }
+    });
+
+    // Close on click outside modal content
+    const cmdModal = document.getElementById('commandPaletteModal');
+    if (cmdModal) {
+      cmdModal.addEventListener('click', function(e) {
+        if (e.target === cmdModal) {
+          closeCommandPalette();
+        }
+      });
     }
 
     // -------------------------------------------------------------------------
