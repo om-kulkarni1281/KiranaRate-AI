@@ -8,13 +8,11 @@ import { LoginPage } from "@/pages/LoginPage";
 import { OverviewPage } from "@/pages/OverviewPage";
 import { InvoicesPage } from "@/pages/InvoicesPage";
 import { InvoiceReviewPage } from "@/pages/InvoiceReviewPage";
-import {
-  AlertsPage,
-  PriceIntelligencePage,
-  ProductsPage,
-  PurchaseLedgerPage,
-  SuppliersPage,
-} from "@/pages/DomainPages";
+import { ProductsPage } from "@/pages/ProductsPage";
+import { SuppliersPage } from "@/pages/SuppliersPage";
+import { PurchaseLedgerPage } from "@/pages/PurchaseLedgerPage";
+import { PriceIntelligencePage } from "@/pages/PriceIntelligencePage";
+import { AlertsPage } from "@/pages/DomainPages";
 import { SettingsPage } from "@/pages/SettingsPage";
 import { OverviewPreview } from "@/preview/OverviewPreview";
 import { InvoicesPreview } from "@/preview/InvoicesPreview";

@@ -1,13 +1,22 @@
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
+  Area,
+  AreaChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import {
   AlertTriangle,
   ArrowUpRight,
   Building2,
   FileText,
   TrendingUp,
 } from "lucide-react";
-import { invoicesApi } from "@/lib/api";
+import { intelligenceApi, invoicesApi } from "@/lib/api";
 import { formatInrFromPaise, formatShortDate } from "@/lib/format";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { StatusBadge } from "@/components/ui/badge";
@@ -17,53 +26,61 @@ import { PageHeader } from "@/components/ui/page-header";
 import { InvoiceStatusBadge } from "@/components/invoices/InvoiceStatusBadge";
 
 export function OverviewPage() {
+  const overviewQuery = useQuery({
+    queryKey: ["dashboard-overview", 30],
+    queryFn: () => intelligenceApi.getOverview(30),
+  });
+
   const invoicesQuery = useQuery({
     queryKey: ["invoices", "overview"],
     queryFn: () => invoicesApi.list({ limit: 5 }),
   });
 
-  const counts = invoicesQuery.data?.status_counts ?? {};
-  const totalInvoices = counts.ALL ?? 0;
-  const pendingReview = counts.PENDING_REVIEW ?? 0;
-  const postedInvoices = (counts.POSTED ?? 0) + (counts.APPROVED ?? 0);
+  const ov = overviewQuery.data;
   const recentItems = invoicesQuery.data?.items ?? [];
 
   const kpis: KpiMetricItem[] = [
     {
       label: "Total Verified Purchases",
-      value: formatInrFromPaise(0),
-      subtext: `${postedInvoices} posted invoice(s) in ledger`,
-      tag: "Phase 4 ledger",
-      tagTone: "neutral",
+      value: formatInrFromPaise(ov?.total_verified_purchases_paise ?? 0),
+      subtext: `${ov?.total_verified_purchases_count ?? 0} ledger entries in last 30d`,
+      tag: `${ov?.posted_invoices_count ?? 0} posted`,
+      tagTone: "positive",
     },
     {
       label: "Invoices Processed",
-      value: String(totalInvoices),
-      subtext: `${pendingReview} awaiting human verification`,
-      tag: pendingReview > 0 ? `${pendingReview} pending` : "Queue clear",
-      tagTone: pendingReview > 0 ? "warning" : "positive",
+      value: String(ov?.total_invoices_processed ?? 0),
+      subtext: `${ov?.pending_review_invoices ?? 0} awaiting human verification`,
+      tag: (ov?.pending_review_invoices ?? 0) > 0 ? "Needs review" : "Queue clear",
+      tagTone: (ov?.pending_review_invoices ?? 0) > 0 ? "warning" : "positive",
     },
     {
       label: "Active Suppliers",
-      value: "0",
-      subtext: "0 tracked store SKUs",
-      tag: "Phase 4 analytics",
+      value: String(ov?.active_suppliers_count ?? 0),
+      subtext: `${ov?.tracked_products_count ?? 0} tracked canonical SKUs`,
+      tag: "Directory",
       tagTone: "neutral",
     },
     {
-      label: "Discovered Savings",
-      value: formatInrFromPaise(0),
-      subtext: "0 open supplier rate-gap alerts",
-      tag: "Phase 4 analytics",
-      tagTone: "neutral",
+      label: "Price Rate Differences",
+      value: String(ov?.meaningful_price_differences.length ?? 0),
+      subtext: "Verified historical spreads ≥ 2%",
+      tag: "Historical",
+      tagTone: (ov?.meaningful_price_differences.length ?? 0) > 0 ? "warning" : "neutral",
     },
   ];
+
+  const trendData = (ov?.spend_trend ?? []).map((pt) => ({
+    day: formatShortDate(pt.date),
+    spend: Number((pt.spend_paise / 100).toFixed(2)),
+    purchases: pt.purchase_count,
+  }));
 
   return (
     <div>
       <PageHeader
         title="Overview"
-        subtitle="Verified purchase performance, supplier rate gaps, and recent invoice intake."
+        subtitle="Verified purchase totals, historical supplier rate differences, and recent invoice intake (30 days)."
         actions={
           <StatusBadge tone="success" withDot>
             Ledger Synchronized
@@ -79,43 +96,136 @@ export function OverviewPage() {
             <div>
               <CardTitle>Verified Purchase Trends</CardTitle>
               <CardDescription>
-                Daily spend across verified and posted supplier invoices (INR)
+                Daily ledger spend across verified and posted supplier invoices (INR)
               </CardDescription>
             </div>
-            <span className="font-mono text-xs text-slate-500">{postedInvoices} posted</span>
+            <span className="font-mono text-xs text-slate-500">
+              {ov?.total_verified_purchases_count ?? 0} entries ·{" "}
+              {formatInrFromPaise(ov?.total_verified_purchases_paise ?? 0)}
+            </span>
           </CardHeader>
           <CardContent>
-            <EmptyState
-              icon={TrendingUp}
-              title="Purchase ledger analytics activate in Phase 4"
-              description="Approved invoices are safely recorded in the ledger; spend trend charts connect in Phase 4."
-              action={
-                <Link
-                  to="/invoices"
-                  className="inline-flex items-center gap-1 text-xs font-medium text-[#14532D] hover:underline"
-                >
-                  Manage Invoices <ArrowUpRight className="h-3.5 w-3.5" />
-                </Link>
-              }
-            />
+            {trendData.length === 0 ? (
+              <EmptyState
+                icon={TrendingUp}
+                title="No verified purchases in the last 30 days"
+                description="Approved and posted invoices plot daily spend trends here."
+                action={
+                  <Link
+                    to="/invoices"
+                    className="inline-flex items-center gap-1 text-xs font-medium text-[#14532D] hover:underline"
+                  >
+                    Go to Invoices <ArrowUpRight className="h-3.5 w-3.5" />
+                  </Link>
+                }
+              />
+            ) : (
+              <div className="h-[240px] w-full min-w-0">
+                <ResponsiveContainer width="100%" height={240} minWidth={0}>
+                  <AreaChart data={trendData} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
+                    <defs>
+                      <linearGradient id="overviewSpendGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#14532D" stopOpacity={0.14} />
+                        <stop offset="100%" stopColor="#14532D" stopOpacity={0.01} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid stroke="#F1F5F9" strokeDasharray="3 3" vertical={false} />
+                    <XAxis
+                      dataKey="day"
+                      axisLine={false}
+                      tickLine={false}
+                      tick={{ fill: "#64748B", fontSize: 11 }}
+                    />
+                    <YAxis
+                      axisLine={false}
+                      tickLine={false}
+                      tick={{ fill: "#64748B", fontSize: 11 }}
+                      tickFormatter={(v: number) => `₹${v}`}
+                    />
+                    <Tooltip
+                      contentStyle={{
+                        borderRadius: "8px",
+                        border: "1px solid #E2E8F0",
+                        fontSize: "12px",
+                      }}
+                      formatter={(value: number) => [
+                        `₹${value.toLocaleString("en-IN")}`,
+                        "Verified Spend",
+                      ]}
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="spend"
+                      stroke="#14532D"
+                      strokeWidth={2}
+                      fill="url(#overviewSpendGrad)"
+                    />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            )}
           </CardContent>
         </Card>
 
         <Card className="flex flex-col lg:col-span-4">
           <CardHeader>
             <div>
-              <CardTitle>Recent Price Alerts</CardTitle>
-              <CardDescription>Same-pack historical gaps</CardDescription>
+              <CardTitle>Meaningful Rate Differences</CardTitle>
+              <CardDescription>Verified cross-supplier spreads</CardDescription>
             </div>
-            <StatusBadge tone="neutral">0 Open</StatusBadge>
+            <Link
+              to="/intelligence"
+              className="inline-flex items-center gap-1 text-xs font-medium text-[#14532D] hover:underline"
+            >
+              Inspect <ArrowUpRight className="h-3.5 w-3.5" />
+            </Link>
           </CardHeader>
-          <CardContent className="flex-1">
-            <EmptyState
-              icon={AlertTriangle}
-              title="No price alerts detected"
-              description="Cross-supplier price comparisons and alerts activate in Phases 4 and 5."
-            />
-          </CardContent>
+          <div className="flex-1">
+            {(ov?.meaningful_price_differences.length ?? 0) === 0 ? (
+              <CardContent>
+                <EmptyState
+                  icon={AlertTriangle}
+                  title="No significant rate gaps"
+                  description="Meaningful price differences appear here when multiple suppliers bill the same SKU at different historical rates."
+                />
+              </CardContent>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {ov?.meaningful_price_differences.map((diff) => (
+                  <div key={diff.product_id} className="px-5 py-3.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="text-[13px] font-medium text-slate-900">
+                          {diff.product_name}
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          {diff.pack_size_label} · {formatShortDate(diff.latest_purchase_date)}
+                        </p>
+                      </div>
+                      <span className="rounded bg-amber-50 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-amber-800">
+                        +{diff.pct_diff}%
+                      </span>
+                    </div>
+                    <div className="mt-1.5 flex items-center justify-between text-[12px]">
+                      <span className="text-slate-600">
+                        High{" "}
+                        <span className="font-mono text-slate-900">
+                          {formatInrFromPaise(diff.high_rate_paise)}
+                        </span>{" "}
+                        vs Best{" "}
+                        <span className="font-mono font-semibold text-[#14532D]">
+                          {formatInrFromPaise(diff.low_rate_paise)}
+                        </span>
+                      </span>
+                      <span className="truncate text-[11px] text-slate-500">
+                        {diff.low_supplier_name}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
           <div className="border-t border-slate-100 px-5 py-3 text-[11px] text-slate-500">
             Historical invoice rates only — confirm live distributor quotes before ordering.
           </div>
@@ -161,7 +271,10 @@ export function OverviewPage() {
                 recentItems.map((inv) => (
                   <tr key={inv.id} className="hover:bg-slate-50/70">
                     <td className="px-5 py-3 font-mono text-[12px] font-medium text-slate-800">
-                      <Link to={`/invoices/${inv.id}`} className="hover:text-[#14532D] hover:underline">
+                      <Link
+                        to={`/invoices/${inv.id}`}
+                        className="hover:text-[#14532D] hover:underline"
+                      >
                         {inv.invoice_number ?? inv.invoice_uid}
                       </Link>
                     </td>
@@ -187,8 +300,8 @@ export function OverviewPage() {
         <Card className="lg:col-span-5">
           <CardHeader>
             <div>
-              <CardTitle>Supplier Rate Insights</CardTitle>
-              <CardDescription>Lowest-price share across matching SKUs</CardDescription>
+              <CardTitle>Supplier Insights</CardTitle>
+              <CardDescription>Verified spend and lowest historical rate wins</CardDescription>
             </div>
             <Link
               to="/suppliers"
@@ -197,13 +310,42 @@ export function OverviewPage() {
               Directory <ArrowUpRight className="h-3.5 w-3.5" />
             </Link>
           </CardHeader>
-          <CardContent>
-            <EmptyState
-              icon={Building2}
-              title="No supplier comparisons yet"
-              description="Supplier rate efficiency metrics activate in Phase 4."
-            />
-          </CardContent>
+          {(ov?.supplier_insights.length ?? 0) === 0 ? (
+            <CardContent>
+              <EmptyState
+                icon={Building2}
+                title="No supplier insights yet"
+                description="Verified invoices populate supplier spend and best-rate counts."
+              />
+            </CardContent>
+          ) : (
+            <div className="divide-y divide-slate-100">
+              {ov?.supplier_insights.map((sup) => (
+                <div
+                  key={sup.supplier_id}
+                  className="flex items-center justify-between gap-4 px-5 py-3.5"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-[13px] font-medium text-slate-900">
+                      {sup.supplier_name}
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      {sup.verified_invoices_count} bill(s) ·{" "}
+                      {formatInrFromPaise(sup.total_spend_paise)} verified
+                    </p>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <div className="font-mono text-[12px] font-semibold text-[#14532D]">
+                      {sup.best_rate_wins} best-rate
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      across {sup.compared_products_count} compared SKUs
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </Card>
       </section>
     </div>

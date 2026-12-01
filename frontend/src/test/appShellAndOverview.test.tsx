@@ -40,6 +40,54 @@ function mockAuthenticatedApi(url: string) {
       ),
     );
   }
+  if (url.includes("/api/v1/dashboard/overview")) {
+    return Promise.resolve(
+      new Response(
+        JSON.stringify({
+          lookback_days: 30,
+          total_verified_purchases_paise: 0,
+          total_verified_purchases_count: 0,
+          total_invoices_processed: 0,
+          pending_review_invoices: 0,
+          posted_invoices_count: 0,
+          active_suppliers_count: 0,
+          tracked_products_count: 0,
+          spend_trend: [],
+          supplier_insights: [],
+          meaningful_price_differences: [],
+          disclaimer: "Historical rates only.",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+  }
+  if (url.includes("/api/v1/purchases")) {
+    return Promise.resolve(
+      new Response(
+        JSON.stringify({ items: [], total: 0, total_net_amount_paise: 0 }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+  }
+  if (url.includes("/api/v1/intelligence/products")) {
+    return Promise.resolve(
+      new Response(
+        JSON.stringify({
+          items: [],
+          lookback_days: 90,
+          min_gap_pct: 2,
+          total_excluded_records: 0,
+          disclaimer: "Historical rates only.",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+  }
+  if (url.includes("/api/v1/products")) {
+    return Promise.resolve(
+      new Response("[]", { status: 200, headers: { "Content-Type": "application/json" } }),
+    );
+  }
   if (url.includes("/api/v1/invoices")) {
     return Promise.resolve(
       new Response(
@@ -88,7 +136,7 @@ describe("Phase 2 Production UI Foundation", () => {
 
     // Ensure zero preview mock figures leak into production Overview
     expect(screen.queryByText("₹2,84,650")).not.toBeInTheDocument();
-    expect(screen.getAllByText("₹0.00").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText("₹0.00")).toBeInTheDocument();
 
     const routeChecks: { link: string; heading: string }[] = [
       { link: "Invoices", heading: "Invoices" },

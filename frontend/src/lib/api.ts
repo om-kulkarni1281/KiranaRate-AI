@@ -7,6 +7,16 @@ import type {
   ReviewUpdatePayload,
   SupplierQuick,
 } from "@/types/invoices";
+import type {
+  DashboardOverview,
+  ProductManage,
+  ProductPriceComparisonListResponse,
+  ProductPriceIntelligenceDetail,
+  PurchaseLedgerListResponse,
+  SupplierDetail,
+  SupplierManage,
+  UnmappedRawLine,
+} from "@/types/procurement";
 
 let currentCsrfToken = "";
 
@@ -136,22 +146,135 @@ export const catalogApi = {
     const qs = search?.trim() ? `?search=${encodeURIComponent(search.trim())}` : "";
     return apiFetch<ProductQuick[]>(`/api/v1/products${qs}`);
   },
+  listProductsManage: (params: { search?: string; category?: string; activeOnly?: boolean } = {}) => {
+    const qs = new URLSearchParams();
+    if (params.search?.trim()) qs.set("search", params.search.trim());
+    if (params.category && params.category !== "ALL") qs.set("category", params.category);
+    if (params.activeOnly !== undefined) qs.set("active_only", String(params.activeOnly));
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return apiFetch<ProductManage[]>(`/api/v1/products${suffix}`);
+  },
   createProduct: (payload: {
     sku_code?: string;
     name: string;
     brand?: string;
+    category?: string;
     pack_size_label: string;
     pack_value: string;
     pack_unit: string;
   }) =>
-    apiFetch<ProductQuick>("/api/v1/products", {
+    apiFetch<ProductManage>("/api/v1/products", {
       method: "POST",
       body: JSON.stringify(payload),
+    }),
+  updateProduct: (
+    productId: number,
+    payload: {
+      sku_code?: string;
+      name?: string;
+      brand?: string;
+      category?: string;
+      pack_size_label?: string;
+      pack_value?: string;
+      pack_unit?: string;
+      is_active?: boolean;
+    },
+  ) =>
+    apiFetch<ProductManage>(`/api/v1/products/${productId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  listUnmappedLines: () => apiFetch<UnmappedRawLine[]>("/api/v1/products/unmapped-lines"),
+  mapRawLines: (productId: number, lineIds: number[]) =>
+    apiFetch<{ mapped_count: number }>(`/api/v1/products/${productId}/map-lines`, {
+      method: "POST",
+      body: JSON.stringify({ line_ids: lineIds }),
     }),
   listSuppliers: () => apiFetch<SupplierQuick[]>("/api/v1/suppliers"),
+  listSuppliersManage: (params: { search?: string; activeOnly?: boolean } = {}) => {
+    const qs = new URLSearchParams();
+    if (params.search?.trim()) qs.set("search", params.search.trim());
+    if (params.activeOnly !== undefined) qs.set("active_only", String(params.activeOnly));
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return apiFetch<SupplierManage[]>(`/api/v1/suppliers${suffix}`);
+  },
+  getSupplierDetail: (supplierId: number) =>
+    apiFetch<SupplierDetail>(`/api/v1/suppliers/${supplierId}`),
   createSupplier: (payload: { name: string; phone?: string; gstin?: string }) =>
-    apiFetch<SupplierQuick>("/api/v1/suppliers", {
+    apiFetch<SupplierManage>("/api/v1/suppliers", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  updateSupplier: (
+    supplierId: number,
+    payload: { name?: string; phone?: string; gstin?: string; is_active?: boolean },
+  ) =>
+    apiFetch<SupplierManage>(`/api/v1/suppliers/${supplierId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+};
+
+export const ledgerApi = {
+  listPurchases: (params: {
+    productId?: number;
+    supplierId?: number;
+    search?: string;
+    dateFrom?: string;
+    dateTo?: string;
+    comparableOnly?: boolean;
+    sortBy?: string;
+    sortDir?: string;
+    limit?: number;
+    offset?: number;
+  } = {}) => {
+    const qs = new URLSearchParams();
+    if (params.productId !== undefined) qs.set("product_id", String(params.productId));
+    if (params.supplierId !== undefined) qs.set("supplier_id", String(params.supplierId));
+    if (params.search?.trim()) qs.set("search", params.search.trim());
+    if (params.dateFrom) qs.set("date_from", params.dateFrom);
+    if (params.dateTo) qs.set("date_to", params.dateTo);
+    if (params.comparableOnly) qs.set("comparable_only", "true");
+    if (params.sortBy) qs.set("sort_by", params.sortBy);
+    if (params.sortDir) qs.set("sort_dir", params.sortDir);
+    if (params.limit !== undefined) qs.set("limit", String(params.limit));
+    if (params.offset !== undefined) qs.set("offset", String(params.offset));
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return apiFetch<PurchaseLedgerListResponse>(`/api/v1/purchases${suffix}`);
+  },
+  exportCsvUrl: (params: {
+    productId?: number;
+    supplierId?: number;
+    search?: string;
+    dateFrom?: string;
+    dateTo?: string;
+    comparableOnly?: boolean;
+  } = {}) => {
+    const qs = new URLSearchParams();
+    if (params.productId !== undefined) qs.set("product_id", String(params.productId));
+    if (params.supplierId !== undefined) qs.set("supplier_id", String(params.supplierId));
+    if (params.search?.trim()) qs.set("search", params.search.trim());
+    if (params.dateFrom) qs.set("date_from", params.dateFrom);
+    if (params.dateTo) qs.set("date_to", params.dateTo);
+    if (params.comparableOnly) qs.set("comparable_only", "true");
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return `/api/v1/purchases/export/csv${suffix}`;
+  },
+};
+
+export const intelligenceApi = {
+  listComparisons: (params: { lookbackDays?: number; minGapPct?: number; search?: string } = {}) => {
+    const qs = new URLSearchParams();
+    if (params.lookbackDays !== undefined) qs.set("lookback_days", String(params.lookbackDays));
+    if (params.minGapPct !== undefined) qs.set("min_gap_pct", String(params.minGapPct));
+    if (params.search?.trim()) qs.set("search", params.search.trim());
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return apiFetch<ProductPriceComparisonListResponse>(`/api/v1/intelligence/products${suffix}`);
+  },
+  getProductDetail: (productId: number, lookbackDays = 90) =>
+    apiFetch<ProductPriceIntelligenceDetail>(
+      `/api/v1/intelligence/products/${productId}?lookback_days=${lookbackDays}`,
+    ),
+  getOverview: (lookbackDays = 30) =>
+    apiFetch<DashboardOverview>(`/api/v1/dashboard/overview?lookback_days=${lookbackDays}`),
 };

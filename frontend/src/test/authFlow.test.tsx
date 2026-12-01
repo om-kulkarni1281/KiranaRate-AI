@@ -83,6 +83,25 @@ describe("Phase 1 Authentication & Routing into Production Shell", () => {
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({
+            lookback_days: 30,
+            total_verified_purchases_paise: 0,
+            total_verified_purchases_count: 0,
+            total_invoices_processed: 0,
+            pending_review_invoices: 0,
+            posted_invoices_count: 0,
+            active_suppliers_count: 0,
+            tracked_products_count: 0,
+            spend_trend: [],
+            supplier_insights: [],
+            meaningful_price_differences: [],
+            disclaimer: "Historical rates only.",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
             items: [],
             total: 0,
             status_counts: { ALL: 0, PENDING_REVIEW: 0, POSTED: 0, APPROVED: 0 },
