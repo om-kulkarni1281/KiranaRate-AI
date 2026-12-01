@@ -1,0 +1,67 @@
+"""FastAPI dependencies for DB sessions, authentication, and CSRF validation."""
+
+from __future__ import annotations
+
+from typing import Generator, Optional
+
+from fastapi import Depends, Header, HTTPException, Request, status
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.config import Settings
+from app.core.database import get_db_session
+from app.core.security import generate_csrf_token, validate_csrf_token
+from app.models import User
+
+
+def get_app_settings(request: Request) -> Settings:
+    return request.app.state.settings
+
+
+def get_db(request: Request) -> Generator[Session, None, None]:
+    yield from get_db_session(request.app.state.session_factory)
+
+
+def get_or_create_csrf(request: Request) -> str:
+    token = request.session.get("csrf_token")
+    if not token:
+        token = generate_csrf_token()
+        request.session["csrf_token"] = token
+    return str(token)
+
+
+def require_csrf(
+    request: Request,
+    x_csrf_token: Optional[str] = Header(default=None, alias="X-CSRF-Token"),
+) -> None:
+    expected = request.session.get("csrf_token")
+    if not validate_csrf_token(expected, x_csrf_token):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Invalid or missing CSRF token.",
+        )
+
+
+def get_optional_user(
+    request: Request,
+    db: Session = Depends(get_db),
+) -> Optional[User]:
+    user_id = request.session.get("user_id")
+    if not user_id:
+        return None
+    user = db.scalar(select(User).where(User.id == int(user_id), User.is_active.is_(True)))
+    if not user:
+        request.session.pop("user_id", None)
+        return None
+    return user
+
+
+def require_current_user(
+    user: Optional[User] = Depends(get_optional_user),
+) -> User:
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required.",
+        )
+    return user

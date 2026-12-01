@@ -1,0 +1,48 @@
+"""Pydantic request and response schemas for authentication and health."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Optional
+
+from pydantic import BaseModel, Field
+
+
+class UserOut(BaseModel):
+    id: int
+    username: str
+    email: str
+    role: str
+    is_active: bool
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class AuthStatusResponse(BaseModel):
+    needs_setup: bool
+    authenticated: bool
+    user: Optional[UserOut] = None
+    csrf_token: str
+
+
+class SetupRequest(BaseModel):
+    username: str = Field(..., min_length=3, max_length=32)
+    email: str = Field(..., min_length=3, max_length=254)
+    password: str = Field(..., min_length=8, max_length=128)
+    confirm_password: str = Field(..., min_length=8, max_length=128)
+
+
+class LoginRequest(BaseModel):
+    identifier: str = Field(..., min_length=1, max_length=254)
+    password: str = Field(..., min_length=1, max_length=128)
+
+
+class HealthResponse(BaseModel):
+    status: str
+    app: str
+    environment: str
+    database: str
+    ai_provider: str
+    notification_provider: str
+    timestamp: datetime

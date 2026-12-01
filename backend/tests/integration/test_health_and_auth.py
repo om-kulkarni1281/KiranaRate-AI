@@ -1,0 +1,172 @@
+"""Integration tests for Alembic schema, health endpoint, and authentication."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+from sqlalchemy import inspect
+
+from app.core.config import Settings
+from app.core.database import build_engine
+from app.main import create_app
+
+
+def _get_csrf(client: TestClient) -> str:
+    res = client.get("/api/v1/auth/status")
+    assert res.status_code == 200
+    return res.json()["csrf_token"]
+
+
+def test_alembic_migration_creates_all_core_tables(migrated_db_url: str) -> None:
+    engine = build_engine(migrated_db_url)
+    tables = set(inspect(engine).get_table_names())
+    engine.dispose()
+
+    expected = {
+        "users",
+        "suppliers",
+        "products",
+        "invoices",
+        "invoice_lines",
+        "purchases",
+        "price_alerts",
+        "notification_logs",
+        "alembic_version",
+    }
+    assert expected.issubset(tables)
+
+
+def test_health_endpoint(client: TestClient) -> None:
+    res = client.get("/health")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["status"] == "ok"
+    assert body["database"] == "connected"
+    assert body["ai_provider"] == "mock"
+    assert body["notification_provider"] == "mock"
+
+
+def test_first_time_setup_login_and_logout_flow(client: TestClient) -> None:
+    status_res = client.get("/api/v1/auth/status")
+    assert status_res.status_code == 200
+    status_data = status_res.json()
+    assert status_data["needs_setup"] is True
+    assert status_data["authenticated"] is False
+    csrf = status_data["csrf_token"]
+
+    # Unauthenticated /me rejected
+    assert client.get("/api/v1/auth/me").status_code == 401
+
+    # Setup without CSRF rejected
+    no_csrf = client.post(
+        "/api/v1/auth/setup",
+        json={
+            "username": "store_owner",
+            "email": "owner@store.in",
+            "password": "Password123",
+            "confirm_password": "Password123",
+        },
+    )
+    assert no_csrf.status_code == 403
+
+    # Mismatched password rejected
+    mismatch = client.post(
+        "/api/v1/auth/setup",
+        headers={"X-CSRF-Token": csrf},
+        json={
+            "username": "store_owner",
+            "email": "owner@store.in",
+            "password": "Password123",
+            "confirm_password": "Password999",
+        },
+    )
+    assert mismatch.status_code == 422
+
+    # Valid setup succeeds
+    created = client.post(
+        "/api/v1/auth/setup",
+        headers={"X-CSRF-Token": csrf},
+        json={
+            "username": "store_owner",
+            "email": "owner@store.in",
+            "password": "Password123",
+            "confirm_password": "Password123",
+        },
+    )
+    assert created.status_code == 201
+    assert created.json()["username"] == "store_owner"
+    assert created.json()["role"] == "ADMIN"
+
+    # Second setup permanently blocked
+    csrf = _get_csrf(client)
+    duplicate = client.post(
+        "/api/v1/auth/setup",
+        headers={"X-CSRF-Token": csrf},
+        json={
+            "username": "hacker",
+            "email": "hacker@store.in",
+            "password": "Password123",
+            "confirm_password": "Password123",
+        },
+    )
+    assert duplicate.status_code == 403
+
+    # Login with invalid password returns 401
+    bad_login = client.post(
+        "/api/v1/auth/login",
+        headers={"X-CSRF-Token": csrf},
+        json={"identifier": "store_owner", "password": "WrongPassword1"},
+    )
+    assert bad_login.status_code == 401
+
+    # Login with email succeeds and sets session
+    good_login = client.post(
+        "/api/v1/auth/login",
+        headers={"X-CSRF-Token": csrf},
+        json={"identifier": "owner@store.in", "password": "Password123"},
+    )
+    assert good_login.status_code == 200
+    login_data = good_login.json()
+    assert login_data["authenticated"] is True
+    assert login_data["needs_setup"] is False
+    assert login_data["user"]["username"] == "store_owner"
+    new_csrf = login_data["csrf_token"]
+
+    # Authenticated /me returns user
+    me = client.get("/api/v1/auth/me")
+    assert me.status_code == 200
+    assert me.json()["email"] == "owner@store.in"
+
+    # Logout clears session
+    out = client.post("/api/v1/auth/logout", headers={"X-CSRF-Token": new_csrf})
+    assert out.status_code == 200
+    assert client.get("/api/v1/auth/me").status_code == 401
+
+
+def test_rate_limiting_enforced_when_enabled(migrated_db_url: str, tmp_path: Path) -> None:
+    settings = Settings(
+        app_env="test",
+        secret_key="rate-limit-test-secret-key-at-least-32-chars",
+        v2_database_url=migrated_db_url,
+        v2_storage_dir=str(tmp_path / "storage"),
+        rate_limit_enabled=True,
+        rate_limit_auth_per_minute=2,
+    )
+    app = create_app(settings)
+    with TestClient(app) as rl_client:
+        csrf = _get_csrf(rl_client)
+        for _ in range(2):
+            res = rl_client.post(
+                "/api/v1/auth/login",
+                headers={"X-CSRF-Token": csrf},
+                json={"identifier": "missing", "password": "Password123"},
+            )
+            assert res.status_code == 401
+
+        blocked = rl_client.post(
+            "/api/v1/auth/login",
+            headers={"X-CSRF-Token": csrf},
+            json={"identifier": "missing", "password": "Password123"},
+        )
+        assert blocked.status_code == 429
