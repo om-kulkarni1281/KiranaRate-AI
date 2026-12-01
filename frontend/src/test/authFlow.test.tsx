@@ -3,9 +3,10 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "@/App";
 
-describe("Phase 1 Authentication & Foundation Routing", () => {
+describe("Phase 1 Authentication & Routing into Production Shell", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    window.localStorage.clear();
     window.history.pushState({}, "", "/");
   });
 
@@ -29,7 +30,7 @@ describe("Phase 1 Authentication & Foundation Routing", () => {
     });
   });
 
-  it("routes to login when admin exists and signs in cleanly", async () => {
+  it("routes to login when admin exists and lands on Overview inside AppShell", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch");
     fetchMock
       .mockResolvedValueOnce(
@@ -78,20 +79,6 @@ describe("Phase 1 Authentication & Foundation Routing", () => {
           }),
           { status: 200, headers: { "Content-Type": "application/json" } },
         ),
-      )
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
-            status: "ok",
-            app: "KiranaIQ V2",
-            environment: "development",
-            database: "connected",
-            ai_provider: "mock",
-            notification_provider: "mock",
-            timestamp: "2026-12-01T00:00:00Z",
-          }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        ),
       );
 
     render(<App />);
@@ -106,8 +93,8 @@ describe("Phase 1 Authentication & Foundation Routing", () => {
     await user.click(screen.getByRole("button", { name: "Sign In" }));
 
     await waitFor(() => {
-      expect(screen.getByText("KiranaIQ V2 · Foundation Ready")).toBeInTheDocument();
-      expect(screen.getByText("connected")).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "Overview" })).toBeInTheDocument();
+      expect(screen.getByText("Total Verified Purchases")).toBeInTheDocument();
     });
   });
 });

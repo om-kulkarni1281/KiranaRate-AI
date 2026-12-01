@@ -2,9 +2,19 @@ import React from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AuthProvider, useAuth } from "@/app/AuthContext";
+import { AppShell } from "@/components/layout/AppShell";
 import { AuthSetupPage } from "@/pages/AuthSetupPage";
 import { LoginPage } from "@/pages/LoginPage";
-import { FoundationStatusPage } from "@/pages/FoundationStatusPage";
+import { OverviewPage } from "@/pages/OverviewPage";
+import {
+  AlertsPage,
+  InvoicesPage,
+  PriceIntelligencePage,
+  ProductsPage,
+  PurchaseLedgerPage,
+  SuppliersPage,
+} from "@/pages/DomainPages";
+import { SettingsPage } from "@/pages/SettingsPage";
 import { OverviewPreview } from "@/preview/OverviewPreview";
 import { InvoicesPreview } from "@/preview/InvoicesPreview";
 import { InvoiceReviewPreview } from "@/preview/InvoiceReviewPreview";
@@ -38,18 +48,31 @@ export function AppRoutes() {
     <Routes>
       <Route path="/setup" element={<AuthSetupPage />} />
       <Route path="/login" element={<LoginPage />} />
+
+      {/* Phase 2A Visual Previews (isolated sample data) */}
       <Route path="/preview" element={<Navigate to="/preview/overview" replace />} />
       <Route path="/preview/overview" element={<OverviewPreview />} />
       <Route path="/preview/invoices" element={<InvoicesPreview />} />
       <Route path="/preview/review" element={<InvoiceReviewPreview />} />
+
+      {/* Production Application Shell (8 Core Routes) */}
       <Route
-        path="/"
         element={
           <ProtectedRoute>
-            <FoundationStatusPage />
+            <AppShell />
           </ProtectedRoute>
         }
-      />
+      >
+        <Route path="/" element={<OverviewPage />} />
+        <Route path="/invoices" element={<InvoicesPage />} />
+        <Route path="/products" element={<ProductsPage />} />
+        <Route path="/suppliers" element={<SuppliersPage />} />
+        <Route path="/intelligence" element={<PriceIntelligencePage />} />
+        <Route path="/ledger" element={<PurchaseLedgerPage />} />
+        <Route path="/alerts" element={<AlertsPage />} />
+        <Route path="/settings" element={<SettingsPage />} />
+      </Route>
+
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );

@@ -1,0 +1,135 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import App from "@/App";
+
+function mockAuthenticatedApi(url: string) {
+  if (url.endsWith("/api/v1/auth/status")) {
+    return Promise.resolve(
+      new Response(
+        JSON.stringify({
+          needs_setup: false,
+          authenticated: true,
+          user: {
+            id: 1,
+            username: "ramesh_owner",
+            email: "ramesh@kiranaiq.in",
+            role: "ADMIN",
+            is_active: true,
+            created_at: "2026-12-01T00:00:00Z",
+          },
+          csrf_token: "csrf-test",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+  }
+  if (url.endsWith("/health")) {
+    return Promise.resolve(
+      new Response(
+        JSON.stringify({
+          status: "ok",
+          app: "KiranaIQ V2",
+          environment: "development",
+          database: "connected",
+          ai_provider: "mock",
+          notification_provider: "mock",
+          timestamp: "2026-12-01T00:00:00Z",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+  }
+  return Promise.resolve(new Response("{}", { status: 200 }));
+}
+
+describe("Phase 2 Production UI Foundation", () => {
+  let errorSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    window.history.pushState({}, "", "/");
+    Object.defineProperty(window, "innerWidth", { writable: true, configurable: true, value: 1440 });
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) =>
+      mockAuthenticatedApi(String(input)),
+    );
+    errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    expect(errorSpy).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+  });
+
+  it("navigates across all 8 production routes with clean layouts and zero preview mock values", async () => {
+    render(<App />);
+    const user = userEvent.setup();
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Overview" })).toBeInTheDocument();
+    });
+
+    // Ensure zero preview mock figures leak into production Overview
+    expect(screen.queryByText("₹2,84,650")).not.toBeInTheDocument();
+    expect(screen.getAllByText("₹0.00").length).toBeGreaterThanOrEqual(2);
+
+    const routeChecks: { link: string; heading: string }[] = [
+      { link: "Invoices", heading: "Invoices" },
+      { link: "Products", heading: "Products" },
+      { link: "Suppliers", heading: "Suppliers" },
+      { link: "Price Intelligence", heading: "Price Intelligence" },
+      { link: "Purchase Ledger", heading: "Purchase Ledger" },
+      { link: "Alerts", heading: "Alerts" },
+      { link: "Settings", heading: "Settings" },
+    ];
+
+    for (const check of routeChecks) {
+      await user.click(screen.getByRole("link", { name: check.link }));
+      await waitFor(() => {
+        expect(screen.getByRole("heading", { name: check.heading })).toBeInTheDocument();
+      });
+    }
+
+    // Settings route verifies live /health data
+    await waitFor(() => {
+      expect(screen.getByText("connected")).toBeInTheDocument();
+      expect(screen.getAllByText("ramesh@kiranaiq.in")).toHaveLength(2);
+    });
+  });
+
+  it("supports sidebar collapse persistence, Ctrl+B shortcut, tooltips, and mobile drawer scroll-lock", async () => {
+    render(<App />);
+    const user = userEvent.setup();
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Collapse sidebar" })).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+    expect(screen.getByRole("button", { name: "Expand sidebar" })).toBeInTheDocument();
+    expect(window.localStorage.getItem("kiranaiq_v2_sidebar_collapsed")).toBe("true");
+    expect(screen.getByRole("tooltip", { name: "Overview" })).toBeInTheDocument();
+
+    // Ctrl+B toggles back to expanded on desktop
+    await user.keyboard("{Control>}b{/Control}");
+    expect(screen.getByRole("button", { name: "Collapse sidebar" })).toBeInTheDocument();
+
+    // Mobile drawer opens, locks body scroll, and unlocks on close
+    await user.click(screen.getByRole("button", { name: "Open navigation menu" }));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(document.body.style.overflow).toBe("hidden");
+
+    await user.click(screen.getByRole("button", { name: "Close navigation menu" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(document.body.style.overflow).toBe("");
+  });
+
+  it("defaults sidebar to compact on tablet viewport width", async () => {
+    window.innerWidth = 900;
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Expand sidebar" })).toBeInTheDocument();
+    });
+  });
+});
