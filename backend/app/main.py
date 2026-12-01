@@ -13,6 +13,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from app.api.routes.auth import router as auth_router
 from app.api.routes.catalog import router as catalog_router
 from app.api.routes.health import router as health_router
+from app.api.routes.intelligence import router as intelligence_router
 from app.api.routes.invoices import router as invoices_router
 from app.api.routes.ledger import router as ledger_router
 from app.core.config import Settings, get_settings
@@ -85,6 +86,7 @@ def create_app(
     application.include_router(invoices_router, prefix="/api/v1")
     application.include_router(catalog_router, prefix="/api/v1")
     application.include_router(ledger_router, prefix="/api/v1")
+    application.include_router(intelligence_router, prefix="/api/v1")
 
     return application
 

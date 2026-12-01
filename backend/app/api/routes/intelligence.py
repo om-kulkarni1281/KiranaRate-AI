@@ -1,0 +1,79 @@
+"""Price Intelligence and Dashboard Overview API routes."""
+
+from __future__ import annotations
+
+from typing import Optional
+
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy.orm import Session
+
+from app.api.deps import get_app_settings, get_db, require_current_user
+from app.core.config import Settings
+from app.models import User
+from app.schemas.procurement import (
+    DashboardOverviewResponse,
+    ProductPriceComparisonListResponse,
+    ProductPriceIntelligenceDetail,
+)
+from app.services.procurement_intel import (
+    build_dashboard_overview,
+    build_price_comparison_list,
+    build_product_intelligence_detail,
+)
+
+router = APIRouter(tags=["intelligence"])
+
+
+@router.get("/intelligence/products", response_model=ProductPriceComparisonListResponse)
+def list_product_price_comparisons(
+    lookback_days: Optional[int] = Query(default=None, ge=1, le=730),
+    min_gap_pct: Optional[float] = Query(default=None, ge=0.0, le=100.0),
+    search: Optional[str] = Query(default=None, max_length=120),
+    db: Session = Depends(get_db),
+    cfg: Settings = Depends(get_app_settings),
+    _user: User = Depends(require_current_user),
+) -> ProductPriceComparisonListResponse:
+    days = lookback_days if lookback_days is not None else cfg.price_alert_lookback_days
+    gap_pct = min_gap_pct if min_gap_pct is not None else cfg.price_alert_min_gap_pct
+    return build_price_comparison_list(
+        db,
+        lookback_days=days,
+        min_gap_pct=gap_pct,
+        min_gap_paise=cfg.price_alert_min_gap_paise,
+        search=search,
+    )
+
+
+@router.get("/intelligence/products/{product_id}", response_model=ProductPriceIntelligenceDetail)
+def get_product_price_intelligence(
+    product_id: int,
+    lookback_days: Optional[int] = Query(default=None, ge=1, le=730),
+    min_gap_pct: Optional[float] = Query(default=None, ge=0.0, le=100.0),
+    db: Session = Depends(get_db),
+    cfg: Settings = Depends(get_app_settings),
+    _user: User = Depends(require_current_user),
+) -> ProductPriceIntelligenceDetail:
+    days = lookback_days if lookback_days is not None else cfg.price_alert_lookback_days
+    gap_pct = min_gap_pct if min_gap_pct is not None else cfg.price_alert_min_gap_pct
+    return build_product_intelligence_detail(
+        db,
+        product_id=product_id,
+        lookback_days=days,
+        min_gap_pct=gap_pct,
+        min_gap_paise=cfg.price_alert_min_gap_paise,
+    )
+
+
+@router.get("/dashboard/overview", response_model=DashboardOverviewResponse)
+def get_dashboard_overview(
+    lookback_days: int = Query(default=30, ge=1, le=730),
+    db: Session = Depends(get_db),
+    cfg: Settings = Depends(get_app_settings),
+    _user: User = Depends(require_current_user),
+) -> DashboardOverviewResponse:
+    return build_dashboard_overview(
+        db,
+        lookback_days=lookback_days,
+        min_gap_pct=cfg.price_alert_min_gap_pct,
+        min_gap_paise=cfg.price_alert_min_gap_paise,
+    )
