@@ -29,6 +29,7 @@ from app.providers.notifications import (
     NotificationProvider,
     sanitize_notification_error,
 )
+from app.services.alert_engine import evaluate_price_alerts_for_purchases
 from app.services.procurement_intel import HISTORICAL_DISCLAIMER
 from app.services.telegram_linking import (
     ensure_utc,

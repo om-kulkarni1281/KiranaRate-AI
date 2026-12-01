@@ -16,9 +16,12 @@ from app.api.routes.health import router as health_router
 from app.api.routes.intelligence import router as intelligence_router
 from app.api.routes.invoices import router as invoices_router
 from app.api.routes.ledger import router as ledger_router
+from app.api.routes.notifications import router as notifications_router
 from app.core.config import Settings, get_settings
 from app.core.database import build_engine, build_session_factory
 from app.providers.ai import InvoiceExtractor, build_invoice_extractor
+from app.providers.notifications import NotificationProvider, build_notification_provider
+from app.services.notification_service import recover_interrupted_notifications
 from app.services.scan_worker import recover_interrupted_scans
 
 
@@ -34,12 +37,14 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
 def create_app(
     custom_settings: Optional[Settings] = None,
     custom_extractor: Optional[InvoiceExtractor] = None,
+    custom_notification_provider: Optional[NotificationProvider] = None,
 ) -> FastAPI:
     cfg = custom_settings or get_settings()
 
     engine = build_engine(cfg.v2_database_url)
     session_factory = build_session_factory(engine)
     extractor = custom_extractor or build_invoice_extractor(cfg)
+    notification_provider = custom_notification_provider or build_notification_provider(cfg)
 
     @asynccontextmanager
     async def lifespan(application: FastAPI):
@@ -47,6 +52,7 @@ def create_app(
         try:
             with session_factory() as db:
                 recover_interrupted_scans(db)
+                recover_interrupted_notifications(db)
         except Exception:
             # Database may not yet be migrated prior to initial alembic upgrade
             pass
@@ -63,6 +69,7 @@ def create_app(
     application.state.engine = engine
     application.state.session_factory = session_factory
     application.state.extractor = extractor
+    application.state.notification_provider = notification_provider
 
     application.add_middleware(SecurityHeadersMiddleware)
     application.add_middleware(
@@ -87,6 +94,7 @@ def create_app(
     application.include_router(catalog_router, prefix="/api/v1")
     application.include_router(ledger_router, prefix="/api/v1")
     application.include_router(intelligence_router, prefix="/api/v1")
+    application.include_router(notifications_router, prefix="/api/v1")
 
     return application
 

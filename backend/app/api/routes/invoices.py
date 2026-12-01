@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.api.deps import get_app_settings, get_db, require_csrf, require_current_user
 from app.core.config import Settings
 from app.core.security import enforce_rate_limit
-from app.models import Invoice, InvoiceLine, InvoiceStatus, Product, User
+from app.models import Invoice, InvoiceLine, InvoiceStatus, Product, Purchase, User
 from app.schemas.invoices import (
     InvoiceDetailOut,
     InvoiceLineOut,
@@ -27,6 +27,7 @@ from app.services.invoice_intake import (
     read_and_validate_upload,
     resolve_stored_image_path,
 )
+from app.services.notification_service import process_alerts_and_enqueue_after_posting
 from app.services.scan_worker import scan_invoice_by_id
 from app.services.sku_matcher import suggest_product_match
 from app.services.verification import (
@@ -352,8 +353,11 @@ def save_review(
 )
 def approve_invoice(
     invoice_id: int,
+    request: Request,
+    background_tasks: BackgroundTasks,
     payload: Optional[ReviewUpdateRequest] = None,
     db: Session = Depends(get_db),
+    cfg: Settings = Depends(get_app_settings),
     user: User = Depends(require_current_user),
 ) -> InvoiceDetailOut:
     posted = approve_and_post_invoice(
@@ -362,6 +366,17 @@ def approve_invoice(
         user_id=user.id,
         payload=payload,
     )
+    purchase_ids = list(
+        db.scalars(select(Purchase.id).where(Purchase.invoice_id == posted.id)).all()
+    )
+    if purchase_ids:
+        background_tasks.add_task(
+            process_alerts_and_enqueue_after_posting,
+            session_factory=request.app.state.session_factory,
+            provider=request.app.state.notification_provider,
+            cfg=cfg,
+            purchase_ids=purchase_ids,
+        )
     active_products = list(db.scalars(select(Product).where(Product.is_active.is_(True))).all())
     return _to_detail(posted, active_products)
 
