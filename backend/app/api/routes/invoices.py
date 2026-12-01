@@ -198,12 +198,13 @@ def list_invoices(
             )
         )
 
-    all_matching = list(db.scalars(stmt).all())
-    paged = all_matching[offset : offset + limit]
+    count_stmt = select(func.count()).select_from(stmt.order_by(None).subquery())
+    total_matching = int(db.scalar(count_stmt) or 0)
+    paged = list(db.scalars(stmt.limit(limit).offset(offset)).all())
 
     return InvoiceListResponse(
         items=[_to_summary(inv) for inv in paged],
-        total=len(all_matching),
+        total=total_matching,
         status_counts=counts,
     )
 

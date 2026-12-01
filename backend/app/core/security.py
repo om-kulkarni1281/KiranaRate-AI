@@ -85,14 +85,22 @@ def validate_csrf_token(expected_token: Optional[str], submitted_token: Optional
 class SlidingWindowRateLimiter:
     """Thread-safe in-memory sliding-window rate limiter."""
 
-    def __init__(self) -> None:
+    def __init__(self, max_tracked_keys: int = 2048) -> None:
         self._lock = threading.Lock()
         self._hits: Dict[str, List[float]] = defaultdict(list)
+        self._max_tracked_keys = max_tracked_keys
 
     def check(self, key: str, max_requests: int, window_seconds: int = 60) -> Tuple[bool, int]:
         now = time.monotonic()
         cutoff = now - window_seconds
         with self._lock:
+            if len(self._hits) >= self._max_tracked_keys:
+                stale_keys = [
+                    k for k, ts_list in self._hits.items() if not ts_list or ts_list[-1] <= cutoff
+                ]
+                for stale_k in stale_keys:
+                    del self._hits[stale_k]
+
             entries = [ts for ts in self._hits[key] if ts > cutoff]
             if len(entries) >= max_requests:
                 self._hits[key] = entries
@@ -110,9 +118,12 @@ class SlidingWindowRateLimiter:
 class LoginLockoutTracker:
     """Tracks consecutive failed logins and applies temporary lockouts."""
 
-    def __init__(self, max_failures: int = 5, lockout_seconds: int = 300) -> None:
+    def __init__(
+        self, max_failures: int = 5, lockout_seconds: int = 300, max_tracked_keys: int = 2048
+    ) -> None:
         self.max_failures = max_failures
         self.lockout_seconds = lockout_seconds
+        self._max_tracked_keys = max_tracked_keys
         self._lock = threading.Lock()
         self._failures: Dict[str, int] = defaultdict(int)
         self._locked_until: Dict[str, float] = {}
@@ -131,6 +142,11 @@ class LoginLockoutTracker:
     def record_failure(self, identifier: str) -> Tuple[bool, int]:
         now = time.monotonic()
         with self._lock:
+            if len(self._locked_until) >= self._max_tracked_keys:
+                expired = [k for k, u in self._locked_until.items() if u <= now]
+                for k in expired:
+                    del self._locked_until[k]
+                    self._failures.pop(k, None)
             self._failures[identifier] += 1
             if self._failures[identifier] >= self.max_failures:
                 self._locked_until[identifier] = now + self.lockout_seconds

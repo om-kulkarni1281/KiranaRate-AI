@@ -211,11 +211,13 @@ def list_alerts(
             ) from exc
         stmt = stmt.where(PriceAlert.status == enum_st)
 
-    all_rows = list(db.scalars(stmt).all())
-    paged = all_rows[offset : offset + limit]
+    total_matching = int(
+        db.scalar(select(func.count()).select_from(stmt.order_by(None).subquery())) or 0
+    )
+    paged = list(db.scalars(stmt.limit(limit).offset(offset)).all())
     return PriceAlertListResponse(
         items=[_to_alert_out(al) for al in paged],
-        total=len(all_rows),
+        total=total_matching,
         status_counts=counts,
         disclaimer=HISTORICAL_DISCLAIMER,
     )
@@ -280,11 +282,13 @@ def list_notification_logs(
             ) from exc
         stmt = stmt.where(NotificationLog.status == enum_st)
 
-    all_rows = list(db.scalars(stmt).all())
-    paged = all_rows[offset : offset + limit]
+    total_matching = int(
+        db.scalar(select(func.count()).select_from(stmt.order_by(None).subquery())) or 0
+    )
+    paged = list(db.scalars(stmt.limit(limit).offset(offset)).all())
     return NotificationLogListResponse(
         items=[_to_log_out(row) for row in paged],
-        total=len(all_rows),
+        total=total_matching,
         status_counts=counts,
     )
 

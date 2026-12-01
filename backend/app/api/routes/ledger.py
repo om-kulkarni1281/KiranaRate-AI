@@ -20,8 +20,12 @@ router = APIRouter(prefix="/purchases", tags=["ledger"])
 
 
 def _safe_csv_cell(val: object) -> str:
+    """Neutralize spreadsheet formula triggers per OWASP CSV Injection guidance."""
     text = "" if val is None else str(val)
-    if text and text[0] in ("=", "+", "-", "@"):
+    stripped = text.lstrip()
+    if (text and text[0] in ("=", "+", "-", "@", "\t", "\r")) or (
+        stripped and stripped[0] in ("=", "+", "-", "@")
+    ):
         return f"'{text}"
     return text
 
@@ -142,14 +146,17 @@ def list_purchases(
         sort_dir=sort_dir,
     )
 
-    all_matching = list(db.scalars(base_stmt).all())
-    total_amount_paise = sum(p.net_amount_paise for p in all_matching)
-    paged = all_matching[offset : offset + limit]
+    subq = base_stmt.order_by(None).with_only_columns(
+        func.count(Purchase.id),
+        func.coalesce(func.sum(Purchase.net_amount_paise), 0),
+    )
+    total_count, total_amount_paise = db.execute(subq).one()
+    paged = list(db.scalars(base_stmt.limit(limit).offset(offset)).all())
 
     return PurchaseLedgerListResponse(
         items=[purchase_to_ledger_item(p) for p in paged],
-        total=len(all_matching),
-        total_net_amount_paise=total_amount_paise,
+        total=int(total_count or 0),
+        total_net_amount_paise=int(total_amount_paise or 0),
     )
 
 

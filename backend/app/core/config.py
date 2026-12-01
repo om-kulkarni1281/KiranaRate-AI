@@ -82,6 +82,9 @@ class Settings(BaseSettings):
     def _ensure_non_empty_secret(cls, value: object) -> str:
         text = str(value or "").strip()
         if not text or text == "change-this-to-a-long-random-secret-in-production":
+            logger.warning(
+                "SECRET_KEY is unset or using placeholder; generating ephemeral key (set SECRET_KEY in .env for persistent sessions)."
+            )
             return secrets.token_urlsafe(48)
         return text
 

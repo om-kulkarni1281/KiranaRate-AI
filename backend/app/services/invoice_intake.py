@@ -24,10 +24,12 @@ _MIME_TO_EXT = {
     "image/png": ".png",
 }
 _CHUNK_SIZE = 256 * 1024
+MAX_IMAGE_PIXELS = 25_000_000
+MAX_IMAGE_DIMENSION = 10_000
 
 
 def detect_valid_image_mime(raw_bytes: bytes) -> str:
-    """Validate binary magic bytes and verify image decodability with Pillow."""
+    """Validate binary magic bytes, safe dimensions, and image decodability with Pillow."""
     if raw_bytes.startswith(_JPEG_MAGIC):
         expected_mime = "image/jpeg"
         expected_formats = {"JPEG", "MPO"}
@@ -43,6 +45,18 @@ def detect_valid_image_mime(raw_bytes: bytes) -> str:
     try:
         with Image.open(io.BytesIO(raw_bytes)) as img:
             fmt = (img.format or "").upper()
+            width, height = img.size
+            if (
+                width <= 0
+                or height <= 0
+                or width > MAX_IMAGE_DIMENSION
+                or height > MAX_IMAGE_DIMENSION
+                or (width * height) > MAX_IMAGE_PIXELS
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail="Invoice image dimensions exceed safe processing limits.",
+                )
             img.verify()
         if fmt not in expected_formats:
             raise HTTPException(
@@ -51,6 +65,11 @@ def detect_valid_image_mime(raw_bytes: bytes) -> str:
             )
     except HTTPException:
         raise
+    except Image.DecompressionBombError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Invoice image dimensions exceed safe decompression limits.",
+        ) from exc
     except (UnidentifiedImageError, OSError, ValueError) as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,

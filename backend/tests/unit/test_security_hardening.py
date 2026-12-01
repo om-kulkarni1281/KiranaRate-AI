@@ -1,0 +1,82 @@
+"""Security hardening unit tests: decompression bombs, CSV formula neutralization, eviction, redaction."""
+
+from __future__ import annotations
+
+import io
+from pathlib import Path
+
+import pytest
+from fastapi import HTTPException
+from PIL import Image
+
+from app.api.routes.ledger import _safe_csv_cell
+from app.core.security import LoginLockoutTracker, SlidingWindowRateLimiter
+from app.services.invoice_intake import (
+    MAX_IMAGE_DIMENSION,
+    detect_valid_image_mime,
+    resolve_stored_image_path,
+)
+from app.services.scan_worker import sanitize_scan_error
+
+
+def test_csv_formula_injection_neutralization() -> None:
+    assert _safe_csv_cell("=SUM(A1:A2)") == "'=SUM(A1:A2)"
+    assert _safe_csv_cell("+cmd|' /C calc'!A0") == "'+cmd|' /C calc'!A0"
+    assert _safe_csv_cell("-2+3") == "'-2+3"
+    assert _safe_csv_cell("@SUM(1,1)") == "'@SUM(1,1)"
+    assert _safe_csv_cell("\t=1+1") == "'\t=1+1"
+    assert _safe_csv_cell("\r+1") == "'\r+1"
+    assert _safe_csv_cell("  =HYPERLINK(\"http://evil\")") == "'  =HYPERLINK(\"http://evil\")"
+    assert _safe_csv_cell("Shree Traders") == "Shree Traders"
+
+
+def test_oversized_pixel_dimension_image_rejected() -> None:
+    buf = io.BytesIO()
+    # Small compressed PNG size (<100KB) whose decoded pixel width exceeds MAX_IMAGE_DIMENSION
+    Image.new("1", (MAX_IMAGE_DIMENSION + 50, 10), color=1).save(buf, format="PNG")
+    raw = buf.getvalue()
+    with pytest.raises(HTTPException) as exc:
+        detect_valid_image_mime(raw)
+    assert exc.value.status_code == 422
+    assert "dimensions exceed safe" in exc.value.detail.lower()
+
+
+def test_path_traversal_normalized_inside_vault(tmp_path: Path) -> None:
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    resolved = resolve_stored_image_path(vault, "../../etc/passwd")
+    assert resolved.parent == vault.resolve()
+    assert resolved.name == "passwd"
+
+
+def test_scan_error_scrubs_paths_and_api_keys() -> None:
+    msg = (
+        "Failed reading D:\\AI Bill Scanner\\storage\\inv.png calling "
+        "https://generativelanguage.googleapis.com?key=AIzaSyTestFakeKey1234567890abcdef"
+    )
+    cleaned = sanitize_scan_error(msg)
+    assert "D:\\AI" not in cleaned
+    assert "AIzaSyTestFakeKey" not in cleaned
+    assert "[redacted-key]" in cleaned
+
+
+def test_rate_limiter_and_lockout_prune_stale_keys() -> None:
+    limiter = SlidingWindowRateLimiter(max_tracked_keys=5)
+    for idx in range(10):
+        allowed, _ = limiter.check(f"ip:{idx}", max_requests=2, window_seconds=60)
+        assert allowed is True
+
+    # Simulate window expiry cleanly by setting past timestamps and confirming pruning triggers
+    for k in list(limiter._hits.keys()):
+        limiter._hits[k] = [0.0]
+    limiter.check("ip:new", max_requests=2, window_seconds=60)
+    assert len(limiter._hits) == 1
+
+    tracker = LoginLockoutTracker(max_failures=1, lockout_seconds=60, max_tracked_keys=3)
+    for idx in range(4):
+        tracker.record_failure(f"user:{idx}")
+    assert len(tracker._locked_until) >= 1
+    for k in list(tracker._locked_until.keys()):
+        tracker._locked_until[k] = 0.0
+    tracker.record_failure("user:fresh")
+    assert len(tracker._locked_until) == 1

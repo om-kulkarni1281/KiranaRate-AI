@@ -20,10 +20,12 @@ from app.services.sku_matcher import normalize_supplier_name, suggest_product_ma
 logger = logging.getLogger(__name__)
 
 _PATH_SCRUB_RE = re.compile(r"(?:[a-zA-Z]:\\[^\s]+)|(?:/[^\s]+/[^\s]+)")
+_SECRET_SCRUB_RE = re.compile(r"(AIza[0-9A-Za-z_-]{20,}|[?&]key=[^&\s]+)")
 
 
 def sanitize_scan_error(message: str) -> str:
     cleaned = _PATH_SCRUB_RE.sub("[redacted-path]", message or "Scan failed.")
+    cleaned = _SECRET_SCRUB_RE.sub("[redacted-key]", cleaned)
     return cleaned[:400]
 
 
