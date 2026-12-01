@@ -12,7 +12,7 @@ import { ProductsPage } from "@/pages/ProductsPage";
 import { SuppliersPage } from "@/pages/SuppliersPage";
 import { PurchaseLedgerPage } from "@/pages/PurchaseLedgerPage";
 import { PriceIntelligencePage } from "@/pages/PriceIntelligencePage";
-import { AlertsPage } from "@/pages/DomainPages";
+import { AlertsPage } from "@/pages/AlertsPage";
 import { SettingsPage } from "@/pages/SettingsPage";
 import { OverviewPreview } from "@/preview/OverviewPreview";
 import { InvoicesPreview } from "@/preview/InvoicesPreview";

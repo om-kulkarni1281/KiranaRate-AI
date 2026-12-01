@@ -8,6 +8,18 @@ import type {
   SupplierQuick,
 } from "@/types/invoices";
 import type {
+  AlertStatus,
+  NotificationLogItem,
+  NotificationLogListResponse,
+  NotificationPreference,
+  NotificationPreferenceUpdatePayload,
+  PriceAlert,
+  PriceAlertListResponse,
+  TelegramLinkTokenResponse,
+  TelegramVerifyUpdatesResponse,
+  TestNotificationResponse,
+} from "@/types/notifications";
+import type {
   DashboardOverview,
   ProductManage,
   ProductPriceComparisonListResponse,
@@ -277,4 +289,55 @@ export const intelligenceApi = {
     ),
   getOverview: (lookbackDays = 30) =>
     apiFetch<DashboardOverview>(`/api/v1/dashboard/overview?lookback_days=${lookbackDays}`),
+};
+
+export const notificationsApi = {
+  listAlerts: (params: { status?: string; limit?: number; offset?: number } = {}) => {
+    const qs = new URLSearchParams();
+    if (params.status && params.status !== "ALL") qs.set("status", params.status);
+    if (params.limit !== undefined) qs.set("limit", String(params.limit));
+    if (params.offset !== undefined) qs.set("offset", String(params.offset));
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return apiFetch<PriceAlertListResponse>(`/api/v1/alerts${suffix}`);
+  },
+  updateAlertStatus: (alertId: number, status: AlertStatus) =>
+    apiFetch<PriceAlert>(`/api/v1/alerts/${alertId}/status`, {
+      method: "PATCH",
+      body: JSON.stringify({ status }),
+    }),
+  listLogs: (params: { status?: string; limit?: number; offset?: number } = {}) => {
+    const qs = new URLSearchParams();
+    if (params.status && params.status !== "ALL") qs.set("status", params.status);
+    if (params.limit !== undefined) qs.set("limit", String(params.limit));
+    if (params.offset !== undefined) qs.set("offset", String(params.offset));
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return apiFetch<NotificationLogListResponse>(`/api/v1/notifications/logs${suffix}`);
+  },
+  retryLog: (logId: number) =>
+    apiFetch<NotificationLogItem>(`/api/v1/notifications/logs/${logId}/retry`, {
+      method: "POST",
+    }),
+  getPreferences: () =>
+    apiFetch<NotificationPreference>("/api/v1/notifications/preferences"),
+  updatePreferences: (payload: NotificationPreferenceUpdatePayload) =>
+    apiFetch<NotificationPreference>("/api/v1/notifications/preferences", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  generateTelegramLinkToken: () =>
+    apiFetch<TelegramLinkTokenResponse>("/api/v1/notifications/telegram/link-token", {
+      method: "POST",
+    }),
+  verifyTelegramUpdates: () =>
+    apiFetch<TelegramVerifyUpdatesResponse>("/api/v1/notifications/telegram/verify-updates", {
+      method: "POST",
+    }),
+  unlinkTelegram: () =>
+    apiFetch<NotificationPreference>("/api/v1/notifications/telegram/link", {
+      method: "DELETE",
+    }),
+  sendTest: () =>
+    apiFetch<TestNotificationResponse>("/api/v1/notifications/test", {
+      method: "POST",
+    }),
 };

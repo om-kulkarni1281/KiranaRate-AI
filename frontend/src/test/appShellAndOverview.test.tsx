@@ -105,6 +105,59 @@ function mockAuthenticatedApi(url: string) {
       new Response("[]", { status: 200, headers: { "Content-Type": "application/json" } }),
     );
   }
+  if (url.includes("/api/v1/alerts")) {
+    return Promise.resolve(
+      new Response(
+        JSON.stringify({
+          items: [],
+          total: 0,
+          status_counts: { OPEN: 0, ACKNOWLEDGED: 0, RESOLVED: 0, ALL: 0 },
+          disclaimer: "All comparisons reflect verified historical purchase invoices only.",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+  }
+  if (url.includes("/api/v1/notifications/logs")) {
+    return Promise.resolve(
+      new Response(
+        JSON.stringify({
+          items: [],
+          total: 0,
+          status_counts: { PENDING: 0, SENT: 0, FAILED: 0, MOCK_SENT: 0, ALL: 0 },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+  }
+  if (url.includes("/api/v1/notifications/preferences")) {
+    return Promise.resolve(
+      new Response(
+        JSON.stringify({
+          telegram_enabled: true,
+          min_price_diff_pct: "2.00",
+          min_price_diff_paise: 100,
+          frequency: "IMMEDIATE",
+          preferred_categories: [],
+          quiet_hours_enabled: false,
+          quiet_hours_start: "22:00",
+          quiet_hours_end: "07:00",
+          timezone_name: "Asia/Kolkata",
+          max_alerts_per_day: 10,
+          telegram_connected: false,
+          telegram_username: null,
+          telegram_chat_masked: null,
+          telegram_linked_at: null,
+          notification_provider: "mock",
+          bot_token_configured: false,
+          webhook_secret_configured: false,
+          bot_username: "KiranaIQMockBot",
+          available_categories: [],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+  }
   return Promise.resolve(new Response("{}", { status: 200 }));
 }
 
