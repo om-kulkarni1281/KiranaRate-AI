@@ -51,8 +51,11 @@ class Settings(BaseSettings):
     # Notification Provider
     notification_provider: str = "mock"  # "mock" | "telegram"
     telegram_bot_token: str = ""
+    telegram_bot_username: str = ""
     telegram_chat_id: str = ""
     telegram_webhook_secret: str = ""
+    telegram_timeout_seconds: int = 10
+    telegram_link_ttl_minutes: int = 15
 
     # Procurement thresholds
     price_alert_lookback_days: int = 30

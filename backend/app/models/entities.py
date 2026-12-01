@@ -69,6 +69,18 @@ class NotificationStatus(str, enum.Enum):
     MOCK_SENT = "MOCK_SENT"
 
 
+class AlertTriggerType(str, enum.Enum):
+    SUPPLIER_GAP = "SUPPLIER_GAP"
+    HISTORICAL_SPIKE = "HISTORICAL_SPIKE"
+    THRESHOLD_CROSSED = "THRESHOLD_CROSSED"
+
+
+class NotificationFrequency(str, enum.Enum):
+    IMMEDIATE = "IMMEDIATE"
+    HOURLY_DIGEST = "HOURLY_DIGEST"
+    DAILY_DIGEST = "DAILY_DIGEST"
+
+
 class User(TimestampMixin, Base):
     __tablename__ = "users"
 
@@ -79,10 +91,23 @@ class User(TimestampMixin, Base):
     role: Mapped[str] = mapped_column(String(32), default="ADMIN", nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     telegram_chat_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    telegram_username: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    telegram_linked_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     reviewed_invoices: Mapped[List["Invoice"]] = relationship(
         back_populates="reviewer",
         foreign_keys="Invoice.reviewed_by",
+    )
+    notification_preference: Mapped[Optional["NotificationPreference"]] = relationship(
+        back_populates="user",
+        uselist=False,
+        cascade="all, delete-orphan",
+    )
+    telegram_link_tokens: Mapped[List["TelegramLinkToken"]] = relationship(
+        back_populates="user",
+        cascade="all, delete-orphan",
     )
 
 
@@ -298,6 +323,11 @@ class PriceAlert(TimestampMixin, Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     dedup_key: Mapped[str] = mapped_column(String(128), unique=True, nullable=False)
+    alert_type: Mapped[str] = mapped_column(
+        String(32),
+        default=AlertTriggerType.SUPPLIER_GAP.value,
+        nullable=False,
+    )
     product_id: Mapped[int] = mapped_column(
         ForeignKey("products.id", ondelete="CASCADE"),
         nullable=False,
@@ -314,8 +344,10 @@ class PriceAlert(TimestampMixin, Base):
         ForeignKey("suppliers.id", ondelete="CASCADE"),
         nullable=False,
     )
+    canonical_unit_key: Mapped[str] = mapped_column(String(64), default="piece", nullable=False)
     high_unit_price_paise: Mapped[int] = mapped_column(Integer, nullable=False)
     low_unit_price_paise: Mapped[int] = mapped_column(Integer, nullable=False)
+    baseline_unit_price_paise: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     price_diff_paise: Mapped[int] = mapped_column(Integer, nullable=False)
     pct_diff: Mapped[Decimal] = mapped_column(Numeric(7, 2), nullable=False)
     high_purchase_date: Mapped[date] = mapped_column(Date, nullable=False)
@@ -328,6 +360,9 @@ class PriceAlert(TimestampMixin, Base):
     )
 
     product: Mapped["Product"] = relationship(back_populates="price_alerts")
+    trigger_purchase: Mapped["Purchase"] = relationship(foreign_keys=[trigger_purchase_id])
+    high_supplier: Mapped["Supplier"] = relationship(foreign_keys=[high_supplier_id])
+    low_supplier: Mapped["Supplier"] = relationship(foreign_keys=[low_supplier_id])
     notifications: Mapped[List["NotificationLog"]] = relationship(
         back_populates="alert",
         cascade="all, delete-orphan",
@@ -342,10 +377,11 @@ class NotificationLog(TimestampMixin, Base):
     __tablename__ = "notification_logs"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    alert_id: Mapped[int] = mapped_column(
+    alert_id: Mapped[Optional[int]] = mapped_column(
         ForeignKey("price_alerts.id", ondelete="CASCADE"),
-        nullable=False,
+        nullable=True,
     )
+    event_type: Mapped[str] = mapped_column(String(32), default="PRICE_ALERT", nullable=False)
     channel: Mapped[str] = mapped_column(String(32), nullable=False)
     recipient: Mapped[str] = mapped_column(String(128), nullable=False)
     dedup_key: Mapped[str] = mapped_column(String(160), unique=True, nullable=False)
@@ -354,13 +390,69 @@ class NotificationLog(TimestampMixin, Base):
         default=NotificationStatus.PENDING,
         nullable=False,
     )
+    attempt_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    max_attempts: Mapped[int] = mapped_column(Integer, default=4, nullable=False)
+    next_retry_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_attempt_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    locked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     external_message_id: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
     payload_preview: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     sent_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
-    alert: Mapped["PriceAlert"] = relationship(back_populates="notifications")
+    alert: Mapped[Optional["PriceAlert"]] = relationship(back_populates="notifications")
 
     __table_args__ = (
         Index("ix_notification_logs_alert_status", "alert_id", "status"),
+        Index("ix_notification_logs_status_retry", "status", "next_retry_at"),
+    )
+
+
+class NotificationPreference(TimestampMixin, Base):
+    __tablename__ = "notification_preferences"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"),
+        unique=True,
+        nullable=False,
+    )
+    telegram_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    min_price_diff_pct: Mapped[Decimal] = mapped_column(
+        Numeric(6, 2), default=Decimal("2.00"), nullable=False
+    )
+    min_price_diff_paise: Mapped[int] = mapped_column(Integer, default=100, nullable=False)
+    frequency: Mapped[str] = mapped_column(
+        String(24),
+        default=NotificationFrequency.IMMEDIATE.value,
+        nullable=False,
+    )
+    preferred_categories_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    quiet_hours_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    quiet_hours_start: Mapped[str] = mapped_column(String(5), default="22:00", nullable=False)
+    quiet_hours_end: Mapped[str] = mapped_column(String(5), default="07:00", nullable=False)
+    timezone_name: Mapped[str] = mapped_column(String(64), default="Asia/Kolkata", nullable=False)
+    max_alerts_per_day: Mapped[int] = mapped_column(Integer, default=10, nullable=False)
+
+    user: Mapped["User"] = relationship(back_populates="notification_preference")
+
+
+class TelegramLinkToken(TimestampMixin, Base):
+    __tablename__ = "telegram_link_tokens"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    linked_chat_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    linked_username: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+
+    user: Mapped["User"] = relationship(back_populates="telegram_link_tokens")
+
+    __table_args__ = (
+        Index("ix_telegram_link_tokens_user_expires", "user_id", "expires_at"),
     )
