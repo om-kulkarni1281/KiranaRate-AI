@@ -5,6 +5,9 @@ import { AuthProvider, useAuth } from "@/app/AuthContext";
 import { AuthSetupPage } from "@/pages/AuthSetupPage";
 import { LoginPage } from "@/pages/LoginPage";
 import { FoundationStatusPage } from "@/pages/FoundationStatusPage";
+import { OverviewPreview } from "@/preview/OverviewPreview";
+import { InvoicesPreview } from "@/preview/InvoicesPreview";
+import { InvoiceReviewPreview } from "@/preview/InvoiceReviewPreview";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -35,6 +38,10 @@ export function AppRoutes() {
     <Routes>
       <Route path="/setup" element={<AuthSetupPage />} />
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/preview" element={<Navigate to="/preview/overview" replace />} />
+      <Route path="/preview/overview" element={<OverviewPreview />} />
+      <Route path="/preview/invoices" element={<InvoicesPreview />} />
+      <Route path="/preview/review" element={<InvoiceReviewPreview />} />
       <Route
         path="/"
         element={
