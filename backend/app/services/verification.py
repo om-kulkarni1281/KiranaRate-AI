@@ -1,0 +1,395 @@
+"""Human invoice verification, rejection, and atomic approval/ledger-posting service."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Dict, List, Optional
+
+from fastapi import HTTPException, status
+from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, selectinload
+
+from app.models import Invoice, InvoiceLine, InvoiceStatus, Product, Purchase, Supplier
+from app.schemas.invoices import RejectInvoiceRequest, ReviewUpdateRequest
+from app.services.sku_matcher import normalize_supplier_name, normalize_unit_token
+
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _allocate_tax_largest_remainder(line_totals: List[int], tax_paise: int) -> List[int]:
+    """Distribute footer tax across verified line totals to the exact paisa."""
+    if tax_paise <= 0 or not line_totals:
+        return list(line_totals)
+    subtotal = sum(line_totals)
+    if subtotal <= 0:
+        return list(line_totals)
+
+    exact_shares = [(total * tax_paise) / subtotal for total in line_totals]
+    floors = [int(share) for share in exact_shares]
+    remainder = tax_paise - sum(floors)
+    remainders = sorted(
+        range(len(line_totals)),
+        key=lambda i: (exact_shares[i] - floors[i], -i),
+        reverse=True,
+    )
+    for idx in remainders[:remainder]:
+        floors[idx] += 1
+    return [line_totals[i] + floors[i] for i in range(len(line_totals))]
+
+
+def _resolve_supplier(
+    db: Session,
+    *,
+    supplier_id: Optional[int],
+    supplier_name: Optional[str],
+    create_if_missing: bool,
+) -> Optional[Supplier]:
+    if supplier_id is not None:
+        supplier = db.scalar(select(Supplier).where(Supplier.id == supplier_id))
+        if supplier is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"Selected supplier (id={supplier_id}) does not exist.",
+            )
+        return supplier
+
+    clean_name = (supplier_name or "").strip()
+    if not clean_name:
+        return None
+    norm = normalize_supplier_name(clean_name)
+    existing = db.scalar(select(Supplier).where(Supplier.normalized_name == norm))
+    if existing is not None:
+        return existing
+    if not create_if_missing:
+        return None
+
+    supplier = Supplier(name=clean_name, normalized_name=norm, is_active=True)
+    db.add(supplier)
+    db.flush()
+    return supplier
+
+
+def _apply_review_edits(
+    db: Session,
+    invoice: Invoice,
+    payload: ReviewUpdateRequest,
+    *,
+    create_missing_supplier: bool,
+) -> None:
+    supplier_name_candidate = payload.supplier_name or invoice.extracted_supplier_name
+    supplier = _resolve_supplier(
+        db,
+        supplier_id=payload.supplier_id,
+        supplier_name=supplier_name_candidate,
+        create_if_missing=create_missing_supplier,
+    )
+    if supplier is not None:
+        invoice.supplier_id = supplier.id
+        invoice.extracted_supplier_name = supplier.name
+    elif payload.supplier_name is not None:
+        invoice.supplier_id = None
+        invoice.extracted_supplier_name = payload.supplier_name.strip() or None
+
+    if payload.invoice_number is not None:
+        invoice.invoice_number = payload.invoice_number.strip() or None
+    if payload.invoice_date is not None:
+        invoice.invoice_date = payload.invoice_date
+    if payload.subtotal_paise is not None:
+        invoice.subtotal_paise = payload.subtotal_paise
+    if payload.tax_paise is not None:
+        invoice.tax_paise = payload.tax_paise
+    if payload.total_paise is not None:
+        invoice.total_paise = payload.total_paise
+
+    existing_by_id: Dict[int, InvoiceLine] = {ln.id: ln for ln in invoice.lines}
+    kept_ids = set()
+
+    for line_in in sorted(payload.lines, key=lambda l: l.line_number):
+        if line_in.id is not None and line_in.id in existing_by_id:
+            target = existing_by_id[line_in.id]
+            kept_ids.add(target.id)
+            target.line_number = line_in.line_number
+            target.product_id = line_in.product_id
+            target.verified_quantity = line_in.verified_quantity
+            target.verified_unit = line_in.verified_unit.strip() if line_in.verified_unit else None
+            target.verified_line_total_paise = line_in.verified_line_total_paise
+            target.is_verified = line_in.is_verified
+        else:
+            raw_desc = (line_in.raw_product_name or "").strip() or "Manual Invoice Item"
+            new_line = InvoiceLine(
+                invoice_id=invoice.id,
+                line_number=line_in.line_number,
+                raw_product_name=raw_desc,
+                product_id=line_in.product_id,
+                verified_quantity=line_in.verified_quantity,
+                verified_unit=line_in.verified_unit.strip() if line_in.verified_unit else None,
+                verified_line_total_paise=line_in.verified_line_total_paise,
+                is_verified=line_in.is_verified,
+            )
+            db.add(new_line)
+            db.flush()
+            kept_ids.add(new_line.id)
+
+    for existing_id in list(existing_by_id.keys()):
+        if existing_id not in kept_ids:
+            db.execute(delete(InvoiceLine).where(InvoiceLine.id == existing_id))
+
+    db.flush()
+    db.expire(invoice, ["lines"])
+
+
+def save_review_draft(db: Session, *, invoice_id: int, payload: ReviewUpdateRequest) -> Invoice:
+    """Persist human corrections to a PENDING_REVIEW invoice without posting."""
+    invoice = db.scalar(
+        select(Invoice)
+        .options(selectinload(Invoice.lines))
+        .where(Invoice.id == invoice_id)
+    )
+    if invoice is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found.")
+    if invoice.status != InvoiceStatus.PENDING_REVIEW:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Cannot edit invoice in status {invoice.status.value}.",
+        )
+
+    _apply_review_edits(db, invoice, payload, create_missing_supplier=False)
+    db.commit()
+    return db.scalar(
+        select(Invoice)
+        .options(
+            selectinload(Invoice.supplier),
+            selectinload(Invoice.lines).selectinload(InvoiceLine.product),
+        )
+        .where(Invoice.id == invoice_id)
+    )  # type: ignore[return-value]
+
+
+def reject_invoice(
+    db: Session,
+    *,
+    invoice_id: int,
+    user_id: int,
+    payload: RejectInvoiceRequest,
+) -> Invoice:
+    """Mark a non-posted invoice as REJECTED with reason; never writes Purchases."""
+    invoice = db.scalar(select(Invoice).where(Invoice.id == invoice_id))
+    if invoice is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found.")
+    if invoice.status in (InvoiceStatus.APPROVED, InvoiceStatus.POSTED):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Posted or approved invoices cannot be rejected.",
+        )
+    if invoice.status == InvoiceStatus.REJECTED:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Invoice has already been rejected.",
+        )
+
+    invoice.status = InvoiceStatus.REJECTED
+    invoice.reviewed_by = user_id
+    invoice.reviewed_at = _utc_now()
+    invoice.rejection_reason = payload.reason.strip()
+    db.commit()
+    db.refresh(invoice)
+    return invoice
+
+
+def approve_and_post_invoice(
+    db: Session,
+    *,
+    invoice_id: int,
+    user_id: int,
+    payload: Optional[ReviewUpdateRequest] = None,
+) -> Invoice:
+    """
+    Validate extracted/edited invoice data, approve the invoice, and post verified
+    line items to the Purchases ledger inside ONE atomic database transaction.
+    Rolls back completely if any validation or database constraint fails.
+    """
+    try:
+        invoice = db.scalar(
+            select(Invoice)
+            .options(selectinload(Invoice.lines))
+            .where(Invoice.id == invoice_id)
+        )
+        if invoice is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found.")
+
+        if invoice.status != InvoiceStatus.PENDING_REVIEW:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Invoice cannot be approved from status {invoice.status.value}.",
+            )
+
+        if payload is not None:
+            _apply_review_edits(db, invoice, payload, create_missing_supplier=True)
+
+        # Ensure supplier exists and is resolved
+        if invoice.supplier_id is None:
+            resolved_sup = _resolve_supplier(
+                db,
+                supplier_id=None,
+                supplier_name=invoice.extracted_supplier_name,
+                create_if_missing=True,
+            )
+            if resolved_sup is None:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail="Confirmed supplier is required before approval.",
+                )
+            invoice.supplier_id = resolved_sup.id
+            invoice.extracted_supplier_name = resolved_sup.name
+
+        if not (invoice.invoice_number or "").strip():
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Invoice number is required before approval.",
+            )
+        if invoice.invoice_date is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Invoice date is required before approval.",
+            )
+        if invoice.total_paise is None or invoice.total_paise < 0:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Valid invoice total is required before approval.",
+            )
+
+        # Proactive duplicate supplier bill check
+        duplicate_bill = db.scalar(
+            select(Invoice).where(
+                Invoice.id != invoice.id,
+                Invoice.supplier_id == invoice.supplier_id,
+                Invoice.invoice_number == invoice.invoice_number,
+                Invoice.invoice_date == invoice.invoice_date,
+                Invoice.status.in_([InvoiceStatus.APPROVED, InvoiceStatus.POSTED]),
+            )
+        )
+        if duplicate_bill is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Duplicate posted bill: {duplicate_bill.invoice_uid} already uses this supplier, invoice number, and date.",
+            )
+
+        lines = sorted(invoice.lines, key=lambda ln: ln.line_number)
+        if not lines:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="At least one product line item is required for approval.",
+            )
+
+        product_ids = [ln.product_id for ln in lines if ln.product_id is not None]
+        products_by_id: Dict[int, Product] = {
+            p.id: p
+            for p in db.scalars(select(Product).where(Product.id.in_(product_ids))).all()
+        } if product_ids else {}
+
+        line_totals_paise: List[int] = []
+        validated_rows = []
+
+        for ln in lines:
+            if not ln.is_verified:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail=f"Line #{ln.line_number} must be marked verified before approval.",
+                )
+            if ln.product_id is None or ln.product_id not in products_by_id:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail=f"Line #{ln.line_number} must be matched to an active product SKU.",
+                )
+            product = products_by_id[ln.product_id]
+            if not product.is_active:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail=f"Product {product.sku_code} on line #{ln.line_number} is inactive.",
+                )
+            if ln.verified_quantity is None or ln.verified_quantity <= 0:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail=f"Line #{ln.line_number} requires a positive quantity.",
+                )
+            if not (ln.verified_unit or "").strip():
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail=f"Line #{ln.line_number} requires a unit.",
+                )
+            if ln.verified_line_total_paise is None or ln.verified_line_total_paise < 0:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail=f"Line #{ln.line_number} requires a valid non-negative total.",
+                )
+            line_totals_paise.append(ln.verified_line_total_paise)
+            validated_rows.append((ln, product))
+
+        lines_sum = sum(line_totals_paise)
+        tax_paise = invoice.tax_paise or 0
+        if lines_sum == invoice.total_paise:
+            net_amounts = line_totals_paise
+        elif tax_paise > 0 and (lines_sum + tax_paise) == invoice.total_paise:
+            net_amounts = _allocate_tax_largest_remainder(line_totals_paise, tax_paise)
+        else:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=(
+                    f"Line totals (₹{lines_sum / 100:.2f}) do not match invoice total "
+                    f"(₹{invoice.total_paise / 100:.2f})."
+                ),
+            )
+
+        # Atomic approval + Purchase ledger posting
+        invoice.status = InvoiceStatus.APPROVED
+        invoice.reviewed_by = user_id
+        invoice.reviewed_at = _utc_now()
+        db.flush()
+
+        for (ln, product), net_paise in zip(validated_rows, net_amounts):
+            qty = Decimal(ln.verified_quantity)  # type: ignore[arg-type]
+            unit_price_paise = int(
+                (Decimal(net_paise) / qty).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+            )
+            db.add(
+                Purchase(
+                    invoice_id=invoice.id,
+                    invoice_line_id=ln.id,
+                    product_id=product.id,
+                    supplier_id=invoice.supplier_id,
+                    purchase_date=invoice.invoice_date,
+                    quantity=qty,
+                    unit=normalize_unit_token(ln.verified_unit or ""),
+                    net_amount_paise=net_paise,
+                    normalized_unit_price_paise=unit_price_paise,
+                    canonical_unit_key=product.canonical_unit_key,
+                )
+            )
+
+        invoice.status = InvoiceStatus.POSTED
+        db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Duplicate invoice or ledger posting conflict detected; transaction rolled back.",
+        ) from exc
+    except Exception:
+        db.rollback()
+        raise
+
+    return db.scalar(
+        select(Invoice)
+        .options(
+            selectinload(Invoice.supplier),
+            selectinload(Invoice.lines).selectinload(InvoiceLine.product),
+        )
+        .where(Invoice.id == invoice_id)
+    )  # type: ignore[return-value]

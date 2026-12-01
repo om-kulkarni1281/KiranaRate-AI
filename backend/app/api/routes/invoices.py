@@ -1,0 +1,391 @@
+"""Invoice upload, listing, inspection, image streaming, review, and approval API routes."""
+
+from __future__ import annotations
+
+import json
+from typing import Dict, Optional
+
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Request, UploadFile, status
+from fastapi.responses import FileResponse
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session, selectinload
+
+from app.api.deps import get_app_settings, get_db, require_csrf, require_current_user
+from app.core.config import Settings
+from app.core.security import enforce_rate_limit
+from app.models import Invoice, InvoiceLine, InvoiceStatus, Product, User
+from app.schemas.invoices import (
+    InvoiceDetailOut,
+    InvoiceLineOut,
+    InvoiceListResponse,
+    InvoiceSummaryOut,
+    RejectInvoiceRequest,
+    ReviewUpdateRequest,
+)
+from app.services.invoice_intake import (
+    ingest_invoice_bytes,
+    read_and_validate_upload,
+    resolve_stored_image_path,
+)
+from app.services.scan_worker import scan_invoice_by_id
+from app.services.sku_matcher import suggest_product_match
+from app.services.verification import (
+    approve_and_post_invoice,
+    reject_invoice,
+    save_review_draft,
+)
+
+router = APIRouter(prefix="/invoices", tags=["invoices"])
+
+
+def _to_summary(inv: Invoice) -> InvoiceSummaryOut:
+    return InvoiceSummaryOut(
+        id=inv.id,
+        invoice_uid=inv.invoice_uid,
+        source=inv.source,
+        mime_type=inv.mime_type,
+        file_size_bytes=inv.file_size_bytes,
+        status=inv.status,
+        supplier_id=inv.supplier_id,
+        supplier_name=inv.supplier.name if inv.supplier else None,
+        extracted_supplier_name=inv.extracted_supplier_name,
+        invoice_number=inv.invoice_number,
+        invoice_date=inv.invoice_date,
+        currency=inv.currency,
+        total_paise=inv.total_paise,
+        line_count=len(inv.lines),
+        retry_count=inv.retry_count,
+        error_message=inv.error_message,
+        created_at=inv.created_at,
+        updated_at=inv.updated_at,
+    )
+
+
+def _to_detail(inv: Invoice, active_products: list[Product]) -> InvoiceDetailOut:
+    tax_breakdown = None
+    if inv.tax_breakdown_json:
+        try:
+            tax_breakdown = json.loads(inv.tax_breakdown_json)
+        except ValueError:
+            tax_breakdown = None
+
+    lines_out = []
+    for ln in sorted(inv.lines, key=lambda l: l.line_number):
+        confidence: Optional[int] = None
+        if ln.product is not None:
+            confidence = 100
+        else:
+            match = suggest_product_match(
+                raw_name=ln.raw_product_name,
+                raw_pack_size=ln.raw_pack_size,
+                products=active_products,
+            )
+            if match is not None:
+                confidence = match[1]
+
+        lines_out.append(
+            InvoiceLineOut(
+                id=ln.id,
+                line_number=ln.line_number,
+                raw_product_name=ln.raw_product_name,
+                raw_brand=ln.raw_brand,
+                raw_pack_size=ln.raw_pack_size,
+                raw_quantity=ln.raw_quantity,
+                raw_unit=ln.raw_unit,
+                raw_rate_paise=ln.raw_rate_paise,
+                raw_discount_paise=ln.raw_discount_paise,
+                raw_line_total_paise=ln.raw_line_total_paise,
+                product_id=ln.product_id,
+                product_sku=ln.product.sku_code if ln.product else None,
+                product_name=ln.product.name if ln.product else None,
+                product_canonical_unit_key=ln.product.canonical_unit_key if ln.product else None,
+                suggested_match_confidence=confidence,
+                verified_quantity=ln.verified_quantity,
+                verified_unit=ln.verified_unit,
+                verified_line_total_paise=ln.verified_line_total_paise,
+                is_verified=ln.is_verified,
+            )
+        )
+
+    return InvoiceDetailOut(
+        id=inv.id,
+        invoice_uid=inv.invoice_uid,
+        source=inv.source,
+        mime_type=inv.mime_type,
+        file_size_bytes=inv.file_size_bytes,
+        status=inv.status,
+        supplier_id=inv.supplier_id,
+        supplier_name=inv.supplier.name if inv.supplier else None,
+        extracted_supplier_name=inv.extracted_supplier_name,
+        invoice_number=inv.invoice_number,
+        invoice_date=inv.invoice_date,
+        currency=inv.currency,
+        subtotal_paise=inv.subtotal_paise,
+        tax_paise=inv.tax_paise,
+        total_paise=inv.total_paise,
+        tax_breakdown=tax_breakdown,
+        line_count=len(inv.lines),
+        retry_count=inv.retry_count,
+        error_message=inv.error_message,
+        reviewed_by=inv.reviewed_by,
+        reviewed_at=inv.reviewed_at,
+        rejection_reason=inv.rejection_reason,
+        created_at=inv.created_at,
+        updated_at=inv.updated_at,
+        lines=lines_out,
+    )
+
+
+def _schedule_scan(request: Request, background_tasks: BackgroundTasks, invoice_id: int) -> None:
+    background_tasks.add_task(
+        scan_invoice_by_id,
+        session_factory=request.app.state.session_factory,
+        storage_dir=request.app.state.settings.storage_path,
+        extractor=request.app.state.extractor,
+        invoice_id=invoice_id,
+    )
+
+
+@router.get("", response_model=InvoiceListResponse)
+def list_invoices(
+    status_filter: Optional[str] = Query(default=None, alias="status"),
+    supplier_id: Optional[int] = Query(default=None),
+    search: Optional[str] = Query(default=None, max_length=120),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+    _user: User = Depends(require_current_user),
+) -> InvoiceListResponse:
+    # Aggregate counts per status across all invoices
+    raw_counts = db.execute(select(Invoice.status, func.count()).group_by(Invoice.status)).all()
+    counts: Dict[str, int] = {st.value: 0 for st in InvoiceStatus}
+    total_all = 0
+    for st, cnt in raw_counts:
+        counts[st.value] = int(cnt)
+        total_all += int(cnt)
+    counts["ALL"] = total_all
+
+    stmt = (
+        select(Invoice)
+        .options(selectinload(Invoice.supplier), selectinload(Invoice.lines))
+        .order_by(Invoice.created_at.desc(), Invoice.id.desc())
+    )
+
+    if status_filter and status_filter.upper() != "ALL":
+        if status_filter.upper() == "PROCESSING":
+            stmt = stmt.where(Invoice.status.in_([InvoiceStatus.QUEUED, InvoiceStatus.SCANNING]))
+        else:
+            try:
+                enum_st = InvoiceStatus(status_filter.upper())
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail="Invalid invoice status filter.",
+                ) from exc
+            stmt = stmt.where(Invoice.status == enum_st)
+
+    if supplier_id is not None:
+        stmt = stmt.where(Invoice.supplier_id == supplier_id)
+
+    if search and search.strip():
+        q = f"%{search.strip()}%"
+        stmt = stmt.where(
+            or_(
+                Invoice.invoice_uid.ilike(q),
+                Invoice.invoice_number.ilike(q),
+                Invoice.extracted_supplier_name.ilike(q),
+            )
+        )
+
+    all_matching = list(db.scalars(stmt).all())
+    paged = all_matching[offset : offset + limit]
+
+    return InvoiceListResponse(
+        items=[_to_summary(inv) for inv in paged],
+        total=len(all_matching),
+        status_counts=counts,
+    )
+
+
+@router.post(
+    "/upload",
+    response_model=InvoiceSummaryOut,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_csrf)],
+)
+async def upload_invoice(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    cfg: Settings = Depends(get_app_settings),
+    _user: User = Depends(require_current_user),
+) -> InvoiceSummaryOut:
+    enforce_rate_limit(
+        request,
+        scope="invoice_upload",
+        max_requests=cfg.rate_limit_api_per_minute,
+        enabled=cfg.rate_limit_enabled,
+    )
+
+    raw_bytes, mime_type = await read_and_validate_upload(
+        file, max_size_mb=cfg.max_upload_size_mb
+    )
+    invoice = ingest_invoice_bytes(
+        db,
+        storage_dir=cfg.storage_path,
+        raw_bytes=raw_bytes,
+        mime_type=mime_type,
+        source="WEB",
+    )
+    _schedule_scan(request, background_tasks, invoice.id)
+
+    refreshed = db.scalar(
+        select(Invoice)
+        .options(selectinload(Invoice.supplier), selectinload(Invoice.lines))
+        .where(Invoice.id == invoice.id)
+    )
+    return _to_summary(refreshed or invoice)
+
+
+@router.get("/{invoice_id}", response_model=InvoiceDetailOut)
+def get_invoice_detail(
+    invoice_id: int,
+    db: Session = Depends(get_db),
+    _user: User = Depends(require_current_user),
+) -> InvoiceDetailOut:
+    inv = db.scalar(
+        select(Invoice)
+        .options(
+            selectinload(Invoice.supplier),
+            selectinload(Invoice.lines).selectinload(InvoiceLine.product),
+        )
+        .where(Invoice.id == invoice_id)
+    )
+    if inv is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found.")
+    active_products = list(db.scalars(select(Product).where(Product.is_active.is_(True))).all())
+    return _to_detail(inv, active_products)
+
+
+@router.get("/{invoice_id}/image")
+def get_invoice_image(
+    invoice_id: int,
+    db: Session = Depends(get_db),
+    cfg: Settings = Depends(get_app_settings),
+    _user: User = Depends(require_current_user),
+) -> FileResponse:
+    inv = db.scalar(select(Invoice).where(Invoice.id == invoice_id))
+    if inv is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found.")
+
+    image_path = resolve_stored_image_path(cfg.storage_path, inv.image_path)
+    if not image_path.is_file():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Stored invoice image file is missing.",
+        )
+
+    return FileResponse(
+        path=str(image_path),
+        media_type=inv.mime_type,
+        headers={
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, max-age=300",
+        },
+    )
+
+
+@router.post(
+    "/{invoice_id}/rescan",
+    response_model=InvoiceSummaryOut,
+    dependencies=[Depends(require_csrf)],
+)
+def rescan_invoice(
+    invoice_id: int,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    _user: User = Depends(require_current_user),
+) -> InvoiceSummaryOut:
+    inv = db.scalar(
+        select(Invoice)
+        .options(selectinload(Invoice.supplier), selectinload(Invoice.lines))
+        .where(Invoice.id == invoice_id)
+    )
+    if inv is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found.")
+    if inv.status not in (InvoiceStatus.SCAN_FAILED, InvoiceStatus.PENDING_REVIEW):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Cannot rescan invoice in status {inv.status.value}.",
+        )
+
+    inv.status = InvoiceStatus.QUEUED
+    inv.error_message = None
+    db.commit()
+    db.refresh(inv)
+    _schedule_scan(request, background_tasks, inv.id)
+    return _to_summary(inv)
+
+
+@router.put(
+    "/{invoice_id}/review",
+    response_model=InvoiceDetailOut,
+    dependencies=[Depends(require_csrf)],
+)
+def save_review(
+    invoice_id: int,
+    payload: ReviewUpdateRequest,
+    db: Session = Depends(get_db),
+    _user: User = Depends(require_current_user),
+) -> InvoiceDetailOut:
+    updated = save_review_draft(db, invoice_id=invoice_id, payload=payload)
+    active_products = list(db.scalars(select(Product).where(Product.is_active.is_(True))).all())
+    return _to_detail(updated, active_products)
+
+
+@router.post(
+    "/{invoice_id}/approve",
+    response_model=InvoiceDetailOut,
+    dependencies=[Depends(require_csrf)],
+)
+def approve_invoice(
+    invoice_id: int,
+    payload: Optional[ReviewUpdateRequest] = None,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_current_user),
+) -> InvoiceDetailOut:
+    posted = approve_and_post_invoice(
+        db,
+        invoice_id=invoice_id,
+        user_id=user.id,
+        payload=payload,
+    )
+    active_products = list(db.scalars(select(Product).where(Product.is_active.is_(True))).all())
+    return _to_detail(posted, active_products)
+
+
+@router.post(
+    "/{invoice_id}/reject",
+    response_model=InvoiceSummaryOut,
+    dependencies=[Depends(require_csrf)],
+)
+def reject_invoice_route(
+    invoice_id: int,
+    payload: RejectInvoiceRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_current_user),
+) -> InvoiceSummaryOut:
+    rejected = reject_invoice(
+        db,
+        invoice_id=invoice_id,
+        user_id=user.id,
+        payload=payload,
+    )
+    refreshed = db.scalar(
+        select(Invoice)
+        .options(selectinload(Invoice.supplier), selectinload(Invoice.lines))
+        .where(Invoice.id == rejected.id)
+    )
+    return _to_summary(refreshed or rejected)

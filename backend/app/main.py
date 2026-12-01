@@ -11,9 +11,13 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.middleware.sessions import SessionMiddleware
 
 from app.api.routes.auth import router as auth_router
+from app.api.routes.catalog import router as catalog_router
 from app.api.routes.health import router as health_router
+from app.api.routes.invoices import router as invoices_router
 from app.core.config import Settings, get_settings
 from app.core.database import build_engine, build_session_factory
+from app.providers.ai import InvoiceExtractor, build_invoice_extractor
+from app.services.scan_worker import recover_interrupted_scans
 
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
@@ -25,12 +29,25 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         return response
 
 
-def create_app(custom_settings: Optional[Settings] = None) -> FastAPI:
+def create_app(
+    custom_settings: Optional[Settings] = None,
+    custom_extractor: Optional[InvoiceExtractor] = None,
+) -> FastAPI:
     cfg = custom_settings or get_settings()
+
+    engine = build_engine(cfg.v2_database_url)
+    session_factory = build_session_factory(engine)
+    extractor = custom_extractor or build_invoice_extractor(cfg)
 
     @asynccontextmanager
     async def lifespan(application: FastAPI):
         cfg.storage_path.mkdir(parents=True, exist_ok=True)
+        try:
+            with session_factory() as db:
+                recover_interrupted_scans(db)
+        except Exception:
+            # Database may not yet be migrated prior to initial alembic upgrade
+            pass
         yield
         application.state.engine.dispose()
 
@@ -40,11 +57,10 @@ def create_app(custom_settings: Optional[Settings] = None) -> FastAPI:
         lifespan=lifespan,
     )
 
-    engine = build_engine(cfg.v2_database_url)
-    session_factory = build_session_factory(engine)
     application.state.settings = cfg
     application.state.engine = engine
     application.state.session_factory = session_factory
+    application.state.extractor = extractor
 
     application.add_middleware(SecurityHeadersMiddleware)
     application.add_middleware(
@@ -65,6 +81,8 @@ def create_app(custom_settings: Optional[Settings] = None) -> FastAPI:
 
     application.include_router(health_router)
     application.include_router(auth_router, prefix="/api/v1")
+    application.include_router(invoices_router, prefix="/api/v1")
+    application.include_router(catalog_router, prefix="/api/v1")
 
     return application
 
