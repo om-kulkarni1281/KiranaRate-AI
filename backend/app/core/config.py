@@ -6,7 +6,7 @@ import logging
 import secrets
 from functools import lru_cache
 from pathlib import Path
-from typing import List
+from typing import List, Optional
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -64,9 +64,14 @@ class Settings(BaseSettings):
 
     # Auth & Rate limiting
     session_max_age_seconds: int = 604800  # 7 days
+    session_https_only: Optional[bool] = None
     rate_limit_enabled: bool = True
     rate_limit_auth_per_minute: int = 15
     rate_limit_api_per_minute: int = 120
+
+    # Background notification sweep
+    notification_sweep_enabled: bool = True
+    notification_sweep_interval_seconds: int = 60
 
     @field_validator("cors_origins", mode="before")
     @classmethod
@@ -95,6 +100,12 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.app_env.lower() == "production"
+
+    @property
+    def effective_session_https_only(self) -> bool:
+        if self.session_https_only is not None:
+            return self.session_https_only
+        return self.is_production
 
 
 @lru_cache(maxsize=1)

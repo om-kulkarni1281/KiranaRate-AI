@@ -7,10 +7,13 @@ from pathlib import Path
 
 import pytest
 from fastapi import HTTPException
+from fastapi.testclient import TestClient
 from PIL import Image
 
 from app.api.routes.ledger import _safe_csv_cell
+from app.core.config import Settings
 from app.core.security import LoginLockoutTracker, SlidingWindowRateLimiter
+from app.main import create_app
 from app.services.invoice_intake import (
     MAX_IMAGE_DIMENSION,
     detect_valid_image_mime,
@@ -80,3 +83,45 @@ def test_rate_limiter_and_lockout_prune_stale_keys() -> None:
         tracker._locked_until[k] = 0.0
     tracker.record_failure("user:fresh")
     assert len(tracker._locked_until) == 1
+
+
+def test_effective_session_https_only_defaults_and_override(tmp_path: Path) -> None:
+    prod_default = Settings(
+        app_env="production",
+        session_https_only=None,
+        v2_database_url=f"sqlite:///{(tmp_path / 'a.db').as_posix()}",
+        v2_storage_dir=str(tmp_path / "storage"),
+    )
+    assert prod_default.effective_session_https_only is True
+
+    prod_http_local = Settings(
+        app_env="production",
+        session_https_only=False,
+        v2_database_url=f"sqlite:///{(tmp_path / 'b.db').as_posix()}",
+        v2_storage_dir=str(tmp_path / "storage"),
+    )
+    assert prod_http_local.effective_session_https_only is False
+
+    dev_default = Settings(
+        app_env="development",
+        session_https_only=None,
+        v2_database_url=f"sqlite:///{(tmp_path / 'c.db').as_posix()}",
+        v2_storage_dir=str(tmp_path / "storage"),
+    )
+    assert dev_default.effective_session_https_only is False
+
+
+def test_app_lifespan_with_notification_sweep_enabled_clean_shutdown(tmp_path: Path) -> None:
+    cfg = Settings(
+        app_env="production",
+        session_https_only=False,
+        notification_sweep_enabled=True,
+        notification_sweep_interval_seconds=60,
+        v2_database_url=f"sqlite:///{(tmp_path / 'sweep.db').as_posix()}",
+        v2_storage_dir=str(tmp_path / "storage"),
+    )
+    app = create_app(custom_settings=cfg)
+    with TestClient(app) as client:
+        resp = client.get("/health")
+        assert resp.status_code == 200
+        assert resp.json()["status"] == "ok"

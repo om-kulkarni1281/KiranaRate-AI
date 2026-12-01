@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from contextlib import asynccontextmanager
+import asyncio
+import logging
+from contextlib import asynccontextmanager, suppress
 from typing import Optional
 
 from fastapi import FastAPI, Request, Response
@@ -21,8 +23,13 @@ from app.core.config import Settings, get_settings
 from app.core.database import build_engine, build_session_factory
 from app.providers.ai import InvoiceExtractor, build_invoice_extractor
 from app.providers.notifications import NotificationProvider, build_notification_provider
-from app.services.notification_service import recover_interrupted_notifications
+from app.services.notification_service import (
+    deliver_pending_notifications,
+    recover_interrupted_notifications,
+)
 from app.services.scan_worker import recover_interrupted_scans
+
+logger = logging.getLogger(__name__)
 
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
@@ -56,8 +63,34 @@ def create_app(
         except Exception:
             # Database may not yet be migrated prior to initial alembic upgrade
             pass
-        yield
-        application.state.engine.dispose()
+
+        sweep_task: Optional[asyncio.Task[None]] = None
+        if cfg.notification_sweep_enabled and cfg.app_env.lower() != "test":
+            interval = max(5, int(cfg.notification_sweep_interval_seconds))
+
+            async def _notification_sweep_loop() -> None:
+                while True:
+                    await asyncio.sleep(interval)
+                    try:
+                        await asyncio.to_thread(
+                            deliver_pending_notifications,
+                            session_factory=session_factory,
+                            provider=notification_provider,
+                            cfg=cfg,
+                        )
+                    except Exception as exc:
+                        logger.warning("Periodic notification sweep failed safely: %s", exc)
+
+            sweep_task = asyncio.create_task(_notification_sweep_loop())
+
+        try:
+            yield
+        finally:
+            if sweep_task is not None:
+                sweep_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await sweep_task
+            application.state.engine.dispose()
 
     application = FastAPI(
         title=cfg.app_name,
@@ -78,7 +111,7 @@ def create_app(
         session_cookie="kiranaiq_v2_session",
         max_age=cfg.session_max_age_seconds,
         same_site="lax",
-        https_only=cfg.is_production,
+        https_only=cfg.effective_session_https_only,
     )
     application.add_middleware(
         CORSMiddleware,

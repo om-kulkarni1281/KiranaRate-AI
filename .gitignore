@@ -18,8 +18,8 @@ npm-debug.log*
 
 # Environments & Secrets
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
 
 # Databases & Media Storage (V1 & V2 local data)
 *.db

@@ -1,0 +1,69 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: kiranaiq-v2-backend
+    env_file:
+      - .env.v2
+    environment:
+      V2_DATABASE_URL: sqlite:////app/data/kiranaiq_v2.db
+      V2_STORAGE_DIR: /app/storage/invoices
+    volumes:
+      - kiranaiq_v2_data:/app/data
+      - kiranaiq_v2_storage:/app/storage/invoices
+      - kiranaiq_v2_backups:/app/backups
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    container_name: kiranaiq-v2-frontend
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      # Bound strictly to 127.0.0.1 so local deployment is never exposed publicly
+      - "127.0.0.1:8080:80"
+    restart: unless-stopped
+
+  backup:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: kiranaiq-v2-backup
+    depends_on:
+      backend:
+        condition: service_healthy
+    volumes:
+      - kiranaiq_v2_data:/app/data
+      - kiranaiq_v2_storage:/app/storage/invoices
+      - kiranaiq_v2_backups:/app/backups
+    entrypoint:
+      - python
+      - -c
+      - >
+        import pathlib, shutil, time;
+        from scripts.backup_db import backup_sqlite_database;
+        db = pathlib.Path('/app/data/kiranaiq_v2.db');
+        out = pathlib.Path('/app/backups');
+        st = pathlib.Path('/app/storage/invoices');
+        while True:
+            if db.is_file():
+                b = backup_sqlite_database(db, out, keep_last=14);
+                shutil.make_archive(str(out / f'invoices_{b.stem}'), 'gztar', root_dir=str(st));
+                print('Backup cycle complete:', b, flush=True);
+            time.sleep(21600)
+    restart: unless-stopped
+
+volumes:
+  kiranaiq_v2_data:
+  kiranaiq_v2_storage:
+  kiranaiq_v2_backups:
