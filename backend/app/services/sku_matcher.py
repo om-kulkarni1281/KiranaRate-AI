@@ -8,62 +8,15 @@ from decimal import Decimal
 from typing import Iterable, Optional, Tuple
 
 from app.models import Product
-
-_UNIT_ALIASES = {
-    "gm": "g",
-    "gms": "g",
-    "gram": "g",
-    "grams": "g",
-    "kilo": "kg",
-    "kgs": "kg",
-    "kilogram": "kg",
-    "kilograms": "kg",
-    "ltr": "l",
-    "ltrs": "l",
-    "liter": "l",
-    "liters": "l",
-    "litre": "l",
-    "litres": "l",
-    "mls": "ml",
-    "milliliter": "ml",
-    "millilitre": "ml",
-    "pc": "pack",
-    "pcs": "pack",
-    "pkt": "pack",
-    "pkts": "pack",
-    "pck": "pack",
-    "packet": "pack",
-    "packets": "pack",
-    "pch": "pouch",
-    "pouches": "pouch",
-    "bags": "bag",
-    "boxes": "box",
-}
-
-
-def normalize_unit_token(unit: str) -> str:
-    clean = re.sub(r"[^a-z0-9]", "", (unit or "").strip().lower())
-    return _UNIT_ALIASES.get(clean, clean or "unit")
+from app.services.unit_normalization import (
+    _UNIT_ALIASES,
+    build_canonical_unit_key,
+    normalize_unit_token,
+)
 
 
 def normalize_supplier_name(name: str) -> str:
     return re.sub(r"\s+", " ", (name or "").strip().lower())
-
-
-def build_canonical_unit_key(pack_value: Decimal, pack_unit: str) -> str:
-    """Build deterministic unit key (converting kg->g and l->ml so equivalent units align)."""
-    unit = normalize_unit_token(pack_unit)
-    val = Decimal(pack_value)
-    if unit == "kg":
-        val = val * Decimal("1000")
-        unit = "g"
-    elif unit == "l":
-        val = val * Decimal("1000")
-        unit = "ml"
-
-    normalized_val = val.normalize()
-    val_str = format(normalized_val, "f").rstrip("0").rstrip(".") if "." in format(normalized_val, "f") else format(normalized_val, "f")
-    return f"{val_str}_{unit}"
 
 
 def _clean_tokens(text: str) -> str:

@@ -106,7 +106,9 @@ class Product(TimestampMixin, Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     sku_code: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     name: Mapped[str] = mapped_column(String(180), nullable=False)
+    normalized_name: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
     brand: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    category: Mapped[Optional[str]] = mapped_column(String(80), nullable=True, index=True)
     pack_size_label: Mapped[str] = mapped_column(String(64), nullable=False)
     pack_value: Mapped[Decimal] = mapped_column(Numeric(12, 3), nullable=False)
     pack_unit: Mapped[str] = mapped_column(String(24), nullable=False)
@@ -119,6 +121,13 @@ class Product(TimestampMixin, Base):
 
     __table_args__ = (
         CheckConstraint("pack_value > 0", name="ck_products_pack_value_positive"),
+        Index(
+            "uq_products_name_unit",
+            "normalized_name",
+            "canonical_unit_key",
+            unique=True,
+            sqlite_where=text("normalized_name IS NOT NULL"),
+        ),
     )
 
 
@@ -262,9 +271,12 @@ class Purchase(TimestampMixin, Base):
     purchase_date: Mapped[date] = mapped_column(Date, nullable=False)
     quantity: Mapped[Decimal] = mapped_column(Numeric(12, 3), nullable=False)
     unit: Mapped[str] = mapped_column(String(32), nullable=False)
+    normalized_quantity: Mapped[Decimal] = mapped_column(Numeric(12, 3), nullable=False)
     net_amount_paise: Mapped[int] = mapped_column(Integer, nullable=False)
     normalized_unit_price_paise: Mapped[int] = mapped_column(Integer, nullable=False)
     canonical_unit_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    is_comparable: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    exclusion_reason: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
 
     invoice: Mapped["Invoice"] = relationship(back_populates="purchases")
     invoice_line: Mapped["InvoiceLine"] = relationship(back_populates="purchase")
@@ -273,6 +285,7 @@ class Purchase(TimestampMixin, Base):
 
     __table_args__ = (
         CheckConstraint("quantity > 0", name="ck_purchases_quantity_positive"),
+        CheckConstraint("normalized_quantity > 0", name="ck_purchases_norm_qty_positive"),
         CheckConstraint("net_amount_paise >= 0", name="ck_purchases_amount_non_negative"),
         CheckConstraint("normalized_unit_price_paise >= 0", name="ck_purchases_unit_price_non_negative"),
         Index("ix_purchases_product_date", "product_id", "purchase_date"),

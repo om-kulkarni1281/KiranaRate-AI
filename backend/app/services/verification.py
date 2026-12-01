@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 from typing import Dict, List, Optional
 
 from fastapi import HTTPException, status
@@ -13,7 +13,11 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.models import Invoice, InvoiceLine, InvoiceStatus, Product, Purchase, Supplier
 from app.schemas.invoices import RejectInvoiceRequest, ReviewUpdateRequest
-from app.services.sku_matcher import normalize_supplier_name, normalize_unit_token
+from app.services.sku_matcher import normalize_supplier_name
+from app.services.unit_normalization import (
+    IncompatibleUnitError,
+    normalize_purchase_for_product,
+)
 
 
 def _utc_now() -> datetime:
@@ -352,9 +356,19 @@ def approve_and_post_invoice(
 
         for (ln, product), net_paise in zip(validated_rows, net_amounts):
             qty = Decimal(ln.verified_quantity)  # type: ignore[arg-type]
-            unit_price_paise = int(
-                (Decimal(net_paise) / qty).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
-            )
+            try:
+                norm = normalize_purchase_for_product(
+                    product=product,
+                    verified_quantity=qty,
+                    verified_unit=ln.verified_unit or "",
+                    net_amount_paise=net_paise,
+                )
+            except IncompatibleUnitError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail=f"Line #{ln.line_number}: {exc}",
+                ) from exc
+
             db.add(
                 Purchase(
                     invoice_id=invoice.id,
@@ -363,10 +377,13 @@ def approve_and_post_invoice(
                     supplier_id=invoice.supplier_id,
                     purchase_date=invoice.invoice_date,
                     quantity=qty,
-                    unit=normalize_unit_token(ln.verified_unit or ""),
+                    unit=norm.canonical_unit,
+                    normalized_quantity=norm.normalized_quantity,
                     net_amount_paise=net_paise,
-                    normalized_unit_price_paise=unit_price_paise,
-                    canonical_unit_key=product.canonical_unit_key,
+                    normalized_unit_price_paise=norm.normalized_unit_price_paise,
+                    canonical_unit_key=norm.canonical_unit_key,
+                    is_comparable=norm.is_comparable,
+                    exclusion_reason=norm.exclusion_reason,
                 )
             )
 

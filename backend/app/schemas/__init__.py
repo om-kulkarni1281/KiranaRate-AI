@@ -22,6 +22,29 @@ from app.schemas.invoices import (
     SupplierQuickCreate,
     SupplierQuickOut,
 )
+from app.schemas.procurement import (
+    DashboardOverviewResponse,
+    ExcludedPurchaseInfo,
+    MapRawLinesRequest,
+    MeaningfulPriceDiffOut,
+    PriceTrendPoint,
+    ProductCreateRequest,
+    ProductManageOut,
+    ProductPriceComparisonListResponse,
+    ProductPriceComparisonSummary,
+    ProductPriceIntelligenceDetail,
+    ProductUpdateRequest,
+    PurchaseLedgerItemOut,
+    PurchaseLedgerListResponse,
+    SpendTrendPoint,
+    SupplierDetailOut,
+    SupplierInsightOut,
+    SupplierInvoiceBrief,
+    SupplierManageOut,
+    SupplierRateSummary,
+    SupplierUpdateRequest,
+    UnmappedRawLineOut,
+)
 
 __all__ = [
     "AuthStatusResponse",
