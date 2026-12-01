@@ -2,33 +2,10 @@ import {
   AlertTriangle,
   BookOpen,
   Building2,
-  FileText,
   LineChart,
   Package,
 } from "lucide-react";
 import { DomainTableScaffold } from "@/components/layout/DomainTableScaffold";
-
-export function InvoicesPage() {
-  return (
-    <DomainTableScaffold
-      title="Invoices"
-      subtitle="Upload wholesale bills, monitor AI extraction, and review before posting to ledger."
-      phaseBadge="Phase 3 Pipeline"
-      columns={[
-        { label: "Invoice Ref" },
-        { label: "Supplier" },
-        { label: "Invoice Date" },
-        { label: "Source" },
-        { label: "Line Items", align: "right" },
-        { label: "Total (INR)", align: "right" },
-        { label: "Status" },
-      ]}
-      emptyIcon={FileText}
-      emptyTitle="No invoices in workspace"
-      emptyDescription="Invoice upload, Gemini extraction, and the two-panel human verification workflow connect here in Phase 3."
-    />
-  );
-}
 
 export function ProductsPage() {
   return (

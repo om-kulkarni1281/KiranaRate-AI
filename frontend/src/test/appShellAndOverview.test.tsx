@@ -40,6 +40,23 @@ function mockAuthenticatedApi(url: string) {
       ),
     );
   }
+  if (url.includes("/api/v1/invoices")) {
+    return Promise.resolve(
+      new Response(
+        JSON.stringify({
+          items: [],
+          total: 0,
+          status_counts: { ALL: 0, PENDING_REVIEW: 0, POSTED: 0, APPROVED: 0 },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+  }
+  if (url.includes("/api/v1/suppliers")) {
+    return Promise.resolve(
+      new Response("[]", { status: 200, headers: { "Content-Type": "application/json" } }),
+    );
+  }
   return Promise.resolve(new Response("{}", { status: 200 }));
 }
 

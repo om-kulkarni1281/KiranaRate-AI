@@ -79,6 +79,16 @@ describe("Phase 1 Authentication & Routing into Production Shell", () => {
           }),
           { status: 200, headers: { "Content-Type": "application/json" } },
         ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            items: [],
+            total: 0,
+            status_counts: { ALL: 0, PENDING_REVIEW: 0, POSTED: 0, APPROVED: 0 },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
       );
 
     render(<App />);

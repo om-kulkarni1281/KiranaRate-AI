@@ -6,9 +6,10 @@ import { AppShell } from "@/components/layout/AppShell";
 import { AuthSetupPage } from "@/pages/AuthSetupPage";
 import { LoginPage } from "@/pages/LoginPage";
 import { OverviewPage } from "@/pages/OverviewPage";
+import { InvoicesPage } from "@/pages/InvoicesPage";
+import { InvoiceReviewPage } from "@/pages/InvoiceReviewPage";
 import {
   AlertsPage,
-  InvoicesPage,
   PriceIntelligencePage,
   ProductsPage,
   PurchaseLedgerPage,
@@ -65,6 +66,7 @@ export function AppRoutes() {
       >
         <Route path="/" element={<OverviewPage />} />
         <Route path="/invoices" element={<InvoicesPage />} />
+        <Route path="/invoices/:invoiceId" element={<InvoiceReviewPage />} />
         <Route path="/products" element={<ProductsPage />} />
         <Route path="/suppliers" element={<SuppliersPage />} />
         <Route path="/intelligence" element={<PriceIntelligencePage />} />

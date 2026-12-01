@@ -1,0 +1,411 @@
+import React, { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  FileText,
+  Globe,
+  MessageSquare,
+  RotateCw,
+  Search,
+  Upload,
+  X,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
+import { catalogApi, invoicesApi } from "@/lib/api";
+import { formatInrFromPaise, formatShortDate } from "@/lib/format";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { DataTableContainer, DataTableHeaderRow, EmptyState } from "@/components/ui/data-table";
+import { PageHeader } from "@/components/ui/page-header";
+import { InvoiceStatusBadge } from "@/components/invoices/InvoiceStatusBadge";
+
+type FilterTab = "ALL" | "PENDING_REVIEW" | "PROCESSING" | "POSTED" | "SCAN_FAILED" | "REJECTED";
+
+const FILTER_TABS: { key: FilterTab; label: string }[] = [
+  { key: "ALL", label: "All" },
+  { key: "PENDING_REVIEW", label: "Needs Review" },
+  { key: "PROCESSING", label: "Queued / Scanning" },
+  { key: "POSTED", label: "Posted" },
+  { key: "SCAN_FAILED", label: "Failed" },
+  { key: "REJECTED", label: "Rejected" },
+];
+
+export function InvoicesPage() {
+  const queryClient = useQueryClient();
+  const [activeTab, setActiveTab] = useState<FilterTab>("ALL");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [supplierFilter, setSupplierFilter] = useState<string>("ALL");
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [actionBanner, setActionBanner] = useState<string | null>(null);
+
+  const suppliersQuery = useQuery({
+    queryKey: ["suppliers"],
+    queryFn: catalogApi.listSuppliers,
+  });
+
+  const invoicesQuery = useQuery({
+    queryKey: ["invoices", activeTab, searchQuery, supplierFilter],
+    queryFn: () =>
+      invoicesApi.list({
+        status: activeTab,
+        supplier_id: supplierFilter === "ALL" ? undefined : Number(supplierFilter),
+        search: searchQuery,
+      }),
+    refetchInterval: (query) => {
+      const items = query.state.data?.items ?? [];
+      const hasProcessing = items.some(
+        (i) => i.status === "QUEUED" || i.status === "SCANNING",
+      );
+      return hasProcessing ? 2000 : false;
+    },
+  });
+
+  const uploadMutation = useMutation({
+    mutationFn: (file: File) => invoicesApi.upload(file),
+    onSuccess: (created) => {
+      setSelectedFile(null);
+      setUploadError(null);
+      setUploadOpen(false);
+      setActionBanner(`Uploaded ${created.invoice_uid}. Background AI extraction queued.`);
+      void queryClient.invalidateQueries({ queryKey: ["invoices"] });
+    },
+    onError: (err) => {
+      setUploadError(err instanceof Error ? err.message : "Failed to upload invoice image.");
+    },
+  });
+
+  const rescanMutation = useMutation({
+    mutationFn: (invoiceId: number) => invoicesApi.rescan(invoiceId),
+    onSuccess: (updated) => {
+      setActionBanner(`Re-queued ${updated.invoice_uid} for Gemini AI scan.`);
+      void queryClient.invalidateQueries({ queryKey: ["invoices"] });
+    },
+  });
+
+  const counts = useMemo(() => {
+    const sc = invoicesQuery.data?.status_counts ?? {};
+    return {
+      ALL: sc.ALL ?? 0,
+      PENDING_REVIEW: sc.PENDING_REVIEW ?? 0,
+      PROCESSING: (sc.QUEUED ?? 0) + (sc.SCANNING ?? 0),
+      POSTED: (sc.POSTED ?? 0) + (sc.APPROVED ?? 0),
+      SCAN_FAILED: sc.SCAN_FAILED ?? 0,
+      REJECTED: sc.REJECTED ?? 0,
+    };
+  }, [invoicesQuery.data]);
+
+  function handleFileChange(file: File | null) {
+    setUploadError(null);
+    if (!file) {
+      setSelectedFile(null);
+      return;
+    }
+    if (!["image/jpeg", "image/png"].includes(file.type)) {
+      setUploadError("Only JPEG and PNG invoice images are supported.");
+      setSelectedFile(null);
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setUploadError("File exceeds the 5 MB upload limit.");
+      setSelectedFile(null);
+      return;
+    }
+    setSelectedFile(file);
+  }
+
+  function submitUpload(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedFile) {
+      setUploadError("Select a JPEG or PNG invoice image first.");
+      return;
+    }
+    uploadMutation.mutate(selectedFile);
+  }
+
+  const items = invoicesQuery.data?.items ?? [];
+
+  return (
+    <div>
+      <PageHeader
+        title="Invoices"
+        subtitle="Upload JPEG or PNG wholesale bills, monitor AI extraction, and verify rows before posting."
+        actions={
+          <Button
+            className="h-9 bg-[#14532D] px-3.5 text-xs hover:bg-[#166534]"
+            onClick={() => {
+              setUploadError(null);
+              setSelectedFile(null);
+              setUploadOpen(true);
+            }}
+          >
+            <Upload className="h-3.5 w-3.5" />
+            Upload Invoice
+          </Button>
+        }
+      />
+
+      {actionBanner && (
+        <div
+          role="status"
+          className="mb-4 flex items-center justify-between rounded-md border border-emerald-200 bg-[#F0FDF4] px-4 py-2 text-xs text-[#14532D]"
+        >
+          <span>{actionBanner}</span>
+          <button
+            type="button"
+            onClick={() => setActionBanner(null)}
+            className="font-medium underline"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      <Card>
+        {/* Filter Tabs + Search Row */}
+        <div className="flex flex-col gap-3 border-b border-slate-200 px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {FILTER_TABS.map((tab) => {
+              const active = activeTab === tab.key;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setActiveTab(tab.key)}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors",
+                    active
+                      ? "bg-[#F0FDF4] text-[#14532D]"
+                      : "text-slate-600 hover:bg-slate-100 hover:text-slate-900",
+                  )}
+                >
+                  <span>{tab.label}</span>
+                  <span
+                    className={cn(
+                      "rounded-full px-1.5 py-0.5 font-mono text-[10px]",
+                      active ? "bg-[#DCFCE7] text-[#14532D]" : "bg-slate-100 text-slate-500",
+                    )}
+                  >
+                    {counts[tab.key]}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="relative w-full sm:w-64">
+              <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
+              <Input
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search invoice # or supplier..."
+                className="h-9 pl-8 text-xs"
+              />
+            </div>
+
+            <select
+              aria-label="Filter by supplier"
+              value={supplierFilter}
+              onChange={(e) => setSupplierFilter(e.target.value)}
+              className="h-9 rounded-md border border-input bg-white px-2.5 text-xs text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <option value="ALL">All Suppliers</option>
+              {(suppliersQuery.data ?? []).map((sup) => (
+                <option key={sup.id} value={String(sup.id)}>
+                  {sup.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <DataTableContainer>
+          <thead>
+            <DataTableHeaderRow>
+              <th className="px-5 py-3">Invoice Ref</th>
+              <th className="px-4 py-3">Supplier</th>
+              <th className="px-4 py-3">Invoice Date</th>
+              <th className="px-4 py-3">Source</th>
+              <th className="px-4 py-3 text-right">Line Items</th>
+              <th className="px-4 py-3 text-right">Total (INR)</th>
+              <th className="px-4 py-3">Status</th>
+              <th className="px-5 py-3 text-right">Action</th>
+            </DataTableHeaderRow>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {invoicesQuery.isLoading && (
+              <tr>
+                <td colSpan={8} className="px-5 py-10 text-center text-sm text-slate-500">
+                  Loading invoices...
+                </td>
+              </tr>
+            )}
+            {invoicesQuery.isError && (
+              <tr>
+                <td colSpan={8} className="px-5 py-10 text-center text-sm text-rose-700">
+                  Failed to load invoices. Please refresh or sign in again.
+                </td>
+              </tr>
+            )}
+            {!invoicesQuery.isLoading &&
+              !invoicesQuery.isError &&
+              items.map((row) => (
+                <tr key={row.id} className="transition-colors hover:bg-slate-50/70">
+                  <td className="px-5 py-3.5">
+                    <div className="font-mono text-[12px] font-medium text-slate-900">
+                      {row.invoice_number ?? "Pending Extraction"}
+                    </div>
+                    <div className="font-mono text-[11px] text-slate-400">{row.invoice_uid}</div>
+                  </td>
+                  <td className="px-4 py-3.5 font-medium text-slate-900">
+                    {row.supplier_name ?? row.extracted_supplier_name ?? "—"}
+                  </td>
+                  <td className="px-4 py-3.5 text-[12px] text-slate-600">
+                    {formatShortDate(row.invoice_date)}
+                  </td>
+                  <td className="px-4 py-3.5">
+                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500">
+                      {row.source === "WEB" ? (
+                        <Globe className="h-3 w-3 text-slate-400" />
+                      ) : (
+                        <MessageSquare className="h-3 w-3 text-slate-400" />
+                      )}
+                      {row.source === "WEB" ? "Web Upload" : "Telegram"}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3.5 text-right font-mono text-[12px] tabular-nums text-slate-600">
+                    {row.line_count > 0 ? `${row.line_count} rows` : "—"}
+                  </td>
+                  <td className="px-4 py-3.5 text-right font-mono font-medium tabular-nums text-slate-900">
+                    {row.total_paise !== null ? formatInrFromPaise(row.total_paise) : "—"}
+                  </td>
+                  <td className="px-4 py-3.5">
+                    <InvoiceStatusBadge status={row.status} />
+                  </td>
+                  <td className="px-5 py-3.5 text-right">
+                    <div className="inline-flex items-center gap-2">
+                      {row.status === "SCAN_FAILED" && (
+                        <button
+                          type="button"
+                          disabled={rescanMutation.isPending}
+                          onClick={() => rescanMutation.mutate(row.id)}
+                          className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                        >
+                          <RotateCw className="h-3 w-3" />
+                          Retry
+                        </button>
+                      )}
+                      <Link
+                        to={`/invoices/${row.id}`}
+                        className={cn(
+                          "inline-flex h-7 items-center rounded-md px-2.5 text-xs font-medium",
+                          row.status === "PENDING_REVIEW"
+                            ? "bg-[#14532D] text-white hover:bg-[#166534]"
+                            : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50",
+                        )}
+                      >
+                        {row.status === "PENDING_REVIEW" ? "Review" : "View"}
+                      </Link>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            {!invoicesQuery.isLoading && !invoicesQuery.isError && items.length === 0 && (
+              <tr>
+                <td colSpan={8}>
+                  <EmptyState
+                    icon={FileText}
+                    title="No invoices found"
+                    description="Upload a distributor invoice image to start automated Gemini extraction and human verification."
+                    action={
+                      <Button
+                        className="h-8 bg-[#14532D] px-3 text-xs hover:bg-[#166534]"
+                        onClick={() => setUploadOpen(true)}
+                      >
+                        <Upload className="h-3.5 w-3.5" />
+                        Upload First Invoice
+                      </Button>
+                    }
+                  />
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </DataTableContainer>
+      </Card>
+
+      {/* Upload Invoice Modal */}
+      {uploadOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="upload-dialog-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-[1px]"
+        >
+          <div className="w-full max-w-md rounded-lg border border-slate-200 bg-white p-6 shadow-xl">
+            <div className="mb-4 flex items-center justify-between">
+              <h2 id="upload-dialog-title" className="text-base font-semibold text-slate-900">
+                Upload Wholesale Invoice
+              </h2>
+              <button
+                type="button"
+                aria-label="Close upload modal"
+                onClick={() => setUploadOpen(false)}
+                className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {uploadError && (
+              <div
+                role="alert"
+                className="mb-4 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700"
+              >
+                {uploadError}
+              </div>
+            )}
+
+            <form onSubmit={submitUpload} className="space-y-4">
+              <label
+                htmlFor="invoice-file-input"
+                className="flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-slate-200 bg-slate-50/70 px-4 py-8 text-center transition-colors hover:border-[#14532D]/50 hover:bg-slate-50"
+              >
+                <Upload className="mb-2 h-6 w-6 text-slate-400" />
+                <span className="text-sm font-medium text-slate-800">
+                  {selectedFile ? selectedFile.name : "Choose JPEG or PNG invoice image"}
+                </span>
+                <span className="mt-1 text-xs text-slate-500">
+                  Max 5 MB · Duplicates blocked via SHA-256 checksum
+                </span>
+                <input
+                  id="invoice-file-input"
+                  type="file"
+                  accept="image/jpeg,image/png"
+                  className="sr-only"
+                  onChange={(e) => handleFileChange(e.target.files?.[0] ?? null)}
+                />
+              </label>
+
+              <div className="flex items-center justify-end gap-2">
+                <Button variant="outline" onClick={() => setUploadOpen(false)}>
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  className="bg-[#14532D] hover:bg-[#166534]"
+                  disabled={uploadMutation.isPending}
+                >
+                  {uploadMutation.isPending ? "Uploading..." : "Upload & Scan"}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
