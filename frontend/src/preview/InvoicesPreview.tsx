@@ -69,6 +69,7 @@ export function InvoicesPreview() {
   const [activeFilter, setActiveFilter] = useState<FilterKey>("ALL");
   const [searchQuery, setSearchQuery] = useState("");
   const [supplierFilter, setSupplierFilter] = useState("ALL");
+  const [actionMessage, setActionMessage] = useState<string | null>(null);
 
   const suppliers = useMemo(
     () => Array.from(new Set(PREVIEW_INVOICES.map((i) => i.supplierName))),
@@ -117,13 +118,35 @@ export function InvoicesPreview() {
             <MessageSquare className="h-3.5 w-3.5 text-slate-400" />
             Telegram intake: Optional
           </span>
-          <Button className="h-9 bg-[#14532D] px-3.5 text-xs hover:bg-[#166534]">
+          <Button
+            className="h-9 bg-[#14532D] px-3.5 text-xs hover:bg-[#166534]"
+            onClick={() =>
+              setActionMessage(
+                "Preview mode only — web invoice upload will enqueue AI scanning in Phase 3.",
+              )
+            }
+          >
             <Upload className="h-3.5 w-3.5" />
             Upload Invoice
           </Button>
         </div>
       }
     >
+      {actionMessage && (
+        <div
+          role="status"
+          className="mb-4 flex items-center justify-between rounded-md border border-emerald-200 bg-[#F0FDF4] px-4 py-2 text-xs text-[#14532D]"
+        >
+          <span>{actionMessage}</span>
+          <button
+            type="button"
+            onClick={() => setActionMessage(null)}
+            className="font-medium underline"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
       <div className="rounded-lg border border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
         {/* Filter Tabs + Search Row */}
         <div className="flex flex-col gap-3 border-b border-slate-200 px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
@@ -239,6 +262,11 @@ export function InvoicesPreview() {
                     ) : row.status === "SCAN_FAILED" ? (
                       <button
                         type="button"
+                        onClick={() =>
+                          setActionMessage(
+                            `Preview simulation: re-queued ${row.id} for Gemini extraction (no database changes).`,
+                          )
+                        }
                         className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
                       >
                         <RotateCw className="h-3 w-3" />
@@ -258,7 +286,18 @@ export function InvoicesPreview() {
               {filteredRows.length === 0 && (
                 <tr>
                   <td colSpan={8} className="px-5 py-10 text-center text-sm text-slate-500">
-                    No invoices match your current filter criteria.
+                    <p>No invoices match your current filter criteria.</p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveFilter("ALL");
+                        setSearchQuery("");
+                        setSupplierFilter("ALL");
+                      }}
+                      className="mt-2 text-xs font-medium text-[#14532D] hover:underline"
+                    >
+                      Reset filters
+                    </button>
                   </td>
                 </tr>
               )}

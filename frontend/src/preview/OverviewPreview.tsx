@@ -120,8 +120,8 @@ export function OverviewPreview() {
             <span className="font-mono text-xs text-slate-500">38 invoices · ₹2,84,650</span>
           </div>
 
-          <div className="h-[240px] w-full">
-            <ResponsiveContainer width="100%" height="100%">
+          <div className="h-[240px] w-full min-w-0">
+            <ResponsiveContainer width="100%" height={240} minWidth={0}>
               <AreaChart data={SPEND_TREND_DATA} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
                 <defs>
                   <linearGradient id="forestSpendGradient" x1="0" y1="0" x2="0" y2="1">

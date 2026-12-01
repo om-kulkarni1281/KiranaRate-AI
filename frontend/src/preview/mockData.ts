@@ -62,6 +62,20 @@ export interface PreviewReviewLine {
   needsAttention?: boolean;
 }
 
+export interface PreviewSkuOption {
+  sku: string;
+  label: string;
+}
+
+export const PREVIEW_SKU_CATALOG: PreviewSkuOption[] = [
+  { sku: "ASH-ATTA-10KG", label: "Aashirvaad Shudh Chakki Atta (10kg Bag)" },
+  { sku: "FRT-SUN-1L", label: "Fortune Sunlite Refined Oil (1L Pouch)" },
+  { sku: "PRL-GLD-100G", label: "Parle-G Gold Biscuits (100g Pack)" },
+  { sku: "TAT-SLT-1KG", label: "Tata Salt Iodized (1kg Pack)" },
+  { sku: "SRF-ESY-1KG", label: "Surf Excel Easy Wash (1kg Pack)" },
+  { sku: "RED-TEA-500G", label: "Red Label Natural Care Tea (500g Pack)" },
+];
+
 export const OVERVIEW_KPIS: PreviewKPI[] = [
   {
     label: "Total Verified Purchases",
