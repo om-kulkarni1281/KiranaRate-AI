@@ -1,0 +1,186 @@
+"""Background invoice scanning worker with atomic claiming, retries, and recovery."""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import time
+from pathlib import Path
+from typing import Optional
+
+from sqlalchemy import delete, select, update
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.models import Invoice, InvoiceLine, InvoiceStatus, Product, Supplier
+from app.providers.ai import ExtractionError, InvoiceExtractor, decimal_to_paise
+from app.services.invoice_intake import resolve_stored_image_path
+from app.services.sku_matcher import normalize_supplier_name, suggest_product_match
+
+logger = logging.getLogger(__name__)
+
+_PATH_SCRUB_RE = re.compile(r"(?:[a-zA-Z]:\\[^\s]+)|(?:/[^\s]+/[^\s]+)")
+
+
+def sanitize_scan_error(message: str) -> str:
+    cleaned = _PATH_SCRUB_RE.sub("[redacted-path]", message or "Scan failed.")
+    return cleaned[:400]
+
+
+def recover_interrupted_scans(db: Session) -> int:
+    """Reset any stale SCANNING invoices back to QUEUED on application startup."""
+    result = db.execute(
+        update(Invoice)
+        .where(Invoice.status == InvoiceStatus.SCANNING)
+        .values(status=InvoiceStatus.QUEUED)
+    )
+    db.commit()
+    return int(result.rowcount or 0)
+
+
+def claim_invoice_for_scan(db: Session, invoice_id: int) -> bool:
+    """Atomically transition QUEUED -> SCANNING so duplicate workers cannot double-scan."""
+    result = db.execute(
+        update(Invoice)
+        .where(Invoice.id == invoice_id, Invoice.status == InvoiceStatus.QUEUED)
+        .values(status=InvoiceStatus.SCANNING, error_message=None)
+    )
+    db.commit()
+    return (result.rowcount or 0) == 1
+
+
+def scan_invoice_by_id(
+    *,
+    session_factory: sessionmaker[Session],
+    storage_dir: Path,
+    extractor: InvoiceExtractor,
+    invoice_id: int,
+    max_attempts: int = 3,
+    retry_delay_seconds: float = 0.5,
+) -> InvoiceStatus:
+    """Execute AI extraction for one queued invoice with safe error recovery."""
+    # Step 1: Atomic claim & read image metadata
+    with session_factory() as db:
+        if not claim_invoice_for_scan(db, invoice_id):
+            existing = db.scalar(select(Invoice).where(Invoice.id == invoice_id))
+            return existing.status if existing else InvoiceStatus.SCAN_FAILED
+
+        invoice = db.scalar(select(Invoice).where(Invoice.id == invoice_id))
+        if invoice is None:
+            return InvoiceStatus.SCAN_FAILED
+        image_rel_path = invoice.image_path
+        mime_type = invoice.mime_type
+
+    # Step 2: Read image & invoke AI provider OUTSIDE database transaction
+    try:
+        image_file = resolve_stored_image_path(storage_dir, image_rel_path)
+        image_bytes = image_file.read_bytes()
+    except Exception as exc:
+        logger.warning("Invoice %s image read failure: %s", invoice_id, exc)
+        with session_factory() as db:
+            inv = db.scalar(select(Invoice).where(Invoice.id == invoice_id))
+            if inv:
+                inv.status = InvoiceStatus.SCAN_FAILED
+                inv.retry_count += 1
+                inv.error_message = "Stored invoice image could not be read."
+                db.commit()
+        return InvoiceStatus.SCAN_FAILED
+
+    extracted = None
+    last_error: Optional[str] = None
+    attempts_used = 0
+
+    for attempt in range(1, max_attempts + 1):
+        attempts_used = attempt
+        try:
+            extracted = extractor.extract(image_bytes, mime_type)
+            break
+        except ExtractionError as exc:
+            last_error = sanitize_scan_error(str(exc))
+            if not exc.retryable or attempt >= max_attempts:
+                break
+            if retry_delay_seconds > 0:
+                time.sleep(retry_delay_seconds * attempt)
+        except Exception as exc:
+            last_error = sanitize_scan_error(str(exc))
+            if attempt >= max_attempts:
+                break
+            if retry_delay_seconds > 0:
+                time.sleep(retry_delay_seconds * attempt)
+
+    # Step 3: Commit extraction output (PENDING_REVIEW) or SCAN_FAILED atomically
+    with session_factory() as db:
+        invoice = db.scalar(select(Invoice).where(Invoice.id == invoice_id))
+        if invoice is None:
+            return InvoiceStatus.SCAN_FAILED
+
+        if extracted is None:
+            invoice.status = InvoiceStatus.SCAN_FAILED
+            invoice.retry_count += attempts_used
+            invoice.error_message = last_error or "AI extraction failed."
+            db.commit()
+            return InvoiceStatus.SCAN_FAILED
+
+        matched_supplier_id: Optional[int] = None
+        if extracted.supplier_name:
+            norm_sup = normalize_supplier_name(extracted.supplier_name)
+            sup = db.scalar(select(Supplier).where(Supplier.normalized_name == norm_sup))
+            if sup:
+                matched_supplier_id = sup.id
+
+        active_products = list(
+            db.scalars(select(Product).where(Product.is_active.is_(True))).all()
+        )
+
+        # Replace any prior draft lines on rescan
+        db.execute(delete(InvoiceLine).where(InvoiceLine.invoice_id == invoice.id))
+
+        invoice.supplier_id = matched_supplier_id
+        invoice.extracted_supplier_name = extracted.supplier_name
+        invoice.invoice_number = extracted.invoice_number
+        invoice.invoice_date = extracted.invoice_date
+        invoice.currency = extracted.currency or "INR"
+        invoice.subtotal_paise = decimal_to_paise(extracted.subtotal)
+        invoice.tax_paise = decimal_to_paise(extracted.tax_amount)
+        invoice.total_paise = decimal_to_paise(extracted.total_amount)
+        invoice.tax_breakdown_json = (
+            json.dumps(extracted.tax_breakdown) if extracted.tax_breakdown else None
+        )
+        invoice.raw_ai_json = extracted.model_dump_json()
+        invoice.error_message = None
+        # Strict rule: AI extraction ALWAYS enters human verification queue, never auto-approves
+        invoice.status = InvoiceStatus.PENDING_REVIEW
+
+        for idx, line in enumerate(extracted.lines, start=1):
+            match = suggest_product_match(
+                raw_name=line.product_name,
+                raw_pack_size=line.pack_size,
+                products=active_products,
+            )
+            matched_product_id = match[0].id if match else None
+            rate_paise = decimal_to_paise(line.printed_rate)
+            discount_paise = decimal_to_paise(line.discount)
+            total_paise = decimal_to_paise(line.line_total)
+
+            db.add(
+                InvoiceLine(
+                    invoice_id=invoice.id,
+                    line_number=line.line_number or idx,
+                    raw_product_name=line.product_name,
+                    raw_brand=line.brand,
+                    raw_pack_size=line.pack_size,
+                    raw_quantity=line.quantity,
+                    raw_unit=line.unit,
+                    raw_rate_paise=rate_paise,
+                    raw_discount_paise=discount_paise,
+                    raw_line_total_paise=total_paise,
+                    product_id=matched_product_id,
+                    verified_quantity=line.quantity,
+                    verified_unit=line.unit,
+                    verified_line_total_paise=total_paise,
+                    is_verified=False,
+                )
+            )
+
+        db.commit()
+        return InvoiceStatus.PENDING_REVIEW
