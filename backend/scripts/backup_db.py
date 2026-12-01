@@ -1,0 +1,113 @@
+"""WAL-safe SQLite online backup, integrity check, and restore utility for KiranaIQ V2."""
+
+from __future__ import annotations
+
+import argparse
+import sqlite3
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+
+def _verify_sqlite_integrity(db_path: Path) -> None:
+    conn = sqlite3.connect(str(db_path))
+    try:
+        res = conn.execute("PRAGMA integrity_check;").fetchone()
+        if not res or res[0] != "ok":
+            raise RuntimeError(f"SQLite integrity check failed for {db_path}: {res}")
+    finally:
+        conn.close()
+
+
+def backup_sqlite_database(
+    source_db: Path,
+    backup_dir: Path,
+    *,
+    keep_last: int = 7,
+) -> Path:
+    """Create a WAL-consistent online SQLite backup using sqlite3.Connection.backup()."""
+    source = source_db.resolve()
+    if not source.is_file():
+        raise FileNotFoundError(f"Source database does not exist: {source}")
+
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    dest = backup_dir.resolve() / f"{source.stem}_{ts}.db"
+
+    src_conn = sqlite3.connect(str(source), timeout=10.0)
+    dst_conn = sqlite3.connect(str(dest), timeout=10.0)
+    try:
+        src_conn.backup(dst_conn)
+        dst_conn.commit()
+    finally:
+        dst_conn.close()
+        src_conn.close()
+
+    _verify_sqlite_integrity(dest)
+
+    if keep_last > 0:
+        existing = sorted(
+            backup_dir.resolve().glob(f"{source.stem}_*.db"),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+        for old in existing[keep_last:]:
+            old.unlink(missing_ok=True)
+
+    return dest
+
+
+def restore_sqlite_database(backup_file: Path, target_db: Path) -> None:
+    """Verify backup integrity and restore into target SQLite database path."""
+    src = backup_file.resolve()
+    if not src.is_file():
+        raise FileNotFoundError(f"Backup file does not exist: {src}")
+    _verify_sqlite_integrity(src)
+
+    target = target_db.resolve()
+    target.parent.mkdir(parents=True, exist_ok=True)
+
+    # Remove stale WAL/SHM sidecars when replacing closed database cleanly
+    for suffix in ("-wal", "-shm"):
+        sidecar = Path(f"{target}{suffix}")
+        if sidecar.exists():
+            sidecar.unlink()
+
+    src_conn = sqlite3.connect(str(src), timeout=10.0)
+    dst_conn = sqlite3.connect(str(target), timeout=10.0)
+    try:
+        src_conn.backup(dst_conn)
+        dst_conn.commit()
+    finally:
+        dst_conn.close()
+        src_conn.close()
+
+    _verify_sqlite_integrity(target)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="KiranaIQ V2 SQLite backup and restore CLI")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    bkp = sub.add_parser("backup", help="Create a verified WAL-safe backup")
+    bkp.add_argument("--source", type=Path, default=Path("data/kiranaiq_v2.db"))
+    bkp.add_argument("--out-dir", type=Path, default=Path("backups"))
+    bkp.add_argument("--keep", type=int, default=7)
+
+    rst = sub.add_parser("restore", help="Restore database from a verified backup file")
+    rst.add_argument("--backup", type=Path, required=True)
+    rst.add_argument("--target", type=Path, default=Path("data/kiranaiq_v2.db"))
+
+    args = parser.parse_args(argv)
+    if args.command == "backup":
+        out = backup_sqlite_database(args.source, args.out_dir, keep_last=args.keep)
+        print(f"Verified backup created: {out}")
+        return 0
+
+    restore_sqlite_database(args.backup, args.target)
+    print(f"Database restored safely to: {args.target}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
