@@ -1,5 +1,7 @@
 # KiranaIQ V2 — Production Operations & Deployment Guide
 
+> See also [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for the full hosting & cost comparison, [docs/DATABASE.md](docs/DATABASE.md) for schema details, and [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md) for every `.env` variable.
+
 ## 1. Prerequisites
 - **Python:** 3.12+ (tested on Python 3.14.4)
 - **Node.js:** 20+ / npm 10+ (tested on Node 24)
