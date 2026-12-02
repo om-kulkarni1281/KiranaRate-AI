@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import time
 from pathlib import Path
 
 import pytest
@@ -69,9 +70,10 @@ def test_rate_limiter_and_lockout_prune_stale_keys() -> None:
         allowed, _ = limiter.check(f"ip:{idx}", max_requests=2, window_seconds=60)
         assert allowed is True
 
-    # Simulate window expiry cleanly by setting past timestamps and confirming pruning triggers
+    # Simulate window expiry cleanly by setting past monotonic timestamps and confirming pruning triggers
+    stale_ts = time.monotonic() - 120.0
     for k in list(limiter._hits.keys()):
-        limiter._hits[k] = [0.0]
+        limiter._hits[k] = [stale_ts]
     limiter.check("ip:new", max_requests=2, window_seconds=60)
     assert len(limiter._hits) == 1
 
@@ -80,7 +82,7 @@ def test_rate_limiter_and_lockout_prune_stale_keys() -> None:
         tracker.record_failure(f"user:{idx}")
     assert len(tracker._locked_until) >= 1
     for k in list(tracker._locked_until.keys()):
-        tracker._locked_until[k] = 0.0
+        tracker._locked_until[k] = stale_ts
     tracker.record_failure("user:fresh")
     assert len(tracker._locked_until) == 1
 
