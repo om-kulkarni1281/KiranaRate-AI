@@ -2,6 +2,7 @@ import React, { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  Camera,
   FileText,
   Globe,
   MessageSquare,
@@ -37,7 +38,7 @@ export function InvoicesPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [supplierFilter, setSupplierFilter] = useState<string>("ALL");
   const [uploadOpen, setUploadOpen] = useState(false);
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [actionBanner, setActionBanner] = useState<string | null>(null);
 
@@ -64,16 +65,37 @@ export function InvoicesPage() {
   });
 
   const uploadMutation = useMutation({
-    mutationFn: (file: File) => invoicesApi.upload(file),
-    onSuccess: (created) => {
-      setSelectedFile(null);
-      setUploadError(null);
-      setUploadOpen(false);
-      setActionBanner(`Uploaded ${created.invoice_uid}. Background AI extraction queued.`);
+    mutationFn: async (files: File[]) => {
+      const uploaded: string[] = [];
+      const errors: string[] = [];
+      for (const file of files) {
+        try {
+          const created = await invoicesApi.upload(file);
+          uploaded.push(created.invoice_uid);
+        } catch (err) {
+          errors.push(`${file.name}: ${err instanceof Error ? err.message : "Upload failed"}`);
+        }
+      }
+      if (uploaded.length === 0 && errors.length > 0) {
+        throw new Error(errors[0]);
+      }
+      return { uploaded, errors };
+    },
+    onSuccess: ({ uploaded, errors }) => {
+      setSelectedFiles([]);
+      setUploadError(errors.length > 0 ? errors.join(" · ") : null);
+      if (errors.length === 0) {
+        setUploadOpen(false);
+      }
+      setActionBanner(
+        uploaded.length === 1
+          ? `Uploaded ${uploaded[0]}. Background AI extraction queued.`
+          : `Uploaded ${uploaded.length} bills (${uploaded.join(", ")}). Background AI extraction queued.`,
+      );
       void queryClient.invalidateQueries({ queryKey: ["invoices"] });
     },
     onError: (err) => {
-      setUploadError(err instanceof Error ? err.message : "Failed to upload invoice image.");
+      setUploadError(err instanceof Error ? err.message : "Failed to upload invoice.");
     },
   });
 
@@ -97,32 +119,36 @@ export function InvoicesPage() {
     };
   }, [invoicesQuery.data]);
 
-  function handleFileChange(file: File | null) {
+  function handleFilesChange(fileList: FileList | null, append = false) {
     setUploadError(null);
-    if (!file) {
-      setSelectedFile(null);
+    if (!fileList || fileList.length === 0) {
+      if (!append) setSelectedFiles([]);
       return;
     }
-    if (!["image/jpeg", "image/png", "image/webp", "application/pdf"].includes(file.type)) {
-      setUploadError("Only JPEG, PNG, WEBP, and PDF invoices are supported.");
-      setSelectedFile(null);
-      return;
+    const valid: File[] = [];
+    for (const file of Array.from(fileList)) {
+      if (!["image/jpeg", "image/png", "image/webp", "application/pdf"].includes(file.type)) {
+        setUploadError("Only JPEG, PNG, WEBP, and PDF invoices are supported.");
+        if (!append) setSelectedFiles([]);
+        return;
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        setUploadError(`${file.name} exceeds the 5 MB upload limit.`);
+        if (!append) setSelectedFiles([]);
+        return;
+      }
+      valid.push(file);
     }
-    if (file.size > 5 * 1024 * 1024) {
-      setUploadError("File exceeds the 5 MB upload limit.");
-      setSelectedFile(null);
-      return;
-    }
-    setSelectedFile(file);
+    setSelectedFiles((prev) => (append ? [...prev, ...valid] : valid));
   }
 
   function submitUpload(e: React.FormEvent) {
     e.preventDefault();
-    if (!selectedFile) {
+    if (selectedFiles.length === 0) {
       setUploadError("Select a JPEG, PNG, WEBP, or PDF invoice first.");
       return;
     }
-    uploadMutation.mutate(selectedFile);
+    uploadMutation.mutate(selectedFiles);
   }
 
   const items = invoicesQuery.data?.items ?? [];
@@ -137,7 +163,7 @@ export function InvoicesPage() {
             className="h-9 bg-[#14532D] px-3.5 text-xs hover:bg-[#166534]"
             onClick={() => {
               setUploadError(null);
-              setSelectedFile(null);
+              setSelectedFiles([]);
               setUploadOpen(true);
             }}
           >
@@ -376,31 +402,58 @@ export function InvoicesPage() {
               >
                 <Upload className="mb-2 h-6 w-6 text-slate-400" />
                 <span className="text-sm font-medium text-slate-800">
-                  {selectedFile ? selectedFile.name : "Choose JPEG, PNG, WEBP, or PDF invoice"}
+                  {selectedFiles.length === 0
+                    ? "Choose JPEG, PNG, WEBP, or PDF invoices (batch supported)"
+                    : selectedFiles.length === 1
+                      ? selectedFiles[0].name
+                      : `${selectedFiles.length} bills selected (${selectedFiles.map((f) => f.name).join(", ")})`}
                 </span>
                 <span className="mt-1 text-xs text-slate-500">
-                  Max 5 MB · Duplicates blocked via SHA-256 checksum
+                  Max 5 MB per file · Duplicates blocked via SHA-256 checksum
                 </span>
                 <input
                   id="invoice-file-input"
                   type="file"
+                  multiple
                   accept="image/jpeg,image/png,image/webp,application/pdf"
                   className="sr-only"
-                  onChange={(e) => handleFileChange(e.target.files?.[0] ?? null)}
+                  onChange={(e) => handleFilesChange(e.target.files, false)}
                 />
               </label>
 
-              <div className="flex items-center justify-end gap-2">
-                <Button variant="outline" onClick={() => setUploadOpen(false)}>
-                  Cancel
-                </Button>
-                <Button
-                  type="submit"
-                  className="bg-[#14532D] hover:bg-[#166534]"
-                  disabled={uploadMutation.isPending}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label
+                  htmlFor="invoice-camera-input"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
                 >
-                  {uploadMutation.isPending ? "Uploading..." : "Upload & Scan"}
-                </Button>
+                  <Camera className="h-3.5 w-3.5 text-[#14532D]" />
+                  Capture Photo
+                  <input
+                    id="invoice-camera-input"
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    className="sr-only"
+                    onChange={(e) => handleFilesChange(e.target.files, true)}
+                  />
+                </label>
+
+                <div className="flex items-center gap-2">
+                  <Button variant="outline" onClick={() => setUploadOpen(false)}>
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    className="bg-[#14532D] hover:bg-[#166534]"
+                    disabled={uploadMutation.isPending}
+                  >
+                    {uploadMutation.isPending
+                      ? "Uploading..."
+                      : selectedFiles.length > 1
+                        ? `Upload ${selectedFiles.length} & Scan`
+                        : "Upload & Scan"}
+                  </Button>
+                </div>
               </div>
             </form>
           </div>
