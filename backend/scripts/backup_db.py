@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
+import os
+import shlex
 import shutil
 import sqlite3
+import subprocess
 import sys
 import time
 from datetime import datetime, timezone
@@ -79,6 +83,15 @@ def mirror_backup_file(
 
     digest = hashlib.sha256(dest.read_bytes()).hexdigest()
     Path(f"{dest}.sha256").write_text(f"{digest}  {dest.name}\n", encoding="utf-8")
+    manifest = {
+        "latest_file": dest.name,
+        "sha256": digest,
+        "size_bytes": dest.stat().st_size,
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    (mirror_resolved / "latest_manifest.json").write_text(
+        json.dumps(manifest, indent=2), encoding="utf-8"
+    )
 
     if keep_last > 0:
         existing = sorted(
@@ -86,12 +99,32 @@ def mirror_backup_file(
             key=lambda p: p.stat().st_mtime,
             reverse=True,
         )
-        db_files = [p for p in existing if not p.name.endswith(".sha256")]
+        db_files = [
+            p
+            for p in existing
+            if not p.name.endswith(".sha256") and p.name != "latest_manifest.json"
+        ]
         for old in db_files[keep_last:]:
             old.unlink(missing_ok=True)
             Path(f"{old}.sha256").unlink(missing_ok=True)
 
     return dest
+
+
+def run_offsite_sync_command(sync_cmd: Optional[str]) -> bool:
+    """Optionally invoke an operator-configured off-site sync CLI (e.g. rclone) safely."""
+    cmd = (sync_cmd or "").strip()
+    if not cmd:
+        return False
+    args = shlex.split(cmd)
+    if not args:
+        return False
+    proc = subprocess.run(args, capture_output=True, text=True, timeout=120, check=False)
+    if proc.returncode != 0:
+        print(f"Off-site sync warning (rc={proc.returncode}): {proc.stderr.strip()[:200]}", flush=True)
+        return False
+    print("Off-site sync complete.", flush=True)
+    return True
 
 
 def restore_sqlite_database(backup_file: Path, target_db: Path) -> None:
@@ -145,10 +178,16 @@ def main(argv: list[str] | None = None) -> int:
     lp.add_argument("--interval", type=int, default=21600)
 
     args = parser.parse_args(argv)
+    env_mirror = os.environ.get("KIRANAIQ_OFFSITE_BACKUP_DIR", "").strip()
+    env_sync_cmd = os.environ.get("KIRANAIQ_OFFSITE_SYNC_CMD", "").strip()
+
     if args.command == "backup":
         out = backup_sqlite_database(args.source, args.out_dir, keep_last=args.keep)
-        if args.mirror_dir is not None:
-            mirror_backup_file(out, args.mirror_dir, keep_last=args.keep)
+        mirror_dir = args.mirror_dir or (Path(env_mirror) if env_mirror else None)
+        if mirror_dir is not None:
+            mirror_backup_file(out, mirror_dir, keep_last=args.keep)
+        if env_sync_cmd:
+            run_offsite_sync_command(env_sync_cmd)
         print(f"Verified backup created: {out}")
         return 0
 
@@ -156,15 +195,16 @@ def main(argv: list[str] | None = None) -> int:
         while True:
             if args.source.is_file():
                 out = backup_sqlite_database(args.source, args.out_dir, keep_last=args.keep)
-                if args.mirror_dir is not None:
-                    mirror_backup_file(out, args.mirror_dir, keep_last=args.keep)
+                mirror_dir = args.mirror_dir or (Path(env_mirror) if env_mirror else None)
+                if mirror_dir is not None:
+                    mirror_backup_file(out, mirror_dir, keep_last=args.keep)
                 if args.storage_dir and args.storage_dir.exists():
                     archive_base = args.out_dir.resolve() / f"invoices_{out.stem}"
                     archive_path = Path(
                         shutil.make_archive(str(archive_base), "gztar", root_dir=str(args.storage_dir))
                     )
-                    if args.mirror_dir is not None:
-                        mirror_backup_file(archive_path, args.mirror_dir, keep_last=args.keep)
+                    if mirror_dir is not None:
+                        mirror_backup_file(archive_path, mirror_dir, keep_last=args.keep)
                     if args.keep > 0:
                         archives = sorted(
                             args.out_dir.resolve().glob("invoices_*.tar.gz"),
@@ -173,6 +213,8 @@ def main(argv: list[str] | None = None) -> int:
                         )
                         for old in archives[args.keep :]:
                             old.unlink(missing_ok=True)
+                if env_sync_cmd:
+                    run_offsite_sync_command(env_sync_cmd)
                 print(f"Backup cycle complete: {out}", flush=True)
             time.sleep(max(60, int(args.interval)))
         return 0

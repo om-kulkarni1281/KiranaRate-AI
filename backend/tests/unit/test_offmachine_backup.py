@@ -28,6 +28,24 @@ def test_mirror_backup_file_writes_sha256_and_enforces_retention(
     assert sha_file.is_file()
     expected_hash = hashlib.sha256(mirrored.read_bytes()).hexdigest()
     assert expected_hash in sha_file.read_text(encoding="utf-8")
+    manifest = json.loads((mirror_dir / "latest_manifest.json").read_text(encoding="utf-8"))
+    assert manifest["latest_file"] == mirrored.name
+    assert manifest["sha256"] == expected_hash
+
+
+def test_backup_cli_uses_env_offsite_mirror_dir(
+    migrated_db_url: str, tmp_path: Path, monkeypatch
+) -> None:
+    from scripts.backup_db import main as backup_main
+
+    db_file = Path(migrated_db_url.removeprefix("sqlite:///"))
+    local_dir = tmp_path / "local_bkp"
+    offsite_dir = tmp_path / "cloud_sync_folder"
+    monkeypatch.setenv("KIRANAIQ_OFFSITE_BACKUP_DIR", str(offsite_dir))
+
+    rc = backup_main(["backup", "--source", str(db_file), "--out-dir", str(local_dir)])
+    assert rc == 0
+    assert (offsite_dir / "latest_manifest.json").is_file()
 
 
 def test_offmachine_backup_zip_download_requires_auth_and_contains_snapshot(

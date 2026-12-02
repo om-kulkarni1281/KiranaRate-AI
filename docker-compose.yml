@@ -39,6 +39,8 @@ services:
       context: .
       dockerfile: backend/Dockerfile
     container_name: kiranaiq-v2-backup
+    env_file:
+      - .env.v2
     depends_on:
       backend:
         condition: service_healthy
