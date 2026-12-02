@@ -125,3 +125,12 @@ def test_app_lifespan_with_notification_sweep_enabled_clean_shutdown(tmp_path: P
         resp = client.get("/health")
         assert resp.status_code == 200
         assert resp.json()["status"] == "ok"
+
+
+def test_cors_origins_parses_comma_separated_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("CORS_ORIGINS", "http://localhost:8080, http://127.0.0.1:8080")
+    cfg = Settings(
+        v2_database_url=f"sqlite:///{(tmp_path / 'cors.db').as_posix()}",
+        v2_storage_dir=str(tmp_path / "storage"),
+    )
+    assert cfg.cors_origins == ["http://localhost:8080", "http://127.0.0.1:8080"]

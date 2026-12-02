@@ -48,19 +48,21 @@ services:
       - kiranaiq_v2_backups:/app/backups
     entrypoint:
       - python
-      - -c
-      - >
-        import pathlib, shutil, time;
-        from scripts.backup_db import backup_sqlite_database;
-        db = pathlib.Path('/app/data/kiranaiq_v2.db');
-        out = pathlib.Path('/app/backups');
-        st = pathlib.Path('/app/storage/invoices');
-        while True:
-            if db.is_file():
-                b = backup_sqlite_database(db, out, keep_last=14);
-                shutil.make_archive(str(out / f'invoices_{b.stem}'), 'gztar', root_dir=str(st));
-                print('Backup cycle complete:', b, flush=True);
-            time.sleep(21600)
+      - -m
+      - scripts.backup_db
+      - loop
+      - --source
+      - /app/data/kiranaiq_v2.db
+      - --out-dir
+      - /app/backups
+      - --storage-dir
+      - /app/storage/invoices
+      - --keep
+      - "14"
+      - --interval
+      - "21600"
+    healthcheck:
+      disable: true
     restart: unless-stopped
 
 volumes:

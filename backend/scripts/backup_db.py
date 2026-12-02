@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import argparse
+import shutil
 import sqlite3
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -98,10 +100,36 @@ def main(argv: list[str] | None = None) -> int:
     rst.add_argument("--backup", type=Path, required=True)
     rst.add_argument("--target", type=Path, default=Path("data/kiranaiq_v2.db"))
 
+    lp = sub.add_parser("loop", help="Run periodic SQLite + storage backups")
+    lp.add_argument("--source", type=Path, default=Path("/app/data/kiranaiq_v2.db"))
+    lp.add_argument("--out-dir", type=Path, default=Path("/app/backups"))
+    lp.add_argument("--storage-dir", type=Path, default=None)
+    lp.add_argument("--keep", type=int, default=14)
+    lp.add_argument("--interval", type=int, default=21600)
+
     args = parser.parse_args(argv)
     if args.command == "backup":
         out = backup_sqlite_database(args.source, args.out_dir, keep_last=args.keep)
         print(f"Verified backup created: {out}")
+        return 0
+
+    if args.command == "loop":
+        while True:
+            if args.source.is_file():
+                out = backup_sqlite_database(args.source, args.out_dir, keep_last=args.keep)
+                if args.storage_dir and args.storage_dir.exists():
+                    archive_base = args.out_dir.resolve() / f"invoices_{out.stem}"
+                    shutil.make_archive(str(archive_base), "gztar", root_dir=str(args.storage_dir))
+                    if args.keep > 0:
+                        archives = sorted(
+                            args.out_dir.resolve().glob("invoices_*.tar.gz"),
+                            key=lambda p: p.stat().st_mtime,
+                            reverse=True,
+                        )
+                        for old in archives[args.keep :]:
+                            old.unlink(missing_ok=True)
+                print(f"Backup cycle complete: {out}", flush=True)
+            time.sleep(max(60, int(args.interval)))
         return 0
 
     restore_sqlite_database(args.backup, args.target)
