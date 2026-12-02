@@ -290,6 +290,26 @@ export const intelligenceApi = {
     ),
   getOverview: (lookbackDays = 30) =>
     apiFetch<DashboardOverview>(`/api/v1/dashboard/overview?lookback_days=${lookbackDays}`),
+  getForecast: (lookbackDays = 30, horizonDays = 30) =>
+    apiFetch<{
+      lookback_days: number;
+      horizon_days: number;
+      historical_spend_paise: number;
+      daily_avg_paise: number;
+      weekly_run_rate_paise: number;
+      projected_spend_paise: number;
+      top_categories: { category: string; spend_paise: number }[];
+      restock_candidates: {
+        product_id: number;
+        sku_code: string;
+        product_name: string;
+        order_count: number;
+        total_spend_paise: number;
+        avg_cadence_days: number;
+        last_purchase_date: string;
+      }[];
+      basis: string;
+    }>(`/api/v1/intelligence/forecast?lookback_days=${lookbackDays}&horizon_days=${horizonDays}`),
 };
 
 export const notificationsApi = {

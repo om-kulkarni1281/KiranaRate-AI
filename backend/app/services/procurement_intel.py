@@ -420,3 +420,87 @@ def build_dashboard_overview(
         meaningful_price_differences=meaningful_diffs[:5],
         disclaimer=HISTORICAL_DISCLAIMER,
     )
+
+
+def build_business_forecast(
+    db: Session,
+    *,
+    lookback_days: int = 30,
+    horizon_days: int = 30,
+) -> dict[str, object]:
+    """Project near-term wholesale spend & restock cadence strictly from verified purchases."""
+    cutoff = _ist_today() - timedelta(days=lookback_days)
+    rows = list(
+        db.scalars(
+            select(Purchase)
+            .where(Purchase.purchase_date >= cutoff)
+            .options(selectinload(Purchase.product))
+            .order_by(Purchase.purchase_date.asc())
+        ).all()
+    )
+
+    total_spend_paise = sum(p.net_amount_paise for p in rows)
+    daily_avg_paise = int(round(total_spend_paise / max(1, lookback_days)))
+    weekly_run_rate_paise = daily_avg_paise * 7
+    projected_spend_paise = daily_avg_paise * horizon_days
+
+    cat_spend: Dict[str, int] = defaultdict(int)
+    sku_stats: Dict[int, dict[str, object]] = {}
+    for p in rows:
+        cat = (p.product.category if p.product and p.product.category else "Uncategorized")
+        cat_spend[cat] += p.net_amount_paise
+        entry = sku_stats.setdefault(
+            p.product_id,
+            {
+                "product_id": p.product_id,
+                "sku_code": p.product.sku_code if p.product else "",
+                "product_name": p.product.name if p.product else f"SKU #{p.product_id}",
+                "order_count": 0,
+                "total_spend_paise": 0,
+                "dates": [],
+            },
+        )
+        entry["order_count"] = int(entry["order_count"]) + 1
+        entry["total_spend_paise"] = int(entry["total_spend_paise"]) + p.net_amount_paise
+        entry["dates"].append(p.purchase_date)
+
+    top_categories = [
+        {"category": cat, "spend_paise": spend}
+        for cat, spend in sorted(cat_spend.items(), key=lambda x: x[1], reverse=True)[:5]
+    ]
+
+    restock_candidates = []
+    for entry in sorted(
+        sku_stats.values(),
+        key=lambda x: (int(x["order_count"]), int(x["total_spend_paise"])),
+        reverse=True,
+    )[:5]:
+        dates = sorted(set(entry["dates"]))
+        if len(dates) >= 2:
+            span_days = max(1, (dates[-1] - dates[0]).days)
+            avg_cadence_days = round(span_days / (len(dates) - 1), 1)
+        else:
+            avg_cadence_days = float(lookback_days)
+        restock_candidates.append(
+            {
+                "product_id": entry["product_id"],
+                "sku_code": entry["sku_code"],
+                "product_name": entry["product_name"],
+                "order_count": entry["order_count"],
+                "total_spend_paise": entry["total_spend_paise"],
+                "avg_cadence_days": avg_cadence_days,
+                "last_purchase_date": dates[-1].isoformat(),
+            }
+        )
+
+    return {
+        "lookback_days": lookback_days,
+        "horizon_days": horizon_days,
+        "historical_spend_paise": total_spend_paise,
+        "daily_avg_paise": daily_avg_paise,
+        "weekly_run_rate_paise": weekly_run_rate_paise,
+        "projected_spend_paise": projected_spend_paise,
+        "top_categories": top_categories,
+        "restock_candidates": restock_candidates,
+        "basis": f"Projected from {len(rows)} verified purchase entries over the last {lookback_days} days.",
+    }

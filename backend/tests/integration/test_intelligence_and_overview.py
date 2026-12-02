@@ -204,3 +204,11 @@ def test_cross_supplier_price_comparison_exclusion_and_dashboard_consistency(
     assert "text/csv" in reorder_csv.headers["content-type"]
     assert "Supplier B" in reorder_csv.text
     assert "46.00" in reorder_csv.text
+
+    # Business Forecasting endpoint computes run-rate & restock cadence from verified purchases
+    forecast = client.get("/api/v1/intelligence/forecast?lookback_days=30&horizon_days=30").json()
+    assert forecast["historical_spend_paise"] == 176000
+    assert forecast["projected_spend_paise"] > 0
+    assert forecast["top_categories"][0]["category"] == "Staples"
+    assert forecast["restock_candidates"][0]["sku_code"] == "SGR-500G"
+    assert forecast["restock_candidates"][0]["order_count"] == 3

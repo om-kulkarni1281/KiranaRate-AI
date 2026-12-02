@@ -19,6 +19,7 @@ from app.schemas.procurement import (
     ProductPriceIntelligenceDetail,
 )
 from app.services.procurement_intel import (
+    build_business_forecast,
     build_dashboard_overview,
     build_price_comparison_list,
     build_product_intelligence_detail,
@@ -135,3 +136,14 @@ def export_reorder_sheet_csv(
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": 'attachment; filename="kiranaiq_reorder_sheet.csv"'},
     )
+
+
+@router.get("/intelligence/forecast")
+def get_business_forecast(
+    lookback_days: int = Query(default=30, ge=7, le=365),
+    horizon_days: int = Query(default=30, ge=7, le=90),
+    db: Session = Depends(get_db),
+    _user: User = Depends(require_current_user),
+) -> dict[str, object]:
+    """Return spend run-rate, top categories, and restock cadence from verified history."""
+    return build_business_forecast(db, lookback_days=lookback_days, horizon_days=horizon_days)

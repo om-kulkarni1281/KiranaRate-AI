@@ -37,7 +37,13 @@ export function OverviewPage() {
     queryFn: () => invoicesApi.list({ limit: 5 }),
   });
 
+  const forecastQuery = useQuery({
+    queryKey: ["intelligence-forecast", 30, 30],
+    queryFn: () => intelligenceApi.getForecast(30, 30),
+  });
+
   const ov = overviewQuery.data;
+  const fc = forecastQuery.data;
   const recentItems = invoicesQuery.data?.items ?? [];
 
   const kpis: KpiMetricItem[] = [
@@ -90,6 +96,57 @@ export function OverviewPage() {
       />
 
       <KpiStrip items={kpis} />
+
+      {fc && fc.historical_spend_paise > 0 && (
+        <Card className="mt-5">
+          <CardHeader>
+            <div>
+              <CardTitle>30-Day Spend &amp; Restock Forecast</CardTitle>
+              <CardDescription>{fc.basis}</CardDescription>
+            </div>
+            <span className="font-mono text-xs font-semibold text-[#14532D]">
+              Projected: {formatInrFromPaise(fc.projected_spend_paise)}
+            </span>
+          </CardHeader>
+          <CardContent className="grid grid-cols-1 gap-4 text-xs md:grid-cols-3">
+            <div className="rounded-lg border border-slate-200 p-3">
+              <p className="font-medium text-slate-500">Purchase Run-Rate</p>
+              <p className="mt-1 text-sm font-semibold text-slate-900">
+                {formatInrFromPaise(fc.weekly_run_rate_paise)} / week
+              </p>
+              <p className="mt-0.5 text-slate-500">
+                {formatInrFromPaise(fc.daily_avg_paise)} daily average
+              </p>
+            </div>
+            <div className="rounded-lg border border-slate-200 p-3">
+              <p className="font-medium text-slate-500">Top Spend Categories</p>
+              <div className="mt-1 space-y-1">
+                {(fc.top_categories ?? []).slice(0, 3).map((c) => (
+                  <div key={c.category} className="flex justify-between">
+                    <span className="text-slate-700">{c.category}</span>
+                    <span className="font-mono font-medium text-slate-900">
+                      {formatInrFromPaise(c.spend_paise)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="rounded-lg border border-slate-200 p-3">
+              <p className="font-medium text-slate-500">High-Frequency Restock SKUs</p>
+              <div className="mt-1 space-y-1">
+                {(fc.restock_candidates ?? []).slice(0, 3).map((r) => (
+                  <div key={r.product_id} className="flex justify-between gap-2">
+                    <span className="truncate text-slate-700">{r.product_name}</span>
+                    <span className="shrink-0 font-mono text-slate-600">
+                      ~{r.avg_cadence_days}d
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {ov && ov.posted_invoices_count === 0 && (
         <Card className="mt-5 border-[#14532D]/20 bg-[#14532D]/[0.03]">
