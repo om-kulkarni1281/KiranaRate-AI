@@ -8,6 +8,7 @@ import json
 import zipfile
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from scripts.backup_db import backup_sqlite_database, mirror_backup_file
@@ -133,3 +134,36 @@ def test_store_owner_cannot_download_full_system_backup_and_metrics_are_scoped(
     assert body["database"]["db_size_bytes"] == 0
     assert body["storage"]["backup_files_count"] == 0
     assert body["storage"]["invoice_files_count"] == 0
+
+
+def test_encrypted_offsite_backup_and_restore(
+    migrated_db_url: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from cryptography.exceptions import InvalidTag
+    from scripts.backup_db import main as backup_main
+    from scripts.backup_db import restore_sqlite_database
+
+    db_file = Path(migrated_db_url.removeprefix("sqlite:///"))
+    local_dir = tmp_path / "local_bkp"
+    offsite_dir = tmp_path / "encrypted_offsite"
+    monkeypatch.setenv("KIRANAIQ_OFFSITE_BACKUP_DIR", str(offsite_dir))
+    monkeypatch.setenv("KIRANAIQ_BACKUP_ENCRYPTION_KEY", "SuperSecretBackupKey!2026")
+
+    rc = backup_main(["backup", "--source", str(db_file), "--out-dir", str(local_dir)])
+    assert rc == 0
+
+    manifest = json.loads((offsite_dir / "latest_manifest.json").read_text(encoding="utf-8"))
+    assert manifest["encrypted"] is True
+    assert manifest["latest_file"].endswith(".db.enc")
+    enc_path = offsite_dir / manifest["latest_file"]
+    assert enc_path.is_file()
+    assert enc_path.read_bytes().startswith(b"KIQENC01")
+
+    restored_db = tmp_path / "restored.db"
+    with pytest.raises(InvalidTag):
+        restore_sqlite_database(enc_path, restored_db, passphrase="WrongPassphrase123")
+
+    restore_sqlite_database(enc_path, restored_db, passphrase="SuperSecretBackupKey!2026")
+    assert restored_db.is_file()
