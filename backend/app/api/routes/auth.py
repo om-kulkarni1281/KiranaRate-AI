@@ -25,10 +25,52 @@ from app.core.security import (
     validate_username,
     verify_password,
 )
-from app.models import User
-from app.schemas import AuthStatusResponse, LoginRequest, SetupRequest, UserOut
+from app.models import Store, User
+from app.schemas import (
+    AuthStatusResponse,
+    LoginRequest,
+    RegisterRequest,
+    SetupRequest,
+    UserOut,
+)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+
+def _to_user_out(user: User) -> UserOut:
+    return UserOut(
+        id=user.id,
+        store_id=user.store_id,
+        store_name=user.store.name if user.store else None,
+        owner_name=user.owner_name,
+        username=user.username,
+        email=user.email,
+        role=user.role,
+        is_active=user.is_active,
+        created_at=user.created_at,
+    )
+
+
+def _validate_credentials(username: str, email: str, password: str, confirm_password: str) -> tuple[str, str]:
+    valid_u, u_err = validate_username(username)
+    if not valid_u:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=u_err)
+
+    valid_e, e_err = validate_email_format(email)
+    if not valid_e:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=e_err)
+
+    if password != confirm_password:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Passwords do not match.",
+        )
+
+    valid_p, p_err = validate_password_strength(password)
+    if not valid_p:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=p_err)
+
+    return username.strip().lower(), email.strip().lower()
 
 
 @router.get("/status", response_model=AuthStatusResponse)
@@ -42,7 +84,7 @@ def auth_status(
     return AuthStatusResponse(
         needs_setup=(user_count == 0),
         authenticated=(current_user is not None),
-        user=UserOut.model_validate(current_user) if current_user else None,
+        user=_to_user_out(current_user) if current_user else None,
         csrf_token=csrf_token,
     )
 
@@ -73,27 +115,19 @@ def setup_initial_admin(
             detail="Initial administrator setup is already complete.",
         )
 
-    valid_u, u_err = validate_username(payload.username)
-    if not valid_u:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=u_err)
+    norm_user, norm_email = _validate_credentials(
+        payload.username, payload.email, payload.password, payload.confirm_password
+    )
 
-    valid_e, e_err = validate_email_format(payload.email)
-    if not valid_e:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=e_err)
-
-    if payload.password != payload.confirm_password:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="Passwords do not match.",
-        )
-
-    valid_p, p_err = validate_password_strength(payload.password)
-    if not valid_p:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=p_err)
+    store = Store(name="Primary Store", owner_name=norm_user)
+    db.add(store)
+    db.flush()
 
     user = User(
-        username=payload.username.strip().lower(),
-        email=payload.email.strip().lower(),
+        store_id=store.id,
+        owner_name=norm_user,
+        username=norm_user,
+        email=norm_email,
         password_hash=hash_password(payload.password),
         role="ADMIN",
         is_active=True,
@@ -104,7 +138,79 @@ def setup_initial_admin(
 
     # Rotate CSRF token on privilege boundary change
     request.session["csrf_token"] = generate_csrf_token()
-    return UserOut.model_validate(user)
+    return _to_user_out(user)
+
+
+@router.post(
+    "/register",
+    response_model=UserOut,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_csrf)],
+)
+def register_store_owner(
+    payload: RegisterRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    cfg: Settings = Depends(get_app_settings),
+) -> UserOut:
+    """Register a new store owner account with an isolated Store record."""
+    enforce_rate_limit(
+        request,
+        scope="auth_register",
+        max_requests=cfg.rate_limit_auth_per_minute,
+        enabled=cfg.rate_limit_enabled,
+    )
+
+    store_name = " ".join(payload.store_name.split())
+    owner_name = " ".join(payload.owner_name.split())
+    if len(store_name) < 2:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Store name must be at least 2 characters.",
+        )
+    if len(owner_name) < 2:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Owner name must be at least 2 characters.",
+        )
+
+    norm_user, norm_email = _validate_credentials(
+        payload.username, payload.email, payload.password, payload.confirm_password
+    )
+
+    existing = db.scalar(
+        select(User).where(or_(User.username == norm_user, User.email == norm_email))
+    )
+    if existing is not None:
+        if existing.email == norm_email:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="An account with this email address already exists.",
+            )
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An account with this username already exists.",
+        )
+
+    store = Store(name=store_name, owner_name=owner_name)
+    db.add(store)
+    db.flush()
+
+    user = User(
+        store_id=store.id,
+        owner_name=owner_name,
+        username=norm_user,
+        email=norm_email,
+        password_hash=hash_password(payload.password),
+        role="STORE_OWNER",
+        is_active=True,
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+
+    request.session["csrf_token"] = generate_csrf_token()
+    return _to_user_out(user)
 
 
 @router.post(
@@ -156,7 +262,7 @@ def login(
     return AuthStatusResponse(
         needs_setup=False,
         authenticated=True,
-        user=UserOut.model_validate(user),
+        user=_to_user_out(user),
         csrf_token=new_csrf,
     )
 
@@ -171,4 +277,4 @@ def logout(request: Request) -> dict[str, str]:
 
 @router.get("/me", response_model=UserOut)
 def get_me(current_user: User = Depends(require_current_user)) -> UserOut:
-    return UserOut.model_validate(current_user)
+    return _to_user_out(current_user)

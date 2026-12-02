@@ -82,23 +82,25 @@ def system_metrics(
     backup_dir = Path("/app/backups") if Path("/app/backups").exists() else cfg.storage_path.parent.parent / "backups"
     bkp_files, bkp_bytes, latest_bkp_at = _dir_stats(backup_dir)
 
+    inv_filter = [Invoice.store_id == _user.store_id] if _user.store_id is not None else []
+    nl_filter = [NotificationLog.store_id == _user.store_id] if _user.store_id is not None else []
     queued_invoices = int(
-        db.scalar(select(func.count(Invoice.id)).where(Invoice.status == InvoiceStatus.QUEUED)) or 0
+        db.scalar(select(func.count(Invoice.id)).where(Invoice.status == InvoiceStatus.QUEUED, *inv_filter)) or 0
     )
     scanning_invoices = int(
-        db.scalar(select(func.count(Invoice.id)).where(Invoice.status == InvoiceStatus.SCANNING)) or 0
+        db.scalar(select(func.count(Invoice.id)).where(Invoice.status == InvoiceStatus.SCANNING, *inv_filter)) or 0
     )
     scan_failed_invoices = int(
-        db.scalar(select(func.count(Invoice.id)).where(Invoice.status == InvoiceStatus.SCAN_FAILED)) or 0
+        db.scalar(select(func.count(Invoice.id)).where(Invoice.status == InvoiceStatus.SCAN_FAILED, *inv_filter)) or 0
     )
     pending_notifications = int(
-        db.scalar(select(func.count(NotificationLog.id)).where(NotificationLog.status == NotificationStatus.PENDING)) or 0
+        db.scalar(select(func.count(NotificationLog.id)).where(NotificationLog.status == NotificationStatus.PENDING, *nl_filter)) or 0
     )
     sent_notifications = int(
-        db.scalar(select(func.count(NotificationLog.id)).where(NotificationLog.status == NotificationStatus.SENT)) or 0
+        db.scalar(select(func.count(NotificationLog.id)).where(NotificationLog.status == NotificationStatus.SENT, *nl_filter)) or 0
     )
     failed_notifications = int(
-        db.scalar(select(func.count(NotificationLog.id)).where(NotificationLog.status == NotificationStatus.FAILED)) or 0
+        db.scalar(select(func.count(NotificationLog.id)).where(NotificationLog.status == NotificationStatus.FAILED, *nl_filter)) or 0
     )
 
     snap = runtime_metrics.snapshot()
@@ -231,23 +233,25 @@ def system_metrics(
     backup_dir = Path("/app/backups") if Path("/app/backups").exists() else cfg.storage_path.parent.parent / "backups"
     bkp_files, bkp_bytes, latest_bkp_at = _dir_stats(backup_dir)
 
+    inv_filter = [Invoice.store_id == _user.store_id] if _user.store_id is not None else []
+    nl_filter = [NotificationLog.store_id == _user.store_id] if _user.store_id is not None else []
     queued_invoices = int(
-        db.scalar(select(func.count(Invoice.id)).where(Invoice.status == InvoiceStatus.QUEUED)) or 0
+        db.scalar(select(func.count(Invoice.id)).where(Invoice.status == InvoiceStatus.QUEUED, *inv_filter)) or 0
     )
     scanning_invoices = int(
-        db.scalar(select(func.count(Invoice.id)).where(Invoice.status == InvoiceStatus.SCANNING)) or 0
+        db.scalar(select(func.count(Invoice.id)).where(Invoice.status == InvoiceStatus.SCANNING, *inv_filter)) or 0
     )
     scan_failed_invoices = int(
-        db.scalar(select(func.count(Invoice.id)).where(Invoice.status == InvoiceStatus.SCAN_FAILED)) or 0
+        db.scalar(select(func.count(Invoice.id)).where(Invoice.status == InvoiceStatus.SCAN_FAILED, *inv_filter)) or 0
     )
     pending_notifications = int(
-        db.scalar(select(func.count(NotificationLog.id)).where(NotificationLog.status == NotificationStatus.PENDING)) or 0
+        db.scalar(select(func.count(NotificationLog.id)).where(NotificationLog.status == NotificationStatus.PENDING, *nl_filter)) or 0
     )
     sent_notifications = int(
-        db.scalar(select(func.count(NotificationLog.id)).where(NotificationLog.status == NotificationStatus.SENT)) or 0
+        db.scalar(select(func.count(NotificationLog.id)).where(NotificationLog.status == NotificationStatus.SENT, *nl_filter)) or 0
     )
     failed_notifications = int(
-        db.scalar(select(func.count(NotificationLog.id)).where(NotificationLog.status == NotificationStatus.FAILED)) or 0
+        db.scalar(select(func.count(NotificationLog.id)).where(NotificationLog.status == NotificationStatus.FAILED, *nl_filter)) or 0
     )
 
     snap = runtime_metrics.snapshot()

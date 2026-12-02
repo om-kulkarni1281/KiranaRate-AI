@@ -45,6 +45,7 @@ def list_product_price_comparisons(
         min_gap_pct=gap_pct,
         min_gap_paise=cfg.price_alert_min_gap_paise,
         search=search,
+        store_id=_user.store_id,
     )
 
 
@@ -65,6 +66,7 @@ def get_product_price_intelligence(
         lookback_days=days,
         min_gap_pct=gap_pct,
         min_gap_paise=cfg.price_alert_min_gap_paise,
+        store_id=_user.store_id,
     )
 
 
@@ -80,6 +82,7 @@ def get_dashboard_overview(
         lookback_days=lookback_days,
         min_gap_pct=cfg.price_alert_min_gap_pct,
         min_gap_paise=cfg.price_alert_min_gap_paise,
+        store_id=_user.store_id,
     )
 
 
@@ -101,6 +104,7 @@ def export_reorder_sheet_csv(
         min_gap_pct=gap_pct,
         min_gap_paise=cfg.price_alert_min_gap_paise,
         search=search,
+        store_id=_user.store_id,
     )
 
     buf = io.StringIO()
@@ -146,4 +150,6 @@ def get_business_forecast(
     _user: User = Depends(require_current_user),
 ) -> dict[str, object]:
     """Return spend run-rate, top categories, and restock cadence from verified history."""
-    return build_business_forecast(db, lookback_days=lookback_days, horizon_days=horizon_days)
+    return build_business_forecast(
+        db, lookback_days=lookback_days, horizon_days=horizon_days, store_id=_user.store_id
+    )

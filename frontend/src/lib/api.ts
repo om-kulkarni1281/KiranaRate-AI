@@ -99,6 +99,18 @@ export const authApi = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  register: (payload: {
+    store_name: string;
+    owner_name: string;
+    email: string;
+    username: string;
+    password: string;
+    confirm_password: string;
+  }) =>
+    apiFetch<User>("/api/v1/auth/register", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
   login: async (payload: { identifier: string; password: string }): Promise<AuthStatus> => {
     const data = await apiFetch<AuthStatus>("/api/v1/auth/login", {
       method: "POST",

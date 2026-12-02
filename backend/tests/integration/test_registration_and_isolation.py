@@ -1,0 +1,237 @@
+"""Integration tests for store owner registration, validation, and store data isolation."""
+
+from __future__ import annotations
+
+import io
+
+from fastapi.testclient import TestClient
+from PIL import Image
+from sqlalchemy import select
+
+from app.models import Store, User
+
+
+def _csrf(client: TestClient) -> str:
+    res = client.get("/api/v1/auth/status")
+    assert res.status_code == 200
+    return res.json()["csrf_token"]
+
+
+def _png_bytes(color: tuple[int, int, int]) -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", (120, 90), color=color).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def test_store_registration_validation_duplicates_and_isolation(client: TestClient) -> None:
+    csrf = _csrf(client)
+
+    # 1. Missing CSRF rejected
+    assert (
+        client.post(
+            "/api/v1/auth/register",
+            json={
+                "store_name": "Store One",
+                "owner_name": "Owner One",
+                "email": "one@store.in",
+                "username": "owner_one",
+                "password": "Password123",
+                "confirm_password": "Password123",
+            },
+        ).status_code
+        == 403
+    )
+
+    # 2. Invalid email, weak password, password mismatch rejected (422)
+    assert (
+        client.post(
+            "/api/v1/auth/register",
+            headers={"X-CSRF-Token": csrf},
+            json={
+                "store_name": "Store One",
+                "owner_name": "Owner One",
+                "email": "bad-email",
+                "username": "owner_one",
+                "password": "Password123",
+                "confirm_password": "Password123",
+            },
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            "/api/v1/auth/register",
+            headers={"X-CSRF-Token": csrf},
+            json={
+                "store_name": "Store One",
+                "owner_name": "Owner One",
+                "email": "one@store.in",
+                "username": "owner_one",
+                "password": "weak",
+                "confirm_password": "weak",
+            },
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            "/api/v1/auth/register",
+            headers={"X-CSRF-Token": csrf},
+            json={
+                "store_name": "Store One",
+                "owner_name": "Owner One",
+                "email": "one@store.in",
+                "username": "owner_one",
+                "password": "Password123",
+                "confirm_password": "Different123",
+            },
+        ).status_code
+        == 422
+    )
+
+    # 3. Successful Store A registration (creates STORE_OWNER, never ADMIN)
+    reg_a = client.post(
+        "/api/v1/auth/register",
+        headers={"X-CSRF-Token": csrf},
+        json={
+            "store_name": "Ganesh Kirana",
+            "owner_name": "Ramesh Kulkarni",
+            "email": "ramesh@ganesh.in",
+            "username": "ramesh_k",
+            "password": "Password123",
+            "confirm_password": "Password123",
+        },
+    )
+    assert reg_a.status_code == 201
+    body_a = reg_a.json()
+    assert body_a["role"] == "STORE_OWNER"
+    assert body_a["store_name"] == "Ganesh Kirana"
+    assert body_a["owner_name"] == "Ramesh Kulkarni"
+    assert body_a["store_id"] is not None
+    assert "password" not in body_a and "password_hash" not in body_a
+
+    # 4. Duplicate email & duplicate username rejected (409)
+    csrf = _csrf(client)
+    assert (
+        client.post(
+            "/api/v1/auth/register",
+            headers={"X-CSRF-Token": csrf},
+            json={
+                "store_name": "Other Store",
+                "owner_name": "Other Owner",
+                "email": "ramesh@ganesh.in",
+                "username": "other_user",
+                "password": "Password123",
+                "confirm_password": "Password123",
+            },
+        ).status_code
+        == 409
+    )
+    assert (
+        client.post(
+            "/api/v1/auth/register",
+            headers={"X-CSRF-Token": csrf},
+            json={
+                "store_name": "Other Store",
+                "owner_name": "Other Owner",
+                "email": "other@store.in",
+                "username": "ramesh_k",
+                "password": "Password123",
+                "confirm_password": "Password123",
+            },
+        ).status_code
+        == 409
+    )
+
+    # 5. Store A logs in and creates SKU + supplier + invoice
+    li_a = client.post(
+        "/api/v1/auth/login",
+        headers={"X-CSRF-Token": csrf},
+        json={"identifier": "ramesh_k", "password": "Password123"},
+    )
+    assert li_a.status_code == 200
+    csrf_a = li_a.json()["csrf_token"]
+
+    prod_a = client.post(
+        "/api/v1/products",
+        headers={"X-CSRF-Token": csrf_a},
+        json={
+            "sku_code": "OIL-1L",
+            "name": "Fortune Oil",
+            "pack_size_label": "1 L",
+            "pack_value": "1",
+            "pack_unit": "l",
+        },
+    )
+    assert prod_a.status_code == 201
+    sup_a = client.post(
+        "/api/v1/suppliers",
+        headers={"X-CSRF-Token": csrf_a},
+        json={"name": "Metro Wholesale"},
+    )
+    assert sup_a.status_code == 201
+    inv_a = client.post(
+        "/api/v1/invoices/upload",
+        headers={"X-CSRF-Token": csrf_a},
+        files={"file": ("bill_a.png", _png_bytes((20, 40, 60)), "image/png")},
+    )
+    assert inv_a.status_code == 201
+    inv_a_id = inv_a.json()["id"]
+
+    # Logout Store A, register & login Store B
+    lo = client.post("/api/v1/auth/logout", headers={"X-CSRF-Token": csrf_a})
+    assert lo.status_code == 200
+    csrf_b = lo.json()["csrf_token"]
+
+    reg_b = client.post(
+        "/api/v1/auth/register",
+        headers={"X-CSRF-Token": csrf_b},
+        json={
+            "store_name": "Lakshmi Mart",
+            "owner_name": "Suresh Patil",
+            "email": "suresh@lakshmi.in",
+            "username": "suresh_p",
+            "password": "Password123",
+            "confirm_password": "Password123",
+        },
+    )
+    assert reg_b.status_code == 201
+    csrf_b = _csrf(client)
+    li_b = client.post(
+        "/api/v1/auth/login",
+        headers={"X-CSRF-Token": csrf_b},
+        json={"identifier": "suresh@lakshmi.in", "password": "Password123"},
+    )
+    assert li_b.status_code == 200
+    csrf_b = li_b.json()["csrf_token"]
+
+    # 6. Store B cannot see or access Store A's data
+    assert client.get("/api/v1/products").json() == []
+    assert client.get("/api/v1/suppliers").json() == []
+    assert client.get("/api/v1/invoices").json()["items"] == []
+    assert client.get(f"/api/v1/invoices/{inv_a_id}").status_code == 404
+    assert client.get(f"/api/v1/suppliers/{sup_a.json()['id']}").status_code == 404
+
+    # Store B can create the same SKU code and supplier name in its own isolated store
+    assert (
+        client.post(
+            "/api/v1/products",
+            headers={"X-CSRF-Token": csrf_b},
+            json={
+                "sku_code": "OIL-1L",
+                "name": "Fortune Oil",
+                "pack_size_label": "1 L",
+                "pack_value": "1",
+                "pack_unit": "l",
+            },
+        ).status_code
+        == 201
+    )
+    assert (
+        client.post(
+            "/api/v1/suppliers",
+            headers={"X-CSRF-Token": csrf_b},
+            json={"name": "Metro Wholesale"},
+        ).status_code
+        == 201
+    )

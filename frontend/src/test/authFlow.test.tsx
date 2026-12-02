@@ -126,4 +126,83 @@ describe("Phase 1 Authentication & Routing into Production Shell", () => {
       expect(screen.getByText("Total Verified Purchases")).toBeInTheDocument();
     });
   });
+
+  it("navigates from Sign In to Create Account, validates inputs, registers, and redirects to Sign In", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch");
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            needs_setup: false,
+            authenticated: false,
+            user: null,
+            csrf_token: "csrf-login",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: 2,
+            store_id: 2,
+            store_name: "Ganesh Kirana",
+            owner_name: "Ramesh Kulkarni",
+            username: "ramesh_k",
+            email: "ramesh@ganesh.in",
+            role: "STORE_OWNER",
+            is_active: true,
+            created_at: "2026-12-02T00:00:00Z",
+          }),
+          { status: 201, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            needs_setup: false,
+            authenticated: false,
+            user: null,
+            csrf_token: "csrf-after-reg",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+
+    render(<App />);
+    const user = userEvent.setup();
+
+    await waitFor(() => {
+      expect(screen.getByText("Sign in to KiranaIQ")).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("link", { name: "Create Account" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("Create KiranaIQ Account")).toBeInTheDocument();
+    });
+
+    await user.type(screen.getByLabelText("Store Name"), "Ganesh Kirana");
+    await user.type(screen.getByLabelText("Owner Name"), "Ramesh Kulkarni");
+    await user.type(screen.getByLabelText("Email Address"), "ramesh@ganesh.in");
+    await user.type(screen.getByLabelText("Username"), "ramesh_k");
+    await user.type(screen.getByLabelText("Password"), "Password123");
+    await user.type(screen.getByLabelText("Confirm Password"), "Mismatch123");
+    await user.click(screen.getByRole("button", { name: "Create Account" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("Passwords do not match.")).toBeInTheDocument();
+    });
+
+    await user.clear(screen.getByLabelText("Confirm Password"));
+    await user.type(screen.getByLabelText("Confirm Password"), "Password123");
+    await user.click(screen.getByRole("button", { name: "Create Account" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("Sign in to KiranaIQ")).toBeInTheDocument();
+      expect(
+        screen.getByText("Account created for Ganesh Kirana. Sign in to continue."),
+      ).toBeInTheDocument();
+    });
+  });
 });

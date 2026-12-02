@@ -182,7 +182,10 @@ def list_alerts(
     db: Session = Depends(get_db),
     _user: User = Depends(require_current_user),
 ) -> PriceAlertListResponse:
-    raw_counts = db.execute(select(PriceAlert.status, func.count()).group_by(PriceAlert.status)).all()
+    raw_q = select(PriceAlert.status, func.count())
+    if _user.store_id is not None:
+        raw_q = raw_q.where(PriceAlert.store_id == _user.store_id)
+    raw_counts = db.execute(raw_q.group_by(PriceAlert.status)).all()
     counts: Dict[str, int] = {st.value: 0 for st in AlertStatus}
     total_all = 0
     for st, cnt in raw_counts:
@@ -200,6 +203,8 @@ def list_alerts(
         )
         .order_by(PriceAlert.created_at.desc(), PriceAlert.id.desc())
     )
+    if _user.store_id is not None:
+        stmt = stmt.where(PriceAlert.store_id == _user.store_id)
 
     if status_filter and status_filter.upper() != "ALL":
         try:
@@ -234,7 +239,7 @@ def update_alert_status(
     db: Session = Depends(get_db),
     _user: User = Depends(require_current_user),
 ) -> PriceAlertOut:
-    alert = db.scalar(
+    al_stmt = (
         select(PriceAlert)
         .options(
             selectinload(PriceAlert.product),
@@ -244,6 +249,9 @@ def update_alert_status(
         )
         .where(PriceAlert.id == alert_id)
     )
+    if _user.store_id is not None:
+        al_stmt = al_stmt.where(PriceAlert.store_id == _user.store_id)
+    alert = db.scalar(al_stmt)
     if alert is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Price alert not found.")
 
@@ -261,9 +269,10 @@ def list_notification_logs(
     db: Session = Depends(get_db),
     _user: User = Depends(require_current_user),
 ) -> NotificationLogListResponse:
-    raw_counts = db.execute(
-        select(NotificationLog.status, func.count()).group_by(NotificationLog.status)
-    ).all()
+    nl_q = select(NotificationLog.status, func.count())
+    if _user.store_id is not None:
+        nl_q = nl_q.where(NotificationLog.store_id == _user.store_id)
+    raw_counts = db.execute(nl_q.group_by(NotificationLog.status)).all()
     counts: Dict[str, int] = {st.value: 0 for st in NotificationStatus}
     total_all = 0
     for st, cnt in raw_counts:
@@ -272,6 +281,8 @@ def list_notification_logs(
     counts["ALL"] = total_all
 
     stmt = select(NotificationLog).order_by(NotificationLog.created_at.desc(), NotificationLog.id.desc())
+    if _user.store_id is not None:
+        stmt = stmt.where(NotificationLog.store_id == _user.store_id)
     if status_filter and status_filter.upper() != "ALL":
         try:
             enum_st = NotificationStatus(status_filter.upper())
@@ -306,7 +317,10 @@ def retry_notification_log(
     cfg: Settings = Depends(get_app_settings),
     _user: User = Depends(require_current_user),
 ) -> NotificationLogOut:
-    row = db.scalar(select(NotificationLog).where(NotificationLog.id == log_id))
+    row_stmt = select(NotificationLog).where(NotificationLog.id == log_id)
+    if _user.store_id is not None:
+        row_stmt = row_stmt.where(NotificationLog.store_id == _user.store_id)
+    row = db.scalar(row_stmt)
     if row is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Notification log not found."

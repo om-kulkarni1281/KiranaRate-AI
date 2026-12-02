@@ -146,17 +146,22 @@ def scan_invoice_by_id(
         matched_supplier_id: Optional[int] = None
         if extracted.supplier_name:
             norm_sup = normalize_supplier_name(extracted.supplier_name)
-            sup = db.scalar(select(Supplier).where(Supplier.normalized_name == norm_sup))
+            sup_stmt = select(Supplier).where(Supplier.normalized_name == norm_sup)
+            if invoice.store_id is not None:
+                sup_stmt = sup_stmt.where(Supplier.store_id == invoice.store_id)
+            sup = db.scalar(sup_stmt)
             if sup:
                 matched_supplier_id = sup.id
 
-        active_products = list(
-            db.scalars(select(Product).where(Product.is_active.is_(True))).all()
-        )
+        prod_stmt = select(Product).where(Product.is_active.is_(True))
+        if invoice.store_id is not None:
+            prod_stmt = prod_stmt.where(Product.store_id == invoice.store_id)
+        active_products = list(db.scalars(prod_stmt).all())
         supplier_memory, global_memory = build_sku_memory_lookup(
             db,
             supplier_id=matched_supplier_id,
             active_product_ids={p.id for p in active_products},
+            store_id=invoice.store_id,
         )
 
         # Replace any prior draft lines on rescan

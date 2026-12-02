@@ -37,6 +37,7 @@ def build_sku_memory_lookup(
     *,
     supplier_id: Optional[int],
     active_product_ids: set[int],
+    store_id: Optional[int] = None,
     limit: int = 500,
 ) -> Tuple[Dict[str, int], Dict[str, int]]:
     """Build (supplier_memory, global_memory) from recent verified purchases."""
@@ -45,16 +46,17 @@ def build_sku_memory_lookup(
     if not active_product_ids:
         return supplier_memory, global_memory
 
-    rows = db.execute(
+    stmt = (
         select(Invoice.supplier_id, InvoiceLine.raw_product_name, InvoiceLine.product_id)
         .join(Invoice, Invoice.id == InvoiceLine.invoice_id)
         .where(
             Invoice.status == InvoiceStatus.POSTED,
             InvoiceLine.product_id.is_not(None),
         )
-        .order_by(InvoiceLine.id.desc())
-        .limit(limit)
-    ).all()
+    )
+    if store_id is not None:
+        stmt = stmt.where(Invoice.store_id == store_id)
+    rows = db.execute(stmt.order_by(InvoiceLine.id.desc()).limit(limit)).all()
 
     for pur_sup_id, raw_name, prod_id in rows:
         if prod_id not in active_product_ids or not raw_name:

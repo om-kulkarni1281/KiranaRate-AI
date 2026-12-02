@@ -51,9 +51,13 @@ def _resolve_supplier(
     supplier_id: Optional[int],
     supplier_name: Optional[str],
     create_if_missing: bool,
+    store_id: Optional[int] = None,
 ) -> Optional[Supplier]:
     if supplier_id is not None:
-        supplier = db.scalar(select(Supplier).where(Supplier.id == supplier_id))
+        sup_stmt = select(Supplier).where(Supplier.id == supplier_id)
+        if store_id is not None:
+            sup_stmt = sup_stmt.where(Supplier.store_id == store_id)
+        supplier = db.scalar(sup_stmt)
         if supplier is None:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -65,13 +69,16 @@ def _resolve_supplier(
     if not clean_name:
         return None
     norm = normalize_supplier_name(clean_name)
-    existing = db.scalar(select(Supplier).where(Supplier.normalized_name == norm))
+    norm_stmt = select(Supplier).where(Supplier.normalized_name == norm)
+    if store_id is not None:
+        norm_stmt = norm_stmt.where(Supplier.store_id == store_id)
+    existing = db.scalar(norm_stmt)
     if existing is not None:
         return existing
     if not create_if_missing:
         return None
 
-    supplier = Supplier(name=clean_name, normalized_name=norm, is_active=True)
+    supplier = Supplier(store_id=store_id, name=clean_name, normalized_name=norm, is_active=True)
     db.add(supplier)
     db.flush()
     return supplier
@@ -90,6 +97,7 @@ def _apply_review_edits(
         supplier_id=payload.supplier_id,
         supplier_name=supplier_name_candidate,
         create_if_missing=create_missing_supplier,
+        store_id=invoice.store_id,
     )
     if supplier is not None:
         invoice.supplier_id = supplier.id
@@ -241,6 +249,7 @@ def approve_and_post_invoice(
                 supplier_id=None,
                 supplier_name=invoice.extracted_supplier_name,
                 create_if_missing=True,
+                store_id=invoice.store_id,
             )
             if resolved_sup is None:
                 raise HTTPException(
@@ -371,6 +380,7 @@ def approve_and_post_invoice(
 
             db.add(
                 Purchase(
+                    store_id=invoice.store_id,
                     invoice_id=invoice.id,
                     invoice_line_id=ln.id,
                     product_id=product.id,

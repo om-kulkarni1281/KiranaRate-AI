@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Navigate, useNavigate } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { Store, Eye, EyeOff } from "lucide-react";
 import { useAuth } from "@/app/AuthContext";
 import { authApi } from "@/lib/api";
@@ -9,6 +9,9 @@ import { Input } from "@/components/ui/input";
 export function LoginPage() {
   const { needsSetup, authenticated, refreshStatus } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const registeredMessage =
+    (location.state as { registeredMessage?: string } | null)?.registeredMessage ?? null;
 
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
@@ -46,6 +49,15 @@ export function LoginPage() {
             <p className="text-xs text-muted-foreground">Retail Procurement Intelligence</p>
           </div>
         </div>
+
+        {registeredMessage && (
+          <div
+            role="status"
+            className="mb-4 rounded-md border border-primary/30 bg-primary/10 px-3 py-2 text-sm text-primary"
+          >
+            {registeredMessage}
+          </div>
+        )}
 
         {error && (
           <div role="alert" className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
@@ -96,6 +108,13 @@ export function LoginPage() {
             {submitting ? "Signing in..." : "Sign In"}
           </Button>
         </form>
+
+        <p className="mt-5 text-center text-xs text-muted-foreground">
+          Don&apos;t have an account?{" "}
+          <Link to="/register" className="font-medium text-primary hover:underline">
+            Create Account
+          </Link>
+        </p>
       </div>
     </div>
   );

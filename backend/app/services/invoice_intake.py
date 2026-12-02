@@ -165,15 +165,17 @@ def ingest_invoice_bytes(
     mime_type: str,
     source: str = "WEB",
     source_ref: Optional[str] = None,
+    store_id: Optional[int] = None,
 ) -> Invoice:
     """Persist validated invoice image and insert a QUEUED Invoice row."""
     image_hash = compute_sha256(raw_bytes)
-    existing = db.scalar(
-        select(Invoice).where(
-            Invoice.image_sha256 == image_hash,
-            Invoice.status != InvoiceStatus.REJECTED,
-        )
-    )
+    dup_filters = [
+        Invoice.image_sha256 == image_hash,
+        Invoice.status != InvoiceStatus.REJECTED,
+    ]
+    if store_id is not None:
+        dup_filters.append(Invoice.store_id == store_id)
+    existing = db.scalar(select(Invoice).where(*dup_filters))
     if existing is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -190,6 +192,7 @@ def ingest_invoice_bytes(
     target_path.write_bytes(raw_bytes)
 
     invoice = Invoice(
+        store_id=store_id,
         invoice_uid=invoice_uid,
         source=source,
         source_ref=source_ref,

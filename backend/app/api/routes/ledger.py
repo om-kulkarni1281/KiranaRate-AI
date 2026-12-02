@@ -145,6 +145,8 @@ def list_purchases(
         sort_by=sort_by,
         sort_dir=sort_dir,
     )
+    if _user.store_id is not None:
+        base_stmt = base_stmt.where(Purchase.store_id == _user.store_id)
 
     subq = base_stmt.order_by(None).with_only_columns(
         func.count(Purchase.id),
@@ -181,6 +183,8 @@ def export_purchases_csv(
         sort_by="purchase_date",
         sort_dir="desc",
     )
+    if _user.store_id is not None:
+        stmt = stmt.where(Purchase.store_id == _user.store_id)
     rows = list(db.scalars(stmt).all())
 
     buf = io.StringIO()

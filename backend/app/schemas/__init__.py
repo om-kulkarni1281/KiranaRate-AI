@@ -4,6 +4,7 @@ from app.schemas.auth import (
     AuthStatusResponse,
     HealthResponse,
     LoginRequest,
+    RegisterRequest,
     SetupRequest,
     UserOut,
 )
@@ -71,6 +72,7 @@ __all__ = [
     "LoginRequest",
     "ProductQuickCreate",
     "ProductQuickOut",
+    "RegisterRequest",
     "RejectInvoiceRequest",
     "ReviewLineUpdateIn",
     "ReviewUpdateRequest",

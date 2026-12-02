@@ -186,6 +186,7 @@ def build_price_comparison_list(
     min_gap_paise: int = 100,
     search: Optional[str] = None,
     reference_date: Optional[date] = None,
+    store_id: Optional[int] = None,
 ) -> ProductPriceComparisonListResponse:
     cutoff = (reference_date or _ist_today()) - timedelta(days=lookback_days)
     stmt = (
@@ -198,6 +199,8 @@ def build_price_comparison_list(
         )
         .where(Purchase.purchase_date >= cutoff)
     )
+    if store_id is not None:
+        stmt = stmt.where(Purchase.store_id == store_id)
     if search and search.strip():
         q = f"%{search.strip().lower()}%"
         stmt = stmt.where(
@@ -247,27 +250,32 @@ def build_product_intelligence_detail(
     min_gap_pct: float = 2.0,
     min_gap_paise: int = 100,
     reference_date: Optional[date] = None,
+    store_id: Optional[int] = None,
 ) -> ProductPriceIntelligenceDetail:
-    product = db.scalar(select(Product).where(Product.id == product_id))
+    p_stmt = select(Product).where(Product.id == product_id)
+    if store_id is not None:
+        p_stmt = p_stmt.where(Product.store_id == store_id)
+    product = db.scalar(p_stmt)
     if product is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found.")
 
     cutoff = (reference_date or _ist_today()) - timedelta(days=lookback_days)
-    rows = list(
-        db.scalars(
-            select(Purchase)
-            .options(
-                selectinload(Purchase.product),
-                selectinload(Purchase.supplier),
-                selectinload(Purchase.invoice),
-            )
-            .where(
-                Purchase.product_id == product_id,
-                Purchase.canonical_unit_key == product.canonical_unit_key,
-                Purchase.purchase_date >= cutoff,
-            )
-        ).all()
+    pur_stmt = (
+        select(Purchase)
+        .options(
+            selectinload(Purchase.product),
+            selectinload(Purchase.supplier),
+            selectinload(Purchase.invoice),
+        )
+        .where(
+            Purchase.product_id == product_id,
+            Purchase.canonical_unit_key == product.canonical_unit_key,
+            Purchase.purchase_date >= cutoff,
+        )
     )
+    if store_id is not None:
+        pur_stmt = pur_stmt.where(Purchase.store_id == store_id)
+    rows = list(db.scalars(pur_stmt).all())
 
     built = _summarize_product_group(
         product=product,
@@ -299,13 +307,15 @@ def build_dashboard_overview(
     min_gap_pct: float = 2.0,
     min_gap_paise: int = 100,
     reference_date: Optional[date] = None,
+    store_id: Optional[int] = None,
 ) -> DashboardOverviewResponse:
     cutoff = (reference_date or _ist_today()) - timedelta(days=lookback_days)
 
     # Invoice counts
-    invoice_counts_rows = db.execute(
-        select(Invoice.status, func.count()).group_by(Invoice.status)
-    ).all()
+    inv_q = select(Invoice.status, func.count())
+    if store_id is not None:
+        inv_q = inv_q.where(Invoice.store_id == store_id)
+    invoice_counts_rows = db.execute(inv_q.group_by(Invoice.status)).all()
     status_map = {st: int(cnt) for st, cnt in invoice_counts_rows}
     total_invoices = sum(status_map.values())
     pending_review = status_map.get(InvoiceStatus.PENDING_REVIEW, 0)
@@ -313,26 +323,28 @@ def build_dashboard_overview(
         InvoiceStatus.APPROVED, 0
     )
 
-    active_suppliers_count = int(
-        db.scalar(select(func.count()).select_from(Supplier).where(Supplier.is_active.is_(True))) or 0
-    )
-    tracked_products_count = int(
-        db.scalar(select(func.count()).select_from(Product).where(Product.is_active.is_(True))) or 0
-    )
+    sup_q = select(func.count()).select_from(Supplier).where(Supplier.is_active.is_(True))
+    prod_q = select(func.count()).select_from(Product).where(Product.is_active.is_(True))
+    if store_id is not None:
+        sup_q = sup_q.where(Supplier.store_id == store_id)
+        prod_q = prod_q.where(Product.store_id == store_id)
+    active_suppliers_count = int(db.scalar(sup_q) or 0)
+    tracked_products_count = int(db.scalar(prod_q) or 0)
 
     # Verified purchases inside lookback window
-    window_purchases = list(
-        db.scalars(
-            select(Purchase)
-            .options(
-                selectinload(Purchase.product),
-                selectinload(Purchase.supplier),
-                selectinload(Purchase.invoice),
-            )
-            .where(Purchase.purchase_date >= cutoff)
-            .order_by(Purchase.purchase_date.asc(), Purchase.id.asc())
-        ).all()
+    wp_stmt = (
+        select(Purchase)
+        .options(
+            selectinload(Purchase.product),
+            selectinload(Purchase.supplier),
+            selectinload(Purchase.invoice),
+        )
+        .where(Purchase.purchase_date >= cutoff)
+        .order_by(Purchase.purchase_date.asc(), Purchase.id.asc())
     )
+    if store_id is not None:
+        wp_stmt = wp_stmt.where(Purchase.store_id == store_id)
+    window_purchases = list(db.scalars(wp_stmt).all())
 
     total_verified_paise = sum(p.net_amount_paise for p in window_purchases)
 
@@ -427,17 +439,19 @@ def build_business_forecast(
     *,
     lookback_days: int = 30,
     horizon_days: int = 30,
+    store_id: Optional[int] = None,
 ) -> dict[str, object]:
     """Project near-term wholesale spend & restock cadence strictly from verified purchases."""
     cutoff = _ist_today() - timedelta(days=lookback_days)
-    rows = list(
-        db.scalars(
-            select(Purchase)
-            .where(Purchase.purchase_date >= cutoff)
-            .options(selectinload(Purchase.product))
-            .order_by(Purchase.purchase_date.asc())
-        ).all()
+    f_stmt = (
+        select(Purchase)
+        .where(Purchase.purchase_date >= cutoff)
+        .options(selectinload(Purchase.product))
+        .order_by(Purchase.purchase_date.asc())
     )
+    if store_id is not None:
+        f_stmt = f_stmt.where(Purchase.store_id == store_id)
+    rows = list(db.scalars(f_stmt).all())
 
     total_spend_paise = sum(p.net_amount_paise for p in rows)
     daily_avg_paise = int(round(total_spend_paise / max(1, lookback_days)))

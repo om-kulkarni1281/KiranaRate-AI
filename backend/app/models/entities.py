@@ -19,6 +19,7 @@ from sqlalchemy import (
     Numeric,
     String,
     Text,
+    UniqueConstraint,
     text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -81,10 +82,26 @@ class NotificationFrequency(str, enum.Enum):
     DAILY_DIGEST = "DAILY_DIGEST"
 
 
+class Store(TimestampMixin, Base):
+    __tablename__ = "stores"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    owner_name: Mapped[str] = mapped_column(String(120), nullable=False)
+
+    users: Mapped[List["User"]] = relationship(back_populates="store")
+
+
 class User(TimestampMixin, Base):
     __tablename__ = "users"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    store_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("stores.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    owner_name: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     username: Mapped[str] = mapped_column(String(32), unique=True, nullable=False)
     email: Mapped[str] = mapped_column(String(254), unique=True, nullable=False)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -95,6 +112,8 @@ class User(TimestampMixin, Base):
     telegram_linked_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+
+    store: Mapped[Optional["Store"]] = relationship(back_populates="users")
 
     reviewed_invoices: Mapped[List["Invoice"]] = relationship(
         back_populates="reviewer",
@@ -115,8 +134,13 @@ class Supplier(TimestampMixin, Base):
     __tablename__ = "suppliers"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    store_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("stores.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
     name: Mapped[str] = mapped_column(String(160), nullable=False)
-    normalized_name: Mapped[str] = mapped_column(String(160), unique=True, nullable=False)
+    normalized_name: Mapped[str] = mapped_column(String(160), nullable=False)
     phone: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
     gstin: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
@@ -124,12 +148,21 @@ class Supplier(TimestampMixin, Base):
     invoices: Mapped[List["Invoice"]] = relationship(back_populates="supplier")
     purchases: Mapped[List["Purchase"]] = relationship(back_populates="supplier")
 
+    __table_args__ = (
+        UniqueConstraint("store_id", "normalized_name", name="uq_suppliers_store_norm_name"),
+    )
+
 
 class Product(TimestampMixin, Base):
     __tablename__ = "products"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    sku_code: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    store_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("stores.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    sku_code: Mapped[str] = mapped_column(String(64), nullable=False)
     name: Mapped[str] = mapped_column(String(180), nullable=False)
     normalized_name: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
     brand: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
@@ -146,8 +179,10 @@ class Product(TimestampMixin, Base):
 
     __table_args__ = (
         CheckConstraint("pack_value > 0", name="ck_products_pack_value_positive"),
+        UniqueConstraint("store_id", "sku_code", name="uq_products_store_sku"),
         Index(
             "uq_products_name_unit",
+            "store_id",
             "normalized_name",
             "canonical_unit_key",
             unique=True,
@@ -160,6 +195,11 @@ class Invoice(TimestampMixin, Base):
     __tablename__ = "invoices"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    store_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("stores.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
     invoice_uid: Mapped[str] = mapped_column(String(48), unique=True, nullable=False)
     source: Mapped[str] = mapped_column(String(24), default="WEB", nullable=False)
     source_ref: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
@@ -214,6 +254,7 @@ class Invoice(TimestampMixin, Base):
         Index("ix_invoices_status_created", "status", "created_at"),
         Index(
             "uq_invoices_active_sha256",
+            "store_id",
             "image_sha256",
             unique=True,
             sqlite_where=text("status != 'REJECTED'"),
@@ -276,6 +317,11 @@ class Purchase(TimestampMixin, Base):
     __tablename__ = "purchases"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    store_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("stores.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
     invoice_id: Mapped[int] = mapped_column(
         ForeignKey("invoices.id", ondelete="RESTRICT"),
         nullable=False,
@@ -322,6 +368,11 @@ class PriceAlert(TimestampMixin, Base):
     __tablename__ = "price_alerts"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    store_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("stores.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
     dedup_key: Mapped[str] = mapped_column(String(128), unique=True, nullable=False)
     alert_type: Mapped[str] = mapped_column(
         String(32),
@@ -377,6 +428,11 @@ class NotificationLog(TimestampMixin, Base):
     __tablename__ = "notification_logs"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    store_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("stores.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
     alert_id: Mapped[Optional[int]] = mapped_column(
         ForeignKey("price_alerts.id", ondelete="CASCADE"),
         nullable=True,

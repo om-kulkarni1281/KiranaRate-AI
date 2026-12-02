@@ -262,6 +262,7 @@ def enqueue_notifications_for_alerts(
             f"({_format_inr(alert.price_diff_paise)} / {alert.pct_diff:.2f}%)"
         )[:500]
         log_row = NotificationLog(
+            store_id=alert.store_id,
             alert_id=alert.id,
             event_type="PRICE_ALERT",
             channel="telegram",
@@ -515,6 +516,7 @@ def send_test_notification(
 
     with session_factory() as db:
         log_row = NotificationLog(
+            store_id=user.store_id,
             alert_id=None,
             event_type="TEST_NOTIFICATION",
             channel=provider.channel,

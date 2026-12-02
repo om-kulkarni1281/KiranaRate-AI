@@ -121,6 +121,8 @@ def list_products(
     _user: User = Depends(require_current_user),
 ) -> List[ProductManageOut]:
     stmt = select(Product).order_by(Product.name.asc())
+    if _user.store_id is not None:
+        stmt = stmt.where(Product.store_id == _user.store_id)
     if active_only:
         stmt = stmt.where(Product.is_active.is_(True))
     if category and category.strip() and category.upper() != "ALL":
@@ -145,19 +147,18 @@ def list_unmapped_raw_lines(
     _user: User = Depends(require_current_user),
 ) -> List[UnmappedRawLineOut]:
     """List raw extracted invoice descriptions awaiting product SKU mapping."""
-    rows = list(
-        db.scalars(
-            select(InvoiceLine)
-            .join(Invoice, InvoiceLine.invoice_id == Invoice.id)
-            .options(selectinload(InvoiceLine.invoice))
-            .where(
-                InvoiceLine.product_id.is_(None),
-                Invoice.status.in_([InvoiceStatus.PENDING_REVIEW, InvoiceStatus.QUEUED]),
-            )
-            .order_by(InvoiceLine.id.desc())
-            .limit(100)
-        ).all()
+    unmapped_stmt = (
+        select(InvoiceLine)
+        .join(Invoice, InvoiceLine.invoice_id == Invoice.id)
+        .options(selectinload(InvoiceLine.invoice))
+        .where(
+            InvoiceLine.product_id.is_(None),
+            Invoice.status.in_([InvoiceStatus.PENDING_REVIEW, InvoiceStatus.QUEUED]),
+        )
     )
+    if _user.store_id is not None:
+        unmapped_stmt = unmapped_stmt.where(Invoice.store_id == _user.store_id)
+    rows = list(db.scalars(unmapped_stmt.order_by(InvoiceLine.id.desc()).limit(100)).all())
     return [
         UnmappedRawLineOut(
             line_id=ln.id,
@@ -195,13 +196,14 @@ def create_product(
             detail=str(exc),
         ) from exc
 
-    # Prevent accidental duplicate product (same normalized name + canonical pack basis)
-    dup_name = db.scalar(
-        select(Product).where(
-            Product.normalized_name == norm_name,
-            Product.canonical_unit_key == canonical_unit_key,
-        )
-    )
+    # Prevent accidental duplicate product within this store (same normalized name + canonical pack basis)
+    dup_filters = [
+        Product.normalized_name == norm_name,
+        Product.canonical_unit_key == canonical_unit_key,
+    ]
+    if _user.store_id is not None:
+        dup_filters.append(Product.store_id == _user.store_id)
+    dup_name = db.scalar(select(Product).where(*dup_filters))
     if dup_name is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -213,6 +215,7 @@ def create_product(
     )
 
     product = Product(
+        store_id=_user.store_id,
         sku_code=sku_code,
         name=clean_name,
         normalized_name=norm_name,
@@ -249,7 +252,10 @@ def update_product(
     db: Session = Depends(get_db),
     _user: User = Depends(require_current_user),
 ) -> ProductManageOut:
-    product = db.scalar(select(Product).where(Product.id == product_id))
+    p_stmt = select(Product).where(Product.id == product_id)
+    if _user.store_id is not None:
+        p_stmt = p_stmt.where(Product.store_id == _user.store_id)
+    product = db.scalar(p_stmt)
     if product is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found.")
 
@@ -277,13 +283,14 @@ def update_product(
                 detail="Cannot change canonical pack unit after verified purchases exist; create a new SKU instead.",
             )
 
-    dup = db.scalar(
-        select(Product).where(
-            Product.id != product.id,
-            Product.normalized_name == new_norm_name,
-            Product.canonical_unit_key == new_canonical_key,
-        )
-    )
+    dup_filters = [
+        Product.id != product.id,
+        Product.normalized_name == new_norm_name,
+        Product.canonical_unit_key == new_canonical_key,
+    ]
+    if _user.store_id is not None:
+        dup_filters.append(Product.store_id == _user.store_id)
+    dup = db.scalar(select(Product).where(*dup_filters))
     if dup is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -329,20 +336,24 @@ def map_raw_lines_to_product(
     db: Session = Depends(get_db),
     _user: User = Depends(require_current_user),
 ) -> dict[str, int]:
-    product = db.scalar(select(Product).where(Product.id == product_id, Product.is_active.is_(True)))
+    mp_stmt = select(Product).where(Product.id == product_id, Product.is_active.is_(True))
+    if _user.store_id is not None:
+        mp_stmt = mp_stmt.where(Product.store_id == _user.store_id)
+    product = db.scalar(mp_stmt)
     if product is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Active product not found.")
 
-    lines = list(
-        db.scalars(
-            select(InvoiceLine)
-            .join(Invoice, InvoiceLine.invoice_id == Invoice.id)
-            .where(
-                InvoiceLine.id.in_(payload.line_ids),
-                Invoice.status.in_([InvoiceStatus.PENDING_REVIEW, InvoiceStatus.QUEUED]),
-            )
-        ).all()
+    ml_stmt = (
+        select(InvoiceLine)
+        .join(Invoice, InvoiceLine.invoice_id == Invoice.id)
+        .where(
+            InvoiceLine.id.in_(payload.line_ids),
+            Invoice.status.in_([InvoiceStatus.PENDING_REVIEW, InvoiceStatus.QUEUED]),
+        )
     )
+    if _user.store_id is not None:
+        ml_stmt = ml_stmt.where(Invoice.store_id == _user.store_id)
+    lines = list(db.scalars(ml_stmt).all())
     for ln in lines:
         ln.product_id = product.id
     db.commit()
@@ -413,6 +424,8 @@ def list_suppliers(
     _user: User = Depends(require_current_user),
 ) -> List[SupplierManageOut]:
     stmt = select(Supplier).order_by(Supplier.name.asc())
+    if _user.store_id is not None:
+        stmt = stmt.where(Supplier.store_id == _user.store_id)
     if active_only:
         stmt = stmt.where(Supplier.is_active.is_(True))
     if search and search.strip():
@@ -434,7 +447,10 @@ def get_supplier_detail(
     db: Session = Depends(get_db),
     _user: User = Depends(require_current_user),
 ) -> SupplierDetailOut:
-    supplier = db.scalar(select(Supplier).where(Supplier.id == supplier_id))
+    sup_stmt = select(Supplier).where(Supplier.id == supplier_id)
+    if _user.store_id is not None:
+        sup_stmt = sup_stmt.where(Supplier.store_id == _user.store_id)
+    supplier = db.scalar(sup_stmt)
     if supplier is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Supplier not found.")
 
@@ -495,11 +511,15 @@ def create_supplier(
 ) -> SupplierManageOut:
     clean_name = payload.name.strip()
     norm = normalize_supplier_name(clean_name)
-    existing = db.scalar(select(Supplier).where(Supplier.normalized_name == norm))
+    ex_stmt = select(Supplier).where(Supplier.normalized_name == norm)
+    if _user.store_id is not None:
+        ex_stmt = ex_stmt.where(Supplier.store_id == _user.store_id)
+    existing = db.scalar(ex_stmt)
     if existing is not None:
         return _build_supplier_out(db, [existing])[0]
 
     supplier = Supplier(
+        store_id=_user.store_id,
         name=clean_name,
         normalized_name=norm,
         phone=payload.phone.strip() if payload.phone else None,
@@ -523,16 +543,20 @@ def update_supplier(
     db: Session = Depends(get_db),
     _user: User = Depends(require_current_user),
 ) -> SupplierManageOut:
-    supplier = db.scalar(select(Supplier).where(Supplier.id == supplier_id))
+    sup_stmt = select(Supplier).where(Supplier.id == supplier_id)
+    if _user.store_id is not None:
+        sup_stmt = sup_stmt.where(Supplier.store_id == _user.store_id)
+    supplier = db.scalar(sup_stmt)
     if supplier is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Supplier not found.")
 
     if payload.name is not None:
         clean_name = payload.name.strip()
         norm = normalize_supplier_name(clean_name)
-        dup = db.scalar(
-            select(Supplier).where(Supplier.id != supplier.id, Supplier.normalized_name == norm)
-        )
+        dup_stmt = select(Supplier).where(Supplier.id != supplier.id, Supplier.normalized_name == norm)
+        if _user.store_id is not None:
+            dup_stmt = dup_stmt.where(Supplier.store_id == _user.store_id)
+        dup = db.scalar(dup_stmt)
         if dup is not None:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,

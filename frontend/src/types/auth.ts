@@ -1,5 +1,8 @@
 export interface User {
   id: number;
+  store_id?: number | null;
+  store_name?: string | null;
+  owner_name?: string | null;
   username: string;
   email: string;
   role: string;

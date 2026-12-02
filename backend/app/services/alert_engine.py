@@ -108,18 +108,21 @@ def evaluate_price_alerts_for_purchases(
             continue
 
         cutoff = trigger.purchase_date - timedelta(days=eff_lookback)
+        peer_filters = [
+            Purchase.product_id == trigger.product_id,
+            Purchase.canonical_unit_key == trigger.canonical_unit_key,
+            Purchase.is_comparable.is_(True),
+            Purchase.purchase_date >= cutoff,
+            Purchase.purchase_date <= trigger.purchase_date,
+            Purchase.id != trigger.id,
+        ]
+        if trigger.store_id is not None:
+            peer_filters.append(Purchase.store_id == trigger.store_id)
         peers = list(
             db.scalars(
                 select(Purchase)
                 .options(selectinload(Purchase.supplier))
-                .where(
-                    Purchase.product_id == trigger.product_id,
-                    Purchase.canonical_unit_key == trigger.canonical_unit_key,
-                    Purchase.is_comparable.is_(True),
-                    Purchase.purchase_date >= cutoff,
-                    Purchase.purchase_date <= trigger.purchase_date,
-                    Purchase.id != trigger.id,
-                )
+                .where(*peer_filters)
                 .order_by(Purchase.purchase_date.asc(), Purchase.id.asc())
             ).all()
         )
@@ -174,6 +177,7 @@ def evaluate_price_alerts_for_purchases(
                     created = _create_alert_if_unique(
                         db,
                         PriceAlert(
+                            store_id=trigger.store_id,
                             dedup_key=dedup_key,
                             alert_type=AlertTriggerType.SUPPLIER_GAP.value,
                             product_id=product.id,
@@ -238,6 +242,7 @@ def evaluate_price_alerts_for_purchases(
                     created = _create_alert_if_unique(
                         db,
                         PriceAlert(
+                            store_id=trigger.store_id,
                             dedup_key=dedup_key,
                             alert_type=trigger_type.value,
                             product_id=product.id,

@@ -6,6 +6,7 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { AppShell } from "@/components/layout/AppShell";
 import { AuthSetupPage } from "@/pages/AuthSetupPage";
 import { LoginPage } from "@/pages/LoginPage";
+import { RegisterPage } from "@/pages/RegisterPage";
 import { OverviewPage } from "@/pages/OverviewPage";
 import { InvoicesPage } from "@/pages/InvoicesPage";
 import { InvoiceReviewPage } from "@/pages/InvoiceReviewPage";
@@ -48,6 +49,7 @@ export function AppRoutes() {
     <Routes>
       <Route path="/setup" element={<AuthSetupPage />} />
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/register" element={<RegisterPage />} />
 
       {/* Phase 2A Visual Previews (isolated sample data) */}
       <Route path="/preview" element={<Navigate to="/preview/overview" replace />} />

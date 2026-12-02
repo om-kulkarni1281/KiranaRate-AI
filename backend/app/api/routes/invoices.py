@@ -174,8 +174,11 @@ def list_invoices(
     db: Session = Depends(get_db),
     _user: User = Depends(require_current_user),
 ) -> InvoiceListResponse:
-    # Aggregate counts per status across all invoices
-    raw_counts = db.execute(select(Invoice.status, func.count()).group_by(Invoice.status)).all()
+    # Aggregate counts per status across this store's invoices
+    count_q = select(Invoice.status, func.count())
+    if _user.store_id is not None:
+        count_q = count_q.where(Invoice.store_id == _user.store_id)
+    raw_counts = db.execute(count_q.group_by(Invoice.status)).all()
     counts: Dict[str, int] = {st.value: 0 for st in InvoiceStatus}
     total_all = 0
     for st, cnt in raw_counts:
@@ -188,6 +191,8 @@ def list_invoices(
         .options(selectinload(Invoice.supplier), selectinload(Invoice.lines))
         .order_by(Invoice.created_at.desc(), Invoice.id.desc())
     )
+    if _user.store_id is not None:
+        stmt = stmt.where(Invoice.store_id == _user.store_id)
 
     if status_filter and status_filter.upper() != "ALL":
         if status_filter.upper() == "PROCESSING":
@@ -256,6 +261,7 @@ async def upload_invoice(
         raw_bytes=raw_bytes,
         mime_type=mime_type,
         source="WEB",
+        store_id=_user.store_id,
     )
     _schedule_scan(request, background_tasks, invoice.id)
 
@@ -273,7 +279,7 @@ def get_invoice_detail(
     db: Session = Depends(get_db),
     _user: User = Depends(require_current_user),
 ) -> InvoiceDetailOut:
-    inv = db.scalar(
+    inv_stmt = (
         select(Invoice)
         .options(
             selectinload(Invoice.supplier),
@@ -281,9 +287,15 @@ def get_invoice_detail(
         )
         .where(Invoice.id == invoice_id)
     )
+    if _user.store_id is not None:
+        inv_stmt = inv_stmt.where(Invoice.store_id == _user.store_id)
+    inv = db.scalar(inv_stmt)
     if inv is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found.")
-    active_products = list(db.scalars(select(Product).where(Product.is_active.is_(True))).all())
+    prod_stmt = select(Product).where(Product.is_active.is_(True))
+    if _user.store_id is not None:
+        prod_stmt = prod_stmt.where(Product.store_id == _user.store_id)
+    active_products = list(db.scalars(prod_stmt).all())
     return _to_detail(inv, active_products, db=db)
 
 
@@ -294,7 +306,10 @@ def get_invoice_image(
     cfg: Settings = Depends(get_app_settings),
     _user: User = Depends(require_current_user),
 ) -> FileResponse:
-    inv = db.scalar(select(Invoice).where(Invoice.id == invoice_id))
+    img_stmt = select(Invoice).where(Invoice.id == invoice_id)
+    if _user.store_id is not None:
+        img_stmt = img_stmt.where(Invoice.store_id == _user.store_id)
+    inv = db.scalar(img_stmt)
     if inv is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found.")
 
@@ -315,6 +330,14 @@ def get_invoice_image(
     )
 
 
+def _ensure_invoice_owned(db: Session, invoice_id: int, store_id: Optional[int]) -> None:
+    stmt = select(Invoice.id).where(Invoice.id == invoice_id)
+    if store_id is not None:
+        stmt = stmt.where(Invoice.store_id == store_id)
+    if db.scalar(stmt) is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found.")
+
+
 @router.post(
     "/{invoice_id}/rescan",
     response_model=InvoiceSummaryOut,
@@ -327,6 +350,7 @@ def rescan_invoice(
     db: Session = Depends(get_db),
     _user: User = Depends(require_current_user),
 ) -> InvoiceSummaryOut:
+    _ensure_invoice_owned(db, invoice_id, _user.store_id)
     inv = db.scalar(
         select(Invoice)
         .options(selectinload(Invoice.supplier), selectinload(Invoice.lines))
@@ -359,8 +383,12 @@ def save_review(
     db: Session = Depends(get_db),
     _user: User = Depends(require_current_user),
 ) -> InvoiceDetailOut:
+    _ensure_invoice_owned(db, invoice_id, _user.store_id)
     updated = save_review_draft(db, invoice_id=invoice_id, payload=payload)
-    active_products = list(db.scalars(select(Product).where(Product.is_active.is_(True))).all())
+    prod_stmt = select(Product).where(Product.is_active.is_(True))
+    if _user.store_id is not None:
+        prod_stmt = prod_stmt.where(Product.store_id == _user.store_id)
+    active_products = list(db.scalars(prod_stmt).all())
     return _to_detail(updated, active_products, db=db)
 
 
@@ -378,6 +406,7 @@ def approve_invoice(
     cfg: Settings = Depends(get_app_settings),
     user: User = Depends(require_current_user),
 ) -> InvoiceDetailOut:
+    _ensure_invoice_owned(db, invoice_id, user.store_id)
     posted = approve_and_post_invoice(
         db,
         invoice_id=invoice_id,

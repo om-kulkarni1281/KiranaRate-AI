@@ -10,6 +10,9 @@ from pydantic import BaseModel, Field
 
 class UserOut(BaseModel):
     id: int
+    store_id: Optional[int] = None
+    store_name: Optional[str] = None
+    owner_name: Optional[str] = None
     username: str
     email: str
     role: str
@@ -29,6 +32,15 @@ class AuthStatusResponse(BaseModel):
 class SetupRequest(BaseModel):
     username: str = Field(..., min_length=3, max_length=32)
     email: str = Field(..., min_length=3, max_length=254)
+    password: str = Field(..., min_length=8, max_length=128)
+    confirm_password: str = Field(..., min_length=8, max_length=128)
+
+
+class RegisterRequest(BaseModel):
+    store_name: str = Field(..., min_length=2, max_length=120)
+    owner_name: str = Field(..., min_length=2, max_length=120)
+    email: str = Field(..., min_length=3, max_length=254)
+    username: str = Field(..., min_length=3, max_length=32)
     password: str = Field(..., min_length=8, max_length=128)
     confirm_password: str = Field(..., min_length=8, max_length=128)
 
