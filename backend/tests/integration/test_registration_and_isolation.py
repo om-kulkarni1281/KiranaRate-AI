@@ -235,3 +235,73 @@ def test_store_registration_validation_duplicates_and_isolation(client: TestClie
         ).status_code
         == 201
     )
+
+    # 7. Store alert/notification isolation: Store A's Telegram chat must not receive Store B's alerts
+    from app.core.config import Settings
+    from app.core.database import build_engine, build_session_factory
+    from app.models import NotificationLog, PriceAlert, Product, Purchase, Supplier
+    from app.services.notification_service import enqueue_notifications_for_alerts
+    from datetime import date
+    from decimal import Decimal
+
+    db_url = client.app.state.settings.v2_database_url  # type: ignore[attr-defined]
+    eng = build_engine(db_url)
+    SL = build_session_factory(eng)
+    with SL() as db:
+        u_a = db.scalar(select(User).where(User.username == "ramesh_k"))
+        u_b = db.scalar(select(User).where(User.username == "suresh_p"))
+        assert u_a is not None and u_b is not None
+        u_a.telegram_chat_id = "11111111"
+        p_b = db.scalar(select(Product).where(Product.store_id == u_b.store_id))
+        s_b = db.scalar(select(Supplier).where(Supplier.store_id == u_b.store_id))
+        inv_b_id = client.post(
+            "/api/v1/invoices/upload",
+            headers={"X-CSRF-Token": csrf_b},
+            files={"file": ("bill_b.png", _png_bytes((90, 90, 90)), "image/png")},
+        ).json()["id"]
+        pur_b = Purchase(
+            store_id=u_b.store_id,
+            invoice_id=inv_b_id,
+            invoice_line_id=1,
+            product_id=p_b.id,
+            supplier_id=s_b.id,
+            purchase_date=date(2026, 12, 1),
+            quantity=Decimal("1"),
+            unit="l",
+            normalized_quantity=Decimal("1000"),
+            net_amount_paise=15000,
+            normalized_unit_price_paise=15000,
+            canonical_unit_key="1000_ml",
+        )
+        # Attach a dummy InvoiceLine so FK on invoice_line_id is valid
+        from app.models import InvoiceLine
+        ln_b = InvoiceLine(invoice_id=inv_b_id, line_number=99, raw_product_name="Oil", product_id=p_b.id)
+        db.add(ln_b)
+        db.flush()
+        pur_b.invoice_line_id = ln_b.id
+        db.add(pur_b)
+        db.flush()
+        alert_b = PriceAlert(
+            store_id=u_b.store_id,
+            dedup_key=f"iso-test:{u_b.store_id}",
+            product_id=p_b.id,
+            trigger_purchase_id=pur_b.id,
+            high_supplier_id=s_b.id,
+            low_supplier_id=s_b.id,
+            canonical_unit_key="1000_ml",
+            high_unit_price_paise=15000,
+            low_unit_price_paise=13000,
+            price_diff_paise=2000,
+            pct_diff=Decimal("15.38"),
+            high_purchase_date=date(2026, 12, 1),
+            low_purchase_date=date(2026, 12, 1),
+            explanation="Isolation check",
+        )
+        db.add(alert_b)
+        db.commit()
+        logs = enqueue_notifications_for_alerts(
+            db, alert_ids=[alert_b.id], cfg=client.app.state.settings  # type: ignore[attr-defined]
+        )
+        # Store B has no Telegram chat linked -> Store A MUST NOT receive Store B's alert!
+        assert logs == []
+    eng.dispose()

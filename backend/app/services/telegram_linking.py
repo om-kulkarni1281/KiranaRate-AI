@@ -90,13 +90,14 @@ def get_or_create_preferences(
 def get_active_owner_and_preference(
     db: Session,
     cfg: Settings,
+    *,
+    store_id: Optional[int] = None,
 ) -> Optional[Tuple[User, NotificationPreference]]:
     """Return the active store owner account and ensure default preferences exist."""
-    user = db.scalar(
-        select(User)
-        .where(User.is_active.is_(True))
-        .order_by(User.id.asc())
-    )
+    stmt = select(User).where(User.is_active.is_(True))
+    if store_id is not None:
+        stmt = stmt.where(User.store_id == store_id)
+    user = db.scalar(stmt.order_by(User.id.asc()))
     if user is None:
         return None
     pref = get_or_create_preferences(db, user_id=user.id, cfg=cfg)

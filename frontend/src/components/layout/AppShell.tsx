@@ -203,9 +203,11 @@ export function AppShell() {
             {!collapsed && (
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[12px] font-medium text-slate-900">
-                  {user?.username ?? "Store Admin"}
+                  {user?.store_name || user?.username || "Store Admin"}
                 </p>
-                <p className="truncate text-[11px] text-slate-500">{user?.email ?? ""}</p>
+                <p className="truncate text-[11px] text-slate-500">
+                  {user?.store_name ? `@${user.username}` : (user?.email ?? "")}
+                </p>
               </div>
             )}
             {!collapsed && (

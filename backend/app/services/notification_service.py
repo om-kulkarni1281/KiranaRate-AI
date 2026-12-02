@@ -196,38 +196,9 @@ def enqueue_notifications_for_alerts(
     cfg: Settings,
     now_utc: Optional[datetime] = None,
 ) -> List[NotificationLog]:
-    """Queue idempotent NotificationLog entries for eligible price alerts."""
+    """Queue idempotent NotificationLog entries for eligible price alerts (scoped per store)."""
     if not alert_ids:
         return []
-
-    owner_bundle = get_active_owner_and_preference(db, cfg)
-    if owner_bundle is None:
-        return []
-    owner, pref = owner_bundle
-    if not pref.telegram_enabled or not (owner.telegram_chat_id or "").strip():
-        return []
-
-    preferred_cats = parse_categories_json(pref.preferred_categories_json)
-    ref_now = ensure_utc(now_utc or _utc_now())
-
-    # Daily rate cap per owner
-    local_day_start = datetime.combine(
-        ref_now.astimezone(_owner_zone(pref)).date(),
-        dt_time.min,
-        tzinfo=_owner_zone(pref),
-    ).astimezone(timezone.utc)
-    today_count = int(
-        db.scalar(
-            select(func.count())
-            .select_from(NotificationLog)
-            .where(
-                NotificationLog.event_type == "PRICE_ALERT",
-                NotificationLog.recipient == owner.telegram_chat_id.strip(),
-                NotificationLog.created_at >= local_day_start,
-            )
-        )
-        or 0
-    )
 
     alerts = list(
         db.scalars(
@@ -241,47 +212,81 @@ def enqueue_notifications_for_alerts(
             .order_by(PriceAlert.id.asc())
         ).all()
     )
+    if not alerts:
+        return []
 
+    ref_now = ensure_utc(now_utc or _utc_now())
     created_logs: List[NotificationLog] = []
-    recipient = owner.telegram_chat_id.strip()
-    scheduled_at = compute_initial_schedule_utc(ref_now, pref)
 
-    for alert in alerts:
-        if today_count >= pref.max_alerts_per_day:
-            break
-        if not _category_allowed(alert, preferred_cats):
+    alerts_by_store: Dict[Optional[int], List[PriceAlert]] = {}
+    for al in alerts:
+        alerts_by_store.setdefault(al.store_id, []).append(al)
+
+    for alert_store_id, store_alerts in alerts_by_store.items():
+        owner_bundle = get_active_owner_and_preference(db, cfg, store_id=alert_store_id)
+        if owner_bundle is None:
+            continue
+        owner, pref = owner_bundle
+        if not pref.telegram_enabled or not (owner.telegram_chat_id or "").strip():
             continue
 
-        dedup_key = f"telegram:alert:{alert.id}:user:{owner.id}"
-        if db.scalar(select(NotificationLog).where(NotificationLog.dedup_key == dedup_key)) is not None:
-            continue
-
-        preview = (
-            f"{alert.product.name} ({alert.product.pack_size_label}): "
-            f"{alert.high_supplier.name} vs {alert.low_supplier.name} "
-            f"({_format_inr(alert.price_diff_paise)} / {alert.pct_diff:.2f}%)"
-        )[:500]
-        log_row = NotificationLog(
-            store_id=alert.store_id,
-            alert_id=alert.id,
-            event_type="PRICE_ALERT",
-            channel="telegram",
-            recipient=recipient,
-            dedup_key=dedup_key,
-            status=NotificationStatus.PENDING,
-            attempt_count=0,
-            max_attempts=4,
-            next_retry_at=scheduled_at,
-            payload_preview=preview,
+        preferred_cats = parse_categories_json(pref.preferred_categories_json)
+        recipient = owner.telegram_chat_id.strip()
+        local_day_start = datetime.combine(
+            ref_now.astimezone(_owner_zone(pref)).date(),
+            dt_time.min,
+            tzinfo=_owner_zone(pref),
+        ).astimezone(timezone.utc)
+        today_count = int(
+            db.scalar(
+                select(func.count())
+                .select_from(NotificationLog)
+                .where(
+                    NotificationLog.event_type == "PRICE_ALERT",
+                    NotificationLog.recipient == recipient,
+                    NotificationLog.created_at >= local_day_start,
+                )
+            )
+            or 0
         )
-        try:
-            with db.begin_nested():
-                db.add(log_row)
-                db.flush()
-            created_logs.append(log_row)
-            today_count += 1
-        except IntegrityError:
-            continue
+        scheduled_at = compute_initial_schedule_utc(ref_now, pref)
+
+        for alert in store_alerts:
+            if today_count >= pref.max_alerts_per_day:
+                break
+            if not _category_allowed(alert, preferred_cats):
+                continue
+
+            dedup_key = f"telegram:alert:{alert.id}:user:{owner.id}"
+            if db.scalar(select(NotificationLog).where(NotificationLog.dedup_key == dedup_key)) is not None:
+                continue
+
+            preview = (
+                f"{alert.product.name} ({alert.product.pack_size_label}): "
+                f"{alert.high_supplier.name} vs {alert.low_supplier.name} "
+                f"({_format_inr(alert.price_diff_paise)} / {alert.pct_diff:.2f}%)"
+            )[:500]
+            log_row = NotificationLog(
+                store_id=alert.store_id,
+                alert_id=alert.id,
+                event_type="PRICE_ALERT",
+                channel="telegram",
+                recipient=recipient,
+                dedup_key=dedup_key,
+                status=NotificationStatus.PENDING,
+                attempt_count=0,
+                max_attempts=4,
+                next_retry_at=scheduled_at,
+                payload_preview=preview,
+            )
+            try:
+                with db.begin_nested():
+                    db.add(log_row)
+                    db.flush()
+                created_logs.append(log_row)
+                today_count += 1
+            except IntegrityError:
+                continue
 
     if created_logs:
         db.commit()

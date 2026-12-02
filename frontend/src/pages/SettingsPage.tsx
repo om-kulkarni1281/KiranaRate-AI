@@ -226,8 +226,10 @@ export function SettingsPage() {
             <div className="flex items-center gap-2">
               <ShieldCheck className="h-4 w-4 text-[#14532D]" />
               <div>
-                <CardTitle>Administrator Account</CardTitle>
-                <CardDescription>Single-store authenticated owner profile</CardDescription>
+                <CardTitle>Store Account</CardTitle>
+                <CardDescription>
+                  {user?.store_name ? `Workspace: ${user.store_name}` : "Authenticated store owner profile"}
+                </CardDescription>
               </div>
             </div>
             <StatusBadge tone="success" withDot>
