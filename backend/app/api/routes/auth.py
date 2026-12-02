@@ -26,6 +26,7 @@ from app.core.security import (
     verify_password,
 )
 from app.models import Store, User
+from app.services.audit_log import record_audit_event
 from app.schemas import (
     AuthStatusResponse,
     ChangePasswordRequest,
@@ -215,6 +216,15 @@ def register_store_owner(
         is_active=True,
     )
     db.add(user)
+    db.flush()
+    record_audit_event(
+        db,
+        event_type="store_registered",
+        user_id=user.id,
+        store_id=store.id,
+        request=request,
+        details={"username": norm_user, "store_name": store_name},
+    )
     db.commit()
     db.refresh(user)
 
@@ -257,12 +267,29 @@ def login(
     )
     if not user or not verify_password(payload.password, user.password_hash):
         login_lockout.record_failure(ident)
+        record_audit_event(
+            db,
+            event_type="login_failed",
+            user_id=user.id if user else None,
+            store_id=user.store_id if user else None,
+            request=request,
+            details={"identifier": ident[:64]},
+            commit=True,
+        )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid username/email or password.",
         )
 
     login_lockout.record_success(ident)
+    record_audit_event(
+        db,
+        event_type="login_success",
+        user_id=user.id,
+        store_id=user.store_id,
+        request=request,
+        commit=True,
+    )
     new_csrf = generate_csrf_token()
     request.session.clear()
     request.session["user_id"] = user.id
@@ -314,6 +341,13 @@ def change_password(
     current_user.password_hash = hash_password(payload.new_password)
     current_user.session_version = int(current_user.session_version) + 1
     db.add(current_user)
+    record_audit_event(
+        db,
+        event_type="password_changed",
+        user_id=current_user.id,
+        store_id=current_user.store_id,
+        request=request,
+    )
     db.commit()
     db.refresh(current_user)
 
@@ -333,6 +367,13 @@ def logout_all_sessions(
     """Increment session_version to invalidate every active session for this user."""
     current_user.session_version = int(current_user.session_version) + 1
     db.add(current_user)
+    record_audit_event(
+        db,
+        event_type="logout_all_sessions",
+        user_id=current_user.id,
+        store_id=current_user.store_id,
+        request=request,
+    )
     db.commit()
 
     new_csrf = generate_csrf_token()

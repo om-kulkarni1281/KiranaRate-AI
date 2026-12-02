@@ -277,3 +277,18 @@ def test_change_password_and_session_revocation(migrated_db_url: str, tmp_path: 
         lo = client_a.post("/api/v1/auth/logout-all", headers={"X-CSRF-Token": csrf_a})
         assert lo.status_code == 200
         assert client_a.get("/api/v1/auth/me").status_code == 401
+
+        # Re-login with new password and inspect security audit logs
+        csrf_a = _get_csrf(client_a)
+        li_new = client_a.post(
+            "/api/v1/auth/login",
+            headers={"X-CSRF-Token": csrf_a},
+            json={"identifier": "revadmin", "password": "NewStrongPassword456"},
+        )
+        assert li_new.status_code == 200
+        logs_res = client_a.get("/api/v1/system/audit-logs")
+        assert logs_res.status_code == 200
+        event_types = [item["event_type"] for item in logs_res.json()["items"]]
+        assert "login_success" in event_types
+        assert "password_changed" in event_types
+        assert "logout_all_sessions" in event_types

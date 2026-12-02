@@ -10,15 +10,23 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_app_settings, get_db, require_current_user
 from app.core.config import Settings
 from app.core.metrics import runtime_metrics
-from app.models import Invoice, InvoiceStatus, NotificationLog, NotificationStatus, User
+from app.models import (
+    Invoice,
+    InvoiceStatus,
+    NotificationLog,
+    NotificationStatus,
+    SecurityAuditLog,
+    User,
+)
 from app.schemas import HealthResponse
+from app.services.audit_log import record_audit_event
 from scripts.backup_db import backup_sqlite_database
 
 router = APIRouter(tags=["health"])
@@ -158,6 +166,8 @@ def system_metrics(
 
 @router.get("/api/v1/system/backup/download")
 def download_offmachine_backup(
+    request: Request,
+    db: Session = Depends(get_db),
     cfg: Settings = Depends(get_app_settings),
     _user: User = Depends(require_current_user),
 ) -> Response:
@@ -198,6 +208,15 @@ def download_offmachine_backup(
             for f in inv_files:
                 zf.write(f, arcname=f"invoices/{f.name}")
 
+    record_audit_event(
+        db,
+        event_type="backup_downloaded",
+        user_id=_user.id,
+        store_id=_user.store_id,
+        request=request,
+        details={"invoice_files_count": len(inv_files)},
+        commit=True,
+    )
     ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     return Response(
         content=buf.getvalue(),
@@ -226,3 +245,30 @@ def readiness_check(
         notification_provider=cfg.notification_provider,
         timestamp=datetime.now(timezone.utc),
     )
+
+
+@router.get("/api/v1/system/audit-logs")
+def list_security_audit_logs(
+    limit: int = Query(default=50, ge=1, le=200),
+    db: Session = Depends(get_db),
+    _user: User = Depends(require_current_user),
+) -> dict[str, object]:
+    """List recent security audit events scoped to the active store (or all stores for ADMIN)."""
+    stmt = select(SecurityAuditLog).order_by(SecurityAuditLog.id.desc()).limit(limit)
+    if _user.role != "ADMIN" and _user.store_id is not None:
+        stmt = stmt.where(SecurityAuditLog.store_id == _user.store_id)
+    rows = db.scalars(stmt).all()
+    return {
+        "items": [
+            {
+                "id": r.id,
+                "store_id": r.store_id,
+                "user_id": r.user_id,
+                "event_type": r.event_type,
+                "ip_address": r.ip_address,
+                "detail_json": r.detail_json,
+                "created_at": r.created_at.isoformat(),
+            }
+            for r in rows
+        ]
+    }
