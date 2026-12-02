@@ -470,3 +470,45 @@ def test_quiet_hours_preferences_backoff_retries_and_recovery(migrated_db_url: s
         assert len(provider.sent_messages) == 1
     finally:
         engine.dispose()
+
+
+def test_telegram_polling_links_valid_start_token_without_webhook(
+    migrated_db_url: str, tmp_path: Path
+) -> None:
+    from types import SimpleNamespace
+    from app.services.telegram_linking import poll_telegram_linking_updates_once
+
+    engine = build_engine(migrated_db_url)
+    SessionLocal = build_session_factory(engine)
+
+    with SessionLocal() as db:
+        owner = User(
+            username="poll_owner",
+            email="poll@kiranaiq.in",
+            password_hash="hash",
+            role="STORE_OWNER",
+            is_active=True,
+        )
+        db.add(owner)
+        db.commit()
+        db.refresh(owner)
+
+        raw_token, _ = issue_telegram_link_token(db, user_id=owner.id, ttl_minutes=15)
+
+        class FakeTelegramProvider:
+            def fetch_recent_start_updates(self):
+                return [
+                    SimpleNamespace(
+                        update_id=901,
+                        chat_id="55443322",
+                        username="kirana_live",
+                        text=f"/start {raw_token}",
+                    )
+                ]
+
+        linked = poll_telegram_linking_updates_once(db, provider=FakeTelegramProvider())
+        assert linked == 1
+        db.refresh(owner)
+        assert owner.telegram_chat_id == "55443322"
+        assert owner.telegram_username == "kirana_live"
+    engine.dispose()

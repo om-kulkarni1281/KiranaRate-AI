@@ -56,6 +56,7 @@ class Settings(BaseSettings):
     telegram_webhook_secret: str = ""
     telegram_timeout_seconds: int = 10
     telegram_link_ttl_minutes: int = 15
+    telegram_polling_enabled: bool = False
 
     # Procurement thresholds
     price_alert_lookback_days: int = 30

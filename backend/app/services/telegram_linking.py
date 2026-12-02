@@ -219,6 +219,32 @@ def consume_telegram_link_token(
     return True, "Telegram account linked successfully.", user
 
 
+def poll_telegram_linking_updates_once(
+    db: Session,
+    *,
+    provider: object,
+) -> int:
+    """Poll Telegram getUpdates via provider.fetch_recent_start_updates() and link valid /start tokens."""
+    fetch_fn = getattr(provider, "fetch_recent_start_updates", None)
+    if not callable(fetch_fn):
+        return 0
+    updates = fetch_fn()
+    linked_count = 0
+    for evt in updates:
+        token = extract_link_token_from_text(getattr(evt, "text", ""))
+        if not token:
+            continue
+        ok, _, linked_user = consume_telegram_link_token(
+            db,
+            raw_token=token,
+            chat_id=evt.chat_id,
+            username=evt.username,
+        )
+        if ok and linked_user is not None:
+            linked_count += 1
+    return linked_count
+
+
 def unlink_telegram_account(db: Session, *, user: User) -> User:
     user.telegram_chat_id = None
     user.telegram_username = None
