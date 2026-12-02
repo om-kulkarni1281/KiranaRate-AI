@@ -53,6 +53,8 @@ def test_detect_valid_image_mime_validation() -> None:
         detect_valid_image_mime(b"%PDF-1.4\ntruncated-without-eof")
     with pytest.raises(HTTPException):
         detect_valid_image_mime(b"%PDF-1.4\n/JavaScript (app.alert(1))\n%%EOF")
+    with pytest.raises(HTTPException):
+        detect_valid_image_mime(b"%PDF-1.4\n/JS (app.alert(1))\n%%EOF")
 
 
 def test_mock_and_gemini_extractor_preserve_nulls_and_raw_text(monkeypatch: pytest.MonkeyPatch) -> None:

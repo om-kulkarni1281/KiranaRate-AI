@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import re
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -38,7 +39,11 @@ def _validate_pdf_bytes(raw_bytes: bytes) -> str:
             detail="Uploaded PDF is truncated or corrupted.",
         )
     lowered = raw_bytes.lower()
-    if b"/javascript" in lowered or b"/launch" in lowered:
+    if (
+        b"/javascript" in lowered
+        or b"/launch" in lowered
+        or re.search(rb"/js(?:\s|\(|<|\[|/)", lowered) is not None
+    ):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="PDF files containing active scripts or launch actions are not allowed.",
@@ -85,7 +90,7 @@ def detect_valid_image_mime(raw_bytes: bytes) -> str:
         if fmt not in expected_formats:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail="Image binary contents do not match JPEG or PNG format.",
+                detail="Image binary contents do not match JPEG, PNG, or WEBP format.",
             )
     except HTTPException:
         raise

@@ -29,7 +29,7 @@ from app.services.invoice_intake import (
 )
 from app.services.notification_service import process_alerts_and_enqueue_after_posting
 from app.services.scan_worker import scan_invoice_by_id
-from app.services.sku_matcher import suggest_product_match
+from app.services.sku_matcher import build_sku_memory_lookup, suggest_product_match
 from app.services.verification import (
     approve_and_post_invoice,
     reject_invoice,
@@ -62,13 +62,26 @@ def _to_summary(inv: Invoice) -> InvoiceSummaryOut:
     )
 
 
-def _to_detail(inv: Invoice, active_products: list[Product]) -> InvoiceDetailOut:
+def _to_detail(
+    inv: Invoice,
+    active_products: list[Product],
+    db: Optional[Session] = None,
+) -> InvoiceDetailOut:
     tax_breakdown = None
     if inv.tax_breakdown_json:
         try:
             tax_breakdown = json.loads(inv.tax_breakdown_json)
         except ValueError:
             tax_breakdown = None
+
+    supplier_memory = None
+    global_memory = None
+    if db is not None:
+        supplier_memory, global_memory = build_sku_memory_lookup(
+            db,
+            supplier_id=inv.supplier_id,
+            active_product_ids={p.id for p in active_products},
+        )
 
     lines_out = []
     for ln in sorted(inv.lines, key=lambda l: l.line_number):
@@ -80,6 +93,8 @@ def _to_detail(inv: Invoice, active_products: list[Product]) -> InvoiceDetailOut
                 raw_name=ln.raw_product_name,
                 raw_pack_size=ln.raw_pack_size,
                 products=active_products,
+                supplier_memory=supplier_memory,
+                global_memory=global_memory,
             )
             if match is not None:
                 confidence = match[1]
@@ -269,7 +284,7 @@ def get_invoice_detail(
     if inv is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found.")
     active_products = list(db.scalars(select(Product).where(Product.is_active.is_(True))).all())
-    return _to_detail(inv, active_products)
+    return _to_detail(inv, active_products, db=db)
 
 
 @router.get("/{invoice_id}/image")
@@ -346,7 +361,7 @@ def save_review(
 ) -> InvoiceDetailOut:
     updated = save_review_draft(db, invoice_id=invoice_id, payload=payload)
     active_products = list(db.scalars(select(Product).where(Product.is_active.is_(True))).all())
-    return _to_detail(updated, active_products)
+    return _to_detail(updated, active_products, db=db)
 
 
 @router.post(
