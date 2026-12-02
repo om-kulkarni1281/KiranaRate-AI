@@ -92,6 +92,12 @@ def test_mock_and_gemini_extractor_preserve_nulls_and_raw_text(monkeypatch: pyte
     assert gemini_res.lines[0].discount is None
     assert gemini_res.lines[0].product_name == "TATA SALT 1KG PKT"
 
+    # Gemini REST response_schema rejects additionalProperties (e.g. Dict[str, Any])
+    from app.providers.ai.gemini import _GeminiInvoiceSchema
+    import json
+
+    assert "additionalProperties" not in json.dumps(_GeminiInvoiceSchema.model_json_schema())
+
 
 def test_duplicate_sha256_detection_and_rejected_reupload(migrated_db_url: str, tmp_path: Path) -> None:
     engine = build_engine(migrated_db_url)

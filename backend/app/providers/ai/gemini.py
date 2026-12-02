@@ -2,11 +2,37 @@
 
 from __future__ import annotations
 
+from datetime import date
+from decimal import Decimal
+from typing import List, Optional
+
 from google import genai
 from google.genai import errors, types
+from pydantic import BaseModel, Field
 
 from app.providers.ai.base import ExtractionError
-from app.schemas.invoices import ExtractedInvoiceData
+from app.schemas.invoices import ExtractedInvoiceData, ExtractedLineItemData
+
+
+class _GeminiTaxBreakdown(BaseModel):
+    cgst: Optional[float] = None
+    sgst: Optional[float] = None
+    igst: Optional[float] = None
+    cess: Optional[float] = None
+
+
+class _GeminiInvoiceSchema(BaseModel):
+    """Gemini-compatible structured output schema without untyped map fields."""
+
+    supplier_name: Optional[str] = Field(default=None, max_length=180)
+    invoice_number: Optional[str] = Field(default=None, max_length=80)
+    invoice_date: Optional[date] = Field(default=None)
+    currency: str = Field(default="INR", max_length=8)
+    subtotal: Optional[Decimal] = Field(default=None)
+    tax_amount: Optional[Decimal] = Field(default=None)
+    total_amount: Optional[Decimal] = Field(default=None)
+    tax_breakdown: Optional[_GeminiTaxBreakdown] = Field(default=None)
+    lines: List[ExtractedLineItemData] = Field(default_factory=list)
 
 _SYSTEM_PROMPT = """You are a precise retail accounting OCR assistant for Indian kirana store wholesale invoices.
 Extract invoice header details and line items accurately into the required JSON schema.
@@ -50,7 +76,7 @@ class GeminiInvoiceExtractor:
                 config=types.GenerateContentConfig(
                     system_instruction=_SYSTEM_PROMPT,
                     response_mime_type="application/json",
-                    response_schema=ExtractedInvoiceData,
+                    response_schema=_GeminiInvoiceSchema,
                     temperature=0.0,
                 ),
             )
@@ -69,7 +95,22 @@ class GeminiInvoiceExtractor:
             raise ExtractionError("Gemini returned an empty extraction response.", retryable=True)
 
         try:
-            return ExtractedInvoiceData.model_validate_json(raw_text)
+            parsed = _GeminiInvoiceSchema.model_validate_json(raw_text)
+            breakdown = None
+            if parsed.tax_breakdown is not None:
+                non_null = {k: v for k, v in parsed.tax_breakdown.model_dump().items() if v is not None}
+                breakdown = non_null or None
+            return ExtractedInvoiceData(
+                supplier_name=parsed.supplier_name,
+                invoice_number=parsed.invoice_number,
+                invoice_date=parsed.invoice_date,
+                currency=parsed.currency,
+                subtotal=parsed.subtotal,
+                tax_amount=parsed.tax_amount,
+                total_amount=parsed.total_amount,
+                tax_breakdown=breakdown,
+                lines=parsed.lines,
+            )
         except Exception as exc:
             raise ExtractionError(
                 "Gemini output failed structured schema validation.",

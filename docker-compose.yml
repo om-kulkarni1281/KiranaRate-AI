@@ -61,8 +61,6 @@ services:
       - "14"
       - --interval
       - "21600"
-    healthcheck:
-      disable: true
     restart: unless-stopped
 
 volumes:
