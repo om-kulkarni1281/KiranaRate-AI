@@ -73,7 +73,7 @@ def _to_detail(inv: Invoice, active_products: list[Product]) -> InvoiceDetailOut
     lines_out = []
     for ln in sorted(inv.lines, key=lambda l: l.line_number):
         confidence: Optional[int] = None
-        if ln.product is not None:
+        if ln.is_verified and ln.product is not None:
             confidence = 100
         else:
             match = suggest_product_match(
@@ -83,6 +83,8 @@ def _to_detail(inv: Invoice, active_products: list[Product]) -> InvoiceDetailOut
             )
             if match is not None:
                 confidence = match[1]
+            elif ln.product is not None:
+                confidence = 85
 
         lines_out.append(
             InvoiceLineOut(

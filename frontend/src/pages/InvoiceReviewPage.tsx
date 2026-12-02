@@ -228,6 +228,33 @@ export function InvoiceReviewPage() {
       (taxPaise > 0 && linesSumPaise + taxPaise === targetTotalPaise));
 
   const verifiedCount = lines.filter((l) => l.isVerified && l.productId !== null).length;
+  const highConfidenceReadyCount = lines.filter(
+    (l) =>
+      !l.isVerified &&
+      l.productId !== null &&
+      l.confidence !== null &&
+      l.confidence >= 85 &&
+      l.quantity.trim() !== "" &&
+      l.unit.trim() !== "" &&
+      (inputToPaise(l.lineTotalInr) ?? 0) > 0,
+  ).length;
+
+  function verifyHighConfidenceLines() {
+    setLines((prev) =>
+      prev.map((ln) =>
+        !ln.isVerified &&
+        ln.productId !== null &&
+        ln.confidence !== null &&
+        ln.confidence >= 85 &&
+        ln.quantity.trim() !== "" &&
+        ln.unit.trim() !== "" &&
+        (inputToPaise(ln.lineTotalInr) ?? 0) > 0
+          ? { ...ln, isVerified: true }
+          : ln,
+      ),
+    );
+    setStatusNotice("High-confidence rows marked verified. Confirm totals before approving.");
+  }
 
   function updateLine(index: number, patch: Partial<EditableLine>) {
     setLines((prev) => prev.map((ln, idx) => (idx === index ? { ...ln, ...patch } : ln)));
@@ -590,7 +617,17 @@ export function InvoiceReviewPage() {
                 </p>
               </div>
               {isEditable && (
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {highConfidenceReadyCount > 0 && (
+                    <Button
+                      variant="outline"
+                      className="h-8 border-[#14532D]/30 px-2.5 text-xs text-[#14532D] hover:bg-[#14532D]/5"
+                      onClick={verifyHighConfidenceLines}
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      Verify High-Confidence ({highConfidenceReadyCount})
+                    </Button>
+                  )}
                   <Button
                     variant="outline"
                     className="h-8 px-2.5 text-xs"
