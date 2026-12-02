@@ -16,7 +16,11 @@ from app.core.metrics import runtime_metrics
 from app.models import Invoice, InvoiceLine, InvoiceStatus, Product, Supplier
 from app.providers.ai import ExtractionError, InvoiceExtractor, decimal_to_paise
 from app.services.invoice_intake import resolve_stored_image_path
-from app.services.sku_matcher import normalize_supplier_name, suggest_product_match
+from app.services.sku_matcher import (
+    build_sku_memory_lookup,
+    normalize_supplier_name,
+    suggest_product_match,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -149,6 +153,11 @@ def scan_invoice_by_id(
         active_products = list(
             db.scalars(select(Product).where(Product.is_active.is_(True))).all()
         )
+        supplier_memory, global_memory = build_sku_memory_lookup(
+            db,
+            supplier_id=matched_supplier_id,
+            active_product_ids={p.id for p in active_products},
+        )
 
         # Replace any prior draft lines on rescan
         db.execute(delete(InvoiceLine).where(InvoiceLine.invoice_id == invoice.id))
@@ -174,6 +183,8 @@ def scan_invoice_by_id(
                 raw_name=line.product_name,
                 raw_pack_size=line.pack_size,
                 products=active_products,
+                supplier_memory=supplier_memory,
+                global_memory=global_memory,
             )
             matched_product_id = match[0].id if match else None
             rate_paise = decimal_to_paise(line.printed_rate)
