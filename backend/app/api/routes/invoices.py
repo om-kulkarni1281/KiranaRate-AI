@@ -345,6 +345,11 @@ def get_invoice_image(
         media_type=inv.mime_type,
         headers={
             "X-Content-Type-Options": "nosniff",
+            "X-Frame-Options": "SAMEORIGIN",
+            "Content-Security-Policy": (
+                "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; "
+                "img-src 'self' blob: data:; object-src 'self'; frame-ancestors 'self'"
+            ),
             "Cache-Control": "private, max-age=300",
         },
     )

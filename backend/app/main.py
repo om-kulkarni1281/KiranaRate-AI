@@ -44,6 +44,14 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.headers.setdefault(
+            "Permissions-Policy",
+            "camera=(self), microphone=(), geolocation=(), payment=()",
+        )
+        response.headers.setdefault(
+            "Content-Security-Policy",
+            "default-src 'none'; frame-ancestors 'none'",
+        )
         response.headers["X-Response-Time-Ms"] = f"{duration_ms:.2f}"
         if duration_ms > 1000.0:
             logger.warning("Slow request %s %s took %.1fms (status=%s)", request.method, request.url.path, duration_ms, response.status_code)

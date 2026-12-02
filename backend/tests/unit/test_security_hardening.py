@@ -136,3 +136,17 @@ def test_cors_origins_parses_comma_separated_env(monkeypatch: pytest.MonkeyPatch
         v2_storage_dir=str(tmp_path / "storage"),
     )
     assert cfg.cors_origins == ["http://localhost:8080", "http://127.0.0.1:8080"]
+
+
+def test_security_headers_csp_and_permissions_policy(tmp_path: Path) -> None:
+    cfg = Settings(
+        v2_database_url=f"sqlite:///{(tmp_path / 'headers.db').as_posix()}",
+        v2_storage_dir=str(tmp_path / "storage"),
+    )
+    app = create_app(custom_settings=cfg)
+    with TestClient(app) as client:
+        resp = client.get("/health")
+        assert resp.status_code == 200
+        assert "default-src 'none'" in resp.headers.get("Content-Security-Policy", "")
+        assert "camera=(self)" in resp.headers.get("Permissions-Policy", "")
+        assert resp.headers.get("X-Frame-Options") == "DENY"
