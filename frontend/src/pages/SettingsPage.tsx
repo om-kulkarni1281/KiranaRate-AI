@@ -636,12 +636,14 @@ export function SettingsPage() {
             </CardDescription>
           </div>
           <div className="flex items-center gap-2">
-            <a
-              href="/api/v1/system/backup/download"
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-            >
-              Download Backup (.zip)
-            </a>
+            {user?.role === "ADMIN" && (
+              <a
+                href="/api/v1/system/backup/download"
+                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Download Backup (.zip)
+              </a>
+            )}
             <Button
               type="button"
               variant="outline"

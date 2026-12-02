@@ -83,3 +83,53 @@ def test_offmachine_backup_zip_download_requires_auth_and_contains_snapshot(
         assert "manifest.json" in names
         manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
         assert manifest["db_integrity"] == "ok"
+
+
+def test_store_owner_cannot_download_full_system_backup_and_metrics_are_scoped(
+    client: TestClient,
+) -> None:
+    csrf = client.get("/api/v1/auth/status").json()["csrf_token"]
+    su = client.post(
+        "/api/v1/auth/setup",
+        headers={"X-CSRF-Token": csrf},
+        json={
+            "username": "primaryadmin",
+            "email": "primary@kiranaiq.in",
+            "password": "StrongPassword123",
+            "confirm_password": "StrongPassword123",
+        },
+    )
+    assert su.status_code == 201
+
+    csrf = client.get("/api/v1/auth/status").json()["csrf_token"]
+    reg = client.post(
+        "/api/v1/auth/register",
+        headers={"X-CSRF-Token": csrf},
+        json={
+            "store_name": "Secondary Store",
+            "owner_name": "Ramesh",
+            "email": "ramesh@secondary.in",
+            "username": "rameshstore",
+            "password": "StrongPassword123",
+            "confirm_password": "StrongPassword123",
+        },
+    )
+    assert reg.status_code == 201
+
+    csrf = client.get("/api/v1/auth/status").json()["csrf_token"]
+    li = client.post(
+        "/api/v1/auth/login",
+        headers={"X-CSRF-Token": csrf},
+        json={"identifier": "rameshstore", "password": "StrongPassword123"},
+    )
+    assert li.status_code == 200
+
+    res = client.get("/api/v1/system/backup/download")
+    assert res.status_code == 403
+
+    metrics = client.get("/api/v1/system/metrics")
+    assert metrics.status_code == 200
+    body = metrics.json()
+    assert body["database"]["db_size_bytes"] == 0
+    assert body["storage"]["backup_files_count"] == 0
+    assert body["storage"]["invoice_files_count"] == 0
