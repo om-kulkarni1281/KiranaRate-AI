@@ -93,6 +93,7 @@ class InvoiceDetailOut(InvoiceSummaryOut):
     reviewed_by: Optional[int]
     reviewed_at: Optional[datetime]
     rejection_reason: Optional[str]
+    duplicate_posted_invoice_uid: Optional[str] = None
     lines: List[InvoiceLineOut] = Field(default_factory=list)
 
 

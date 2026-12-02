@@ -260,6 +260,24 @@ export function InvoiceReviewPage() {
     setLines((prev) => prev.map((ln, idx) => (idx === index ? { ...ln, ...patch } : ln)));
   }
 
+  function reconcileLineTotals() {
+    if (targetTotalPaise === null || linesSumPaise <= 0 || lines.length === 0) return;
+    const targetLinesPaise = Math.max(0, targetTotalPaise - taxPaise);
+    const ratio = targetLinesPaise / linesSumPaise;
+    let allocated = 0;
+    const nextLines = lines.map((ln, idx) => {
+      const cur = inputToPaise(ln.lineTotalInr) ?? 0;
+      const nextPaise =
+        idx === lines.length - 1
+          ? Math.max(0, targetLinesPaise - allocated)
+          : Math.max(0, Math.round(cur * ratio));
+      allocated += nextPaise;
+      return { ...ln, lineTotalInr: (nextPaise / 100).toFixed(2) };
+    });
+    setLines(nextLines);
+    setStatusNotice("Line totals proportionally reconciled to match invoice grand total.");
+  }
+
   function addManualLine() {
     setLines((prev) => [
       ...prev,
@@ -391,8 +409,31 @@ export function InvoiceReviewPage() {
             )}
             {isBalanced ? "Total Balanced" : "Total Mismatch"}
           </span>
+          {isEditable && !isBalanced && targetTotalPaise !== null && linesSumPaise > 0 && (
+            <button
+              type="button"
+              onClick={reconcileLineTotals}
+              className="rounded border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800 hover:bg-amber-100"
+            >
+              Reconcile Totals
+            </button>
+          )}
         </div>
       </div>
+
+      {isEditable && invoice.duplicate_posted_invoice_uid && (
+        <div
+          role="alert"
+          className="flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-900"
+        >
+          <AlertCircle className="h-4 w-4 shrink-0 text-amber-700" />
+          <span>
+            Duplicate Bill Warning: Posted invoice{" "}
+            <strong className="font-mono">{invoice.duplicate_posted_invoice_uid}</strong> already
+            exists for this supplier, invoice number, and date.
+          </span>
+        </div>
+      )}
 
       {/* Two-Panel Workspace */}
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">

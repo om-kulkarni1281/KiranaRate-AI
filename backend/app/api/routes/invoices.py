@@ -125,6 +125,25 @@ def _to_detail(
             )
         )
 
+    duplicate_uid: Optional[str] = None
+    if (
+        db is not None
+        and inv.supplier_id is not None
+        and inv.invoice_number
+        and inv.invoice_date is not None
+        and inv.status not in (InvoiceStatus.POSTED, InvoiceStatus.APPROVED)
+    ):
+        dup_stmt = select(Invoice.invoice_uid).where(
+            Invoice.id != inv.id,
+            Invoice.status.in_([InvoiceStatus.POSTED, InvoiceStatus.APPROVED]),
+            Invoice.supplier_id == inv.supplier_id,
+            Invoice.invoice_number == inv.invoice_number,
+            Invoice.invoice_date == inv.invoice_date,
+        )
+        if inv.store_id is not None:
+            dup_stmt = dup_stmt.where(Invoice.store_id == inv.store_id)
+        duplicate_uid = db.scalar(dup_stmt)
+
     return InvoiceDetailOut(
         id=inv.id,
         invoice_uid=inv.invoice_uid,
@@ -148,6 +167,7 @@ def _to_detail(
         reviewed_by=inv.reviewed_by,
         reviewed_at=inv.reviewed_at,
         rejection_reason=inv.rejection_reason,
+        duplicate_posted_invoice_uid=duplicate_uid,
         created_at=inv.created_at,
         updated_at=inv.updated_at,
         lines=lines_out,

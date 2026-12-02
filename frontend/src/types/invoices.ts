@@ -57,6 +57,7 @@ export interface InvoiceDetail extends InvoiceSummary {
   reviewed_by: number | null;
   reviewed_at: string | null;
   rejection_reason: string | null;
+  duplicate_posted_invoice_uid?: string | null;
   lines: InvoiceLine[];
 }
 
