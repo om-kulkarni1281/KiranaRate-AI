@@ -1,0 +1,67 @@
+"""Tests for off-machine backup mirroring (with SHA-256) and authenticated ZIP download."""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import zipfile
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from scripts.backup_db import backup_sqlite_database, mirror_backup_file
+
+
+def test_mirror_backup_file_writes_sha256_and_enforces_retention(
+    migrated_db_url: str, tmp_path: Path
+) -> None:
+    db_file = Path(migrated_db_url.removeprefix("sqlite:///"))
+    local_dir = tmp_path / "backups"
+    mirror_dir = tmp_path / "offsite_drive"
+
+    snap = backup_sqlite_database(db_file, local_dir, keep_last=5)
+    mirrored = mirror_backup_file(snap, mirror_dir, keep_last=2)
+
+    assert mirrored.is_file()
+    sha_file = Path(f"{mirrored}.sha256")
+    assert sha_file.is_file()
+    expected_hash = hashlib.sha256(mirrored.read_bytes()).hexdigest()
+    assert expected_hash in sha_file.read_text(encoding="utf-8")
+
+
+def test_offmachine_backup_zip_download_requires_auth_and_contains_snapshot(
+    client: TestClient,
+) -> None:
+    assert client.get("/api/v1/system/backup/download").status_code == 401
+
+    csrf = client.get("/api/v1/auth/status").json()["csrf_token"]
+    su = client.post(
+        "/api/v1/auth/setup",
+        headers={"X-CSRF-Token": csrf},
+        json={
+            "username": "backupadmin",
+            "email": "backup@kiranaiq.in",
+            "password": "StrongPassword123",
+            "confirm_password": "StrongPassword123",
+        },
+    )
+    assert su.status_code == 201
+    csrf = client.get("/api/v1/auth/status").json()["csrf_token"]
+    li = client.post(
+        "/api/v1/auth/login",
+        headers={"X-CSRF-Token": csrf},
+        json={"identifier": "backupadmin", "password": "StrongPassword123"},
+    )
+    assert li.status_code == 200
+
+    res = client.get("/api/v1/system/backup/download")
+    assert res.status_code == 200
+    assert res.headers["content-type"] == "application/zip"
+
+    with zipfile.ZipFile(io.BytesIO(res.content), mode="r") as zf:
+        names = set(zf.namelist())
+        assert "kiranaiq_v2_snapshot.db" in names
+        assert "manifest.json" in names
+        manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
+        assert manifest["db_integrity"] == "ok"

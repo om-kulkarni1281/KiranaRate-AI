@@ -633,16 +633,24 @@ export function SettingsPage() {
               Live API latency, Gemini extraction health, worker queues, storage usage, and latest backup status.
             </CardDescription>
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => metricsQuery.refetch()}
-            disabled={metricsQuery.isFetching}
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-            Refresh
-          </Button>
+          <div className="flex items-center gap-2">
+            <a
+              href="/api/v1/system/backup/download"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Download Backup (.zip)
+            </a>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => metricsQuery.refetch()}
+              disabled={metricsQuery.isFetching}
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Refresh
+            </Button>
+          </div>
         </CardHeader>
         <CardContent>
           {metricsQuery.data?.api && metricsQuery.data?.ai && metricsQuery.data?.queues && metricsQuery.data?.database && metricsQuery.data?.storage ? (

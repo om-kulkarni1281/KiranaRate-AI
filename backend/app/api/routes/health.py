@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import io
+import json
+import tempfile
+import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
@@ -15,6 +19,7 @@ from app.core.config import Settings
 from app.core.metrics import runtime_metrics
 from app.models import Invoice, InvoiceStatus, NotificationLog, NotificationStatus, User
 from app.schemas import HealthResponse
+from scripts.backup_db import backup_sqlite_database
 
 router = APIRouter(tags=["health"])
 
@@ -126,6 +131,52 @@ def system_metrics(
     }
 
 
+@router.get("/api/v1/system/backup/download")
+def download_offmachine_backup(
+    cfg: Settings = Depends(get_app_settings),
+    _user: User = Depends(require_current_user),
+) -> Response:
+    """Create a WAL-safe verified SQLite + invoice vault ZIP archive for off-machine storage."""
+    if not cfg.v2_database_url.startswith("sqlite:///") or ":memory:" in cfg.v2_database_url:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="On-demand SQLite snapshot download is only supported for file-backed SQLite databases.",
+        )
+
+    db_file = Path(cfg.v2_database_url.removeprefix("sqlite:///")).resolve()
+    if not db_file.is_file():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Database file not found.",
+        )
+
+    buf = io.BytesIO()
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        snap = backup_sqlite_database(db_file, Path(tmp_dir), keep_last=1)
+        inv_files = [p for p in cfg.storage_path.iterdir() if p.is_file()] if cfg.storage_path.is_dir() else []
+        manifest = {
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "app": cfg.app_name,
+            "environment": cfg.app_env,
+            "db_integrity": "ok",
+            "invoice_files_count": len(inv_files),
+        }
+        with zipfile.ZipFile(buf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
+            zf.write(snap, arcname="kiranaiq_v2_snapshot.db")
+            zf.writestr("manifest.json", json.dumps(manifest, indent=2))
+            for f in inv_files:
+                zf.write(f, arcname=f"invoices/{f.name}")
+
+    ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="kiranaiq_v2_backup_{ts}.zip"'
+        },
+    )
+
+
 @router.get("/ready", response_model=HealthResponse)
 def readiness_check(
     response: Response,
@@ -227,3 +278,49 @@ def system_metrics(
             "failed_notifications": failed_notifications,
         },
     }
+
+
+@router.get("/api/v1/system/backup/download")
+def download_offmachine_backup(
+    cfg: Settings = Depends(get_app_settings),
+    _user: User = Depends(require_current_user),
+) -> Response:
+    """Create a WAL-safe verified SQLite + invoice vault ZIP archive for off-machine storage."""
+    if not cfg.v2_database_url.startswith("sqlite:///") or ":memory:" in cfg.v2_database_url:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="On-demand SQLite snapshot download is only supported for file-backed SQLite databases.",
+        )
+
+    db_file = Path(cfg.v2_database_url.removeprefix("sqlite:///")).resolve()
+    if not db_file.is_file():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Database file not found.",
+        )
+
+    buf = io.BytesIO()
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        snap = backup_sqlite_database(db_file, Path(tmp_dir), keep_last=1)
+        inv_files = [p for p in cfg.storage_path.iterdir() if p.is_file()] if cfg.storage_path.is_dir() else []
+        manifest = {
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "app": cfg.app_name,
+            "environment": cfg.app_env,
+            "db_integrity": "ok",
+            "invoice_files_count": len(inv_files),
+        }
+        with zipfile.ZipFile(buf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
+            zf.write(snap, arcname="kiranaiq_v2_snapshot.db")
+            zf.writestr("manifest.json", json.dumps(manifest, indent=2))
+            for f in inv_files:
+                zf.write(f, arcname=f"invoices/{f.name}")
+
+    ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="kiranaiq_v2_backup_{ts}.zip"'
+        },
+    )
