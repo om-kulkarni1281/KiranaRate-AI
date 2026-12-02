@@ -1,7 +1,8 @@
 import React, { useState } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
-import { Store, Eye, EyeOff } from "lucide-react";
+import { ArrowRight, Eye, EyeOff, Loader2 } from "lucide-react";
 import { useAuth } from "@/app/AuthContext";
+import { AuthLayout } from "@/components/auth/AuthLayout";
 import { authApi } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -38,86 +39,101 @@ export function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background p-6">
-      <div className="w-full max-w-md rounded-lg border bg-card p-8 shadow-sm">
-        <div className="mb-6 flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-md bg-primary text-primary-foreground">
-            <Store className="h-5 w-5" />
-          </div>
-          <div>
-            <h1 className="text-lg font-semibold tracking-tight">Sign in to KiranaIQ</h1>
-            <p className="text-xs text-muted-foreground">Retail Procurement Intelligence</p>
+    <AuthLayout>
+      <div className="mb-6">
+        <h2 className="text-xl font-semibold tracking-tight text-slate-900">Welcome back</h2>
+        <p className="mt-1 text-sm text-slate-500">
+          Sign in to KiranaIQ to manage your store procurement.
+        </p>
+      </div>
+
+      {registeredMessage && (
+        <div
+          role="status"
+          className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-900"
+        >
+          {registeredMessage}
+        </div>
+      )}
+
+      {error && (
+        <div
+          role="alert"
+          className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-800"
+        >
+          {error}
+        </div>
+      )}
+
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="space-y-1.5">
+          <label htmlFor="login-identifier" className="text-sm font-medium text-slate-700">
+            Username or Email
+          </label>
+          <Input
+            id="login-identifier"
+            className="h-10 rounded-lg border-slate-200 bg-white transition-colors focus-visible:ring-[#14532D]"
+            value={identifier}
+            onChange={(e) => setIdentifier(e.target.value)}
+            placeholder="owner@store.in"
+            autoComplete="username"
+            required
+          />
+        </div>
+
+        <div className="space-y-1.5">
+          <label htmlFor="login-password" className="text-sm font-medium text-slate-700">
+            Password
+          </label>
+          <div className="relative">
+            <Input
+              id="login-password"
+              className="h-10 rounded-lg border-slate-200 bg-white pr-10 transition-colors focus-visible:ring-[#14532D]"
+              type={showPassword ? "text" : "password"}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Enter your password"
+              autoComplete="current-password"
+              required
+            />
+            <button
+              type="button"
+              aria-label={showPassword ? "Hide password" : "Show password"}
+              onClick={() => setShowPassword((prev) => !prev)}
+              className="absolute right-2.5 top-2.5 rounded p-0.5 text-slate-400 transition-colors hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D]"
+            >
+              {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            </button>
           </div>
         </div>
 
-        {registeredMessage && (
-          <div
-            role="status"
-            className="mb-4 rounded-md border border-primary/30 bg-primary/10 px-3 py-2 text-sm text-primary"
-          >
-            {registeredMessage}
-          </div>
-        )}
+        <Button
+          type="submit"
+          className="h-10 w-full rounded-lg bg-[#14532D] font-medium text-white shadow-sm transition-all hover:bg-[#114224]"
+          disabled={submitting}
+        >
+          {submitting ? (
+            <>
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              Signing in...
+            </>
+          ) : (
+            <>
+              Sign In
+              <ArrowRight className="ml-2 h-4 w-4" />
+            </>
+          )}
+        </Button>
+      </form>
 
-        {error && (
-          <div role="alert" className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-            {error}
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="space-y-1.5">
-            <label htmlFor="login-identifier" className="text-sm font-medium">
-              Username or Email
-            </label>
-            <Input
-              id="login-identifier"
-              value={identifier}
-              onChange={(e) => setIdentifier(e.target.value)}
-              placeholder="owner@store.in"
-              autoComplete="username"
-              required
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <label htmlFor="login-password" className="text-sm font-medium">
-              Password
-            </label>
-            <div className="relative">
-              <Input
-                id="login-password"
-                type={showPassword ? "text" : "password"}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                autoComplete="current-password"
-                required
-              />
-              <button
-                type="button"
-                aria-label={showPassword ? "Hide password" : "Show password"}
-                onClick={() => setShowPassword((prev) => !prev)}
-                className="absolute right-2.5 top-2.5 text-muted-foreground hover:text-foreground"
-              >
-                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </button>
-            </div>
-          </div>
-
-          <Button type="submit" className="w-full" disabled={submitting}>
-            {submitting ? "Signing in..." : "Sign In"}
-          </Button>
-        </form>
-
-        {allowSelfRegistration && (
-          <p className="mt-5 text-center text-xs text-muted-foreground">
-            Don&apos;t have an account?{" "}
-            <Link to="/register" className="font-medium text-primary hover:underline">
-              Create Account
-            </Link>
-          </p>
-        )}
-      </div>
-    </div>
+      {allowSelfRegistration && (
+        <p className="mt-6 border-t border-slate-100 pt-5 text-center text-xs text-slate-500">
+          Don&apos;t have an account?{" "}
+          <Link to="/register" className="font-semibold text-[#14532D] hover:underline">
+            Create Account
+          </Link>
+        </p>
+      )}
+    </AuthLayout>
   );
 }

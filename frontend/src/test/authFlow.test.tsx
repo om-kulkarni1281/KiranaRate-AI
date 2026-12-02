@@ -114,11 +114,17 @@ describe("Phase 1 Authentication & Routing into Production Shell", () => {
     const user = userEvent.setup();
 
     await waitFor(() => {
-      expect(screen.getByText("Sign in to KiranaIQ")).toBeInTheDocument();
+      expect(screen.getByText("Welcome back")).toBeInTheDocument();
+      expect(screen.getByText("Smarter Purchasing. Better Business.")).toBeInTheDocument();
     });
 
+    const passwordInput = screen.getByLabelText("Password");
+    expect(passwordInput).toHaveAttribute("type", "password");
+    await user.click(screen.getByRole("button", { name: "Show password" }));
+    expect(passwordInput).toHaveAttribute("type", "text");
+
     await user.type(screen.getByLabelText("Username or Email"), "store_owner");
-    await user.type(screen.getByLabelText("Password"), "Password123");
+    await user.type(passwordInput, "Password123");
     await user.click(screen.getByRole("button", { name: "Sign In" }));
 
     await waitFor(() => {
@@ -173,7 +179,7 @@ describe("Phase 1 Authentication & Routing into Production Shell", () => {
     const user = userEvent.setup();
 
     await waitFor(() => {
-      expect(screen.getByText("Sign in to KiranaIQ")).toBeInTheDocument();
+      expect(screen.getByText("Welcome back")).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole("link", { name: "Create Account" }));
@@ -199,10 +205,47 @@ describe("Phase 1 Authentication & Routing into Production Shell", () => {
     await user.click(screen.getByRole("button", { name: "Create Account" }));
 
     await waitFor(() => {
-      expect(screen.getByText("Sign in to KiranaIQ")).toBeInTheDocument();
+      expect(screen.getByText("Welcome back")).toBeInTheDocument();
       expect(
         screen.getByText("Account created for Ganesh Kirana. Sign in to continue."),
       ).toBeInTheDocument();
+    });
+  });
+
+  it("displays backend error message when login fails", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch");
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            needs_setup: false,
+            authenticated: false,
+            user: null,
+            csrf_token: "csrf-err",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ detail: "Invalid username/email or password." }), {
+          status: 401,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+
+    render(<App />);
+    const user = userEvent.setup();
+
+    await waitFor(() => {
+      expect(screen.getByText("Welcome back")).toBeInTheDocument();
+    });
+
+    await user.type(screen.getByLabelText("Username or Email"), "wrong_user");
+    await user.type(screen.getByLabelText("Password"), "WrongPass123");
+    await user.click(screen.getByRole("button", { name: "Sign In" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent("Invalid username/email or password.");
     });
   });
 });
