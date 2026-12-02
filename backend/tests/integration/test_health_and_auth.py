@@ -208,3 +208,72 @@ def test_system_metrics_requires_auth_and_tracks_response_time(client: TestClien
     assert body["database"]["connected"] is True
     assert body["api"]["total_requests"] >= 1
     assert {"api", "ai", "worker", "database", "storage", "queues"}.issubset(body.keys())
+
+
+def test_change_password_and_session_revocation(migrated_db_url: str, tmp_path: Path) -> None:
+    settings = Settings(
+        app_env="test",
+        secret_key="session-revocation-test-secret-key-32chars",
+        v2_database_url=migrated_db_url,
+        v2_storage_dir=str(tmp_path / "storage"),
+        rate_limit_enabled=False,
+    )
+    app = create_app(settings)
+    with TestClient(app) as client_a, TestClient(app) as client_b:
+        csrf_a = _get_csrf(client_a)
+        su = client_a.post(
+            "/api/v1/auth/setup",
+            headers={"X-CSRF-Token": csrf_a},
+            json={
+                "username": "revadmin",
+                "email": "rev@kiranaiq.in",
+                "password": "StrongPassword123",
+                "confirm_password": "StrongPassword123",
+            },
+        )
+        assert su.status_code == 201
+
+        # Log in on two separate clients (Session A and Session B)
+        for c in (client_a, client_b):
+            csrf = _get_csrf(c)
+            li = c.post(
+                "/api/v1/auth/login",
+                headers={"X-CSRF-Token": csrf},
+                json={"identifier": "revadmin", "password": "StrongPassword123"},
+            )
+            assert li.status_code == 200
+
+        assert client_b.get("/api/v1/auth/me").status_code == 200
+
+        # Wrong current password rejected
+        csrf_a = _get_csrf(client_a)
+        bad = client_a.post(
+            "/api/v1/auth/change-password",
+            headers={"X-CSRF-Token": csrf_a},
+            json={
+                "current_password": "WrongPassword123",
+                "new_password": "NewStrongPassword456",
+                "confirm_new_password": "NewStrongPassword456",
+            },
+        )
+        assert bad.status_code == 401
+
+        # Valid password change keeps Session A active and revokes Session B
+        ok = client_a.post(
+            "/api/v1/auth/change-password",
+            headers={"X-CSRF-Token": csrf_a},
+            json={
+                "current_password": "StrongPassword123",
+                "new_password": "NewStrongPassword456",
+                "confirm_new_password": "NewStrongPassword456",
+            },
+        )
+        assert ok.status_code == 200
+        assert client_a.get("/api/v1/auth/me").status_code == 200
+        assert client_b.get("/api/v1/auth/me").status_code == 401
+
+        # logout-all revokes Session A too
+        csrf_a = ok.json()["csrf_token"]
+        lo = client_a.post("/api/v1/auth/logout-all", headers={"X-CSRF-Token": csrf_a})
+        assert lo.status_code == 200
+        assert client_a.get("/api/v1/auth/me").status_code == 401

@@ -107,6 +107,9 @@ class User(TimestampMixin, Base):
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     role: Mapped[str] = mapped_column(String(32), default="ADMIN", nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    session_version: Mapped[int] = mapped_column(
+        Integer, default=1, server_default="1", nullable=False
+    )
     telegram_chat_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     telegram_username: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
     telegram_linked_at: Mapped[Optional[datetime]] = mapped_column(

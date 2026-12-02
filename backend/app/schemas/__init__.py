@@ -2,6 +2,7 @@
 
 from app.schemas.auth import (
     AuthStatusResponse,
+    ChangePasswordRequest,
     HealthResponse,
     LoginRequest,
     RegisterRequest,

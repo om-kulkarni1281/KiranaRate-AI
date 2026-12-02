@@ -125,6 +125,24 @@ export const authApi = {
     });
     setCsrfToken(res.csrf_token);
   },
+  changePassword: async (payload: {
+    current_password: string;
+    new_password: string;
+    confirm_new_password: string;
+  }): Promise<{ status: string; csrf_token: string }> => {
+    const res = await apiFetch<{ status: string; csrf_token: string }>("/api/v1/auth/change-password", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    setCsrfToken(res.csrf_token);
+    return res;
+  },
+  logoutAll: async (): Promise<void> => {
+    const res = await apiFetch<{ status: string; csrf_token: string }>("/api/v1/auth/logout-all", {
+      method: "POST",
+    });
+    setCsrfToken(res.csrf_token);
+  },
 };
 
 export const invoicesApi = {

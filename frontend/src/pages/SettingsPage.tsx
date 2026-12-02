@@ -24,7 +24,7 @@ import { Input } from "@/components/ui/input";
 import { PageHeader } from "@/components/ui/page-header";
 
 export function SettingsPage() {
-  const { user, logout } = useAuth();
+  const { user, logout, refreshStatus } = useAuth();
   const queryClient = useQueryClient();
 
   const healthQuery = useQuery({
@@ -53,6 +53,9 @@ export function SettingsPage() {
   const [quietStart, setQuietStart] = useState("22:00");
   const [quietEnd, setQuietEnd] = useState("07:00");
   const [maxAlertsPerDay, setMaxAlertsPerDay] = useState("10");
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmNewPassword, setConfirmNewPassword] = useState("");
 
   const [issuedToken, setIssuedToken] = useState<TelegramLinkTokenResponse | null>(null);
   const [feedback, setFeedback] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
@@ -258,11 +261,80 @@ export function SettingsPage() {
               </div>
             </dl>
 
-            <div className="border-t border-slate-100 pt-4">
-              <Button variant="outline" onClick={() => void logout()}>
-                <LogOut className="h-4 w-4" />
-                Sign Out of Workspace
-              </Button>
+            <div className="space-y-2 border-t border-slate-100 pt-4">
+              <p className="text-xs font-medium text-slate-700">Change Password</p>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                <Input
+                  type="password"
+                  placeholder="Current password"
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                />
+                <Input
+                  type="password"
+                  placeholder="New password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                />
+                <Input
+                  type="password"
+                  placeholder="Confirm new password"
+                  value={confirmNewPassword}
+                  onChange={(e) => setConfirmNewPassword(e.target.value)}
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={!currentPassword || !newPassword || !confirmNewPassword}
+                  onClick={async () => {
+                    try {
+                      await authApi.changePassword({
+                        current_password: currentPassword,
+                        new_password: newPassword,
+                        confirm_new_password: confirmNewPassword,
+                      });
+                      setCurrentPassword("");
+                      setNewPassword("");
+                      setConfirmNewPassword("");
+                      setFeedback({
+                        tone: "ok",
+                        text: "Password updated and all other active sessions signed out.",
+                      });
+                    } catch (err) {
+                      setFeedback({
+                        tone: "err",
+                        text: err instanceof ApiError ? err.message : "Failed to change password.",
+                      });
+                    }
+                  }}
+                >
+                  Update Password
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => void logout()}>
+                  <LogOut className="h-4 w-4" />
+                  Sign Out
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={async () => {
+                    try {
+                      await authApi.logoutAll();
+                      await refreshStatus();
+                    } catch (err) {
+                      setFeedback({
+                        tone: "err",
+                        text: err instanceof ApiError ? err.message : "Failed to revoke all sessions.",
+                      });
+                    }
+                  }}
+                >
+                  Sign Out All Devices
+                </Button>
+              </div>
             </div>
           </CardContent>
         </Card>

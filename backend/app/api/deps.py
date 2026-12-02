@@ -50,8 +50,10 @@ def get_optional_user(
     if not user_id:
         return None
     user = db.scalar(select(User).where(User.id == int(user_id), User.is_active.is_(True)))
-    if not user:
+    session_ver = request.session.get("session_version")
+    if not user or session_ver is None or int(session_ver) != int(user.session_version):
         request.session.pop("user_id", None)
+        request.session.pop("session_version", None)
         return None
     return user
 

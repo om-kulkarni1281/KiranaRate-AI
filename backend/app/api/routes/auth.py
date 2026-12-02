@@ -28,6 +28,7 @@ from app.core.security import (
 from app.models import Store, User
 from app.schemas import (
     AuthStatusResponse,
+    ChangePasswordRequest,
     LoginRequest,
     RegisterRequest,
     SetupRequest,
@@ -257,6 +258,7 @@ def login(
     new_csrf = generate_csrf_token()
     request.session.clear()
     request.session["user_id"] = user.id
+    request.session["session_version"] = int(user.session_version)
     request.session["csrf_token"] = new_csrf
 
     return AuthStatusResponse(
@@ -265,6 +267,70 @@ def login(
         user=_to_user_out(user),
         csrf_token=new_csrf,
     )
+
+
+@router.post("/change-password", dependencies=[Depends(require_csrf)])
+def change_password(
+    payload: ChangePasswordRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    cfg: Settings = Depends(get_app_settings),
+    current_user: User = Depends(require_current_user),
+) -> dict[str, str]:
+    """Verify current password, update hash, and revoke all other active sessions."""
+    enforce_rate_limit(
+        request,
+        scope="auth_change_password",
+        max_requests=cfg.rate_limit_auth_per_minute,
+        enabled=cfg.rate_limit_enabled,
+    )
+    if not verify_password(payload.current_password, current_user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Current password is incorrect.",
+        )
+    if payload.new_password != payload.confirm_new_password:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="New password and confirmation do not match.",
+        )
+    if payload.new_password == payload.current_password:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="New password must be different from your current password.",
+        )
+    ok_pw, msg_pw = validate_password_strength(payload.new_password)
+    if not ok_pw:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=msg_pw)
+
+    current_user.password_hash = hash_password(payload.new_password)
+    current_user.session_version = int(current_user.session_version) + 1
+    db.add(current_user)
+    db.commit()
+    db.refresh(current_user)
+
+    new_csrf = generate_csrf_token()
+    request.session["user_id"] = current_user.id
+    request.session["session_version"] = int(current_user.session_version)
+    request.session["csrf_token"] = new_csrf
+    return {"status": "password_changed", "csrf_token": new_csrf}
+
+
+@router.post("/logout-all", dependencies=[Depends(require_csrf)])
+def logout_all_sessions(
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_current_user),
+) -> dict[str, str]:
+    """Increment session_version to invalidate every active session for this user."""
+    current_user.session_version = int(current_user.session_version) + 1
+    db.add(current_user)
+    db.commit()
+
+    new_csrf = generate_csrf_token()
+    request.session.clear()
+    request.session["csrf_token"] = new_csrf
+    return {"status": "logged_out_all", "csrf_token": new_csrf}
 
 
 @router.post("/logout", dependencies=[Depends(require_csrf)])
