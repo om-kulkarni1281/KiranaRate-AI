@@ -197,3 +197,10 @@ def test_cross_supplier_price_comparison_exclusion_and_dashboard_consistency(
     # High threshold excludes the 8.70% gap cleanly
     high_thresh = client.get("/api/v1/intelligence/products?lookback_days=30&min_gap_pct=15").json()
     assert high_thresh["items"][0]["is_meaningful_gap"] is False
+
+    # Reorder Assistant CSV export includes cheapest verified supplier ("Supplier B" @ ₹46.00)
+    reorder_csv = client.get("/api/v1/intelligence/reorder-sheet.csv?lookback_days=30&min_gap_pct=2")
+    assert reorder_csv.status_code == 200
+    assert "text/csv" in reorder_csv.headers["content-type"]
+    assert "Supplier B" in reorder_csv.text
+    assert "46.00" in reorder_csv.text

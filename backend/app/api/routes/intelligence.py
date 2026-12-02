@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import csv
+import io
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_app_settings, get_db, require_current_user
+from app.api.routes.ledger import _safe_csv_cell
 from app.core.config import Settings
 from app.models import User
 from app.schemas.procurement import (
@@ -76,4 +79,59 @@ def get_dashboard_overview(
         lookback_days=lookback_days,
         min_gap_pct=cfg.price_alert_min_gap_pct,
         min_gap_paise=cfg.price_alert_min_gap_paise,
+    )
+
+
+@router.get("/intelligence/reorder-sheet.csv")
+def export_reorder_sheet_csv(
+    lookback_days: Optional[int] = Query(default=None, ge=1, le=730),
+    min_gap_pct: Optional[float] = Query(default=None, ge=0.0, le=100.0),
+    search: Optional[str] = Query(default=None, max_length=120),
+    db: Session = Depends(get_db),
+    cfg: Settings = Depends(get_app_settings),
+    _user: User = Depends(require_current_user),
+) -> Response:
+    """Export cheapest verified supplier per SKU as a reorder shopping list CSV."""
+    days = lookback_days if lookback_days is not None else cfg.price_alert_lookback_days
+    gap_pct = min_gap_pct if min_gap_pct is not None else cfg.price_alert_min_gap_pct
+    data = build_price_comparison_list(
+        db,
+        lookback_days=days,
+        min_gap_pct=gap_pct,
+        min_gap_paise=cfg.price_alert_min_gap_paise,
+        search=search,
+    )
+
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(
+        [
+            "SKU Code",
+            "Product Name",
+            "Pack Size",
+            "Best Historical Supplier",
+            "Best Pack Rate (INR)",
+            "Highest Pack Rate (INR)",
+            "Savings Gap %",
+            "Suppliers Compared",
+        ]
+    )
+    for item in data.items:
+        writer.writerow(
+            [
+                _safe_csv_cell(item.sku_code),
+                _safe_csv_cell(item.product_name),
+                _safe_csv_cell(item.pack_size_label),
+                _safe_csv_cell(item.best_supplier_name),
+                _safe_csv_cell(f"{item.best_historical_rate_paise / 100:.2f}"),
+                _safe_csv_cell(f"{item.highest_historical_rate_paise / 100:.2f}"),
+                _safe_csv_cell(str(item.pct_diff)),
+                _safe_csv_cell(item.supplier_count),
+            ]
+        )
+
+    return Response(
+        content=buf.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="kiranaiq_reorder_sheet.csv"'},
     )

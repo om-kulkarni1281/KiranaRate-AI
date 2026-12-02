@@ -10,7 +10,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { AlertCircle, Info, LineChart as LineChartIcon, Search } from "lucide-react";
+import { AlertCircle, Download, Info, LineChart as LineChartIcon, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { intelligenceApi } from "@/lib/api";
 import { formatInrFromPaise, formatShortDate } from "@/lib/format";
@@ -77,6 +77,15 @@ export function PriceIntelligencePage() {
       <PageHeader
         title="Price Intelligence"
         subtitle="Unit-safe cross-supplier rate comparison built strictly from verified historical purchases."
+        actions={
+          <a
+            href={`/api/v1/intelligence/reorder-sheet.csv?lookback_days=${lookbackDays}&min_gap_pct=${minGapPct}`}
+            className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50"
+          >
+            <Download className="h-3.5 w-3.5 text-[#14532D]" />
+            Export Reorder Sheet (CSV)
+          </a>
+        }
       />
 
       {/* Historical Rate Disclaimer Banner */}
