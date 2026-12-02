@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from contextlib import asynccontextmanager, suppress
 from typing import Optional
 
@@ -21,6 +22,7 @@ from app.api.routes.ledger import router as ledger_router
 from app.api.routes.notifications import router as notifications_router
 from app.core.config import Settings, get_settings
 from app.core.database import build_engine, build_session_factory
+from app.core.metrics import runtime_metrics
 from app.providers.ai import InvoiceExtractor, build_invoice_extractor
 from app.providers.notifications import NotificationProvider, build_notification_provider
 from app.services.notification_service import (
@@ -34,10 +36,16 @@ logger = logging.getLogger(__name__)
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next) -> Response:
+        t0 = time.perf_counter()
         response = await call_next(request)
+        duration_ms = (time.perf_counter() - t0) * 1000.0
+        runtime_metrics.record_http_request(duration_ms, response.status_code)
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.headers["X-Response-Time-Ms"] = f"{duration_ms:.2f}"
+        if duration_ms > 1000.0:
+            logger.warning("Slow request %s %s took %.1fms (status=%s)", request.method, request.url.path, duration_ms, response.status_code)
         return response
 
 
@@ -78,7 +86,9 @@ def create_app(
                             provider=notification_provider,
                             cfg=cfg,
                         )
+                        runtime_metrics.record_notification_sweep()
                     except Exception as exc:
+                        runtime_metrics.record_notification_sweep(error=str(exc))
                         logger.warning("Periodic notification sweep failed safely: %s", exc)
 
             sweep_task = asyncio.create_task(_notification_sweep_loop())

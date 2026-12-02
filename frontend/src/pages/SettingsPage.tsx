@@ -32,6 +32,11 @@ export function SettingsPage() {
     queryFn: authApi.getHealth,
   });
 
+  const metricsQuery = useQuery({
+    queryKey: ["system-metrics"],
+    queryFn: authApi.getSystemMetrics,
+  });
+
   const prefQuery = useQuery({
     queryKey: ["notification-preferences"],
     queryFn: notificationsApi.getPreferences,
@@ -616,6 +621,84 @@ export function SettingsPage() {
           </CardContent>
         </Card>
       </div>
+
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between gap-3">
+          <div>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Server className="h-4 w-4 text-[#14532D]" />
+              System Diagnostics &amp; Monitoring
+            </CardTitle>
+            <CardDescription>
+              Live API latency, Gemini extraction health, worker queues, storage usage, and latest backup status.
+            </CardDescription>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => metricsQuery.refetch()}
+            disabled={metricsQuery.isFetching}
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            Refresh
+          </Button>
+        </CardHeader>
+        <CardContent>
+          {metricsQuery.data?.api && metricsQuery.data?.ai && metricsQuery.data?.queues && metricsQuery.data?.database && metricsQuery.data?.storage ? (
+            <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
+              <div className="rounded-lg border border-slate-200 p-3">
+                <p className="font-medium text-slate-500">API Performance</p>
+                <p className="mt-1 font-semibold text-slate-900">
+                  {metricsQuery.data.api.avg_ms} ms avg · {metricsQuery.data.api.p95_ms} ms p95
+                </p>
+                <p className="mt-0.5 text-[11px] text-slate-500">
+                  {metricsQuery.data.api.total_requests} requests · {metricsQuery.data.api.error_5xx_count} 5xx
+                </p>
+              </div>
+              <div className="rounded-lg border border-slate-200 p-3">
+                <p className="font-medium text-slate-500">Gemini Extraction</p>
+                <p className="mt-1 font-semibold text-slate-900">
+                  {metricsQuery.data.ai.calls_succeeded}/{metricsQuery.data.ai.calls_total} succeeded
+                </p>
+                <p className="mt-0.5 text-[11px] text-slate-500">
+                  {metricsQuery.data.ai.last_latency_ms !== null
+                    ? `Last: ${metricsQuery.data.ai.last_latency_ms} ms`
+                    : "No scans yet"}
+                  {metricsQuery.data.ai.calls_failed > 0
+                    ? ` · ${metricsQuery.data.ai.calls_failed} failed`
+                    : ""}
+                </p>
+              </div>
+              <div className="rounded-lg border border-slate-200 p-3">
+                <p className="font-medium text-slate-500">Queues &amp; Sweep</p>
+                <p className="mt-1 font-semibold text-slate-900">
+                  {metricsQuery.data.queues.queued_invoices + metricsQuery.data.queues.scanning_invoices} active scans
+                </p>
+                <p className="mt-0.5 text-[11px] text-slate-500">
+                  Notifications: {metricsQuery.data.queues.sent_notifications} sent ·{" "}
+                  {metricsQuery.data.queues.pending_notifications} pending
+                </p>
+              </div>
+              <div className="rounded-lg border border-slate-200 p-3">
+                <p className="font-medium text-slate-500">Database &amp; Backups</p>
+                <p className="mt-1 font-semibold text-slate-900">
+                  {Math.round(metricsQuery.data.database.db_size_bytes / 1024)} KB DB ·{" "}
+                  {metricsQuery.data.storage.invoice_files_count} bills
+                </p>
+                <p className="mt-0.5 text-[11px] text-slate-500">
+                  {metricsQuery.data.storage.backup_files_count} backup files ·{" "}
+                  {metricsQuery.data.storage.latest_backup_at
+                    ? formatShortDate(metricsQuery.data.storage.latest_backup_at)
+                    : "No backups"}
+                </p>
+              </div>
+            </div>
+          ) : (
+            <p className="text-xs text-slate-500">Loading runtime diagnostics...</p>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }

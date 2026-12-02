@@ -1,4 +1,4 @@
-import type { AuthStatus, HealthResponse, User } from "@/types/auth";
+import type { AuthStatus, HealthResponse, SystemMetricsResponse, User } from "@/types/auth";
 import type {
   InvoiceDetail,
   InvoiceListResponse,
@@ -83,6 +83,7 @@ async function apiFetch<T>(url: string, init: RequestInit = {}): Promise<T> {
 
 export const authApi = {
   getHealth: () => apiFetch<HealthResponse>("/health"),
+  getSystemMetrics: () => apiFetch<SystemMetricsResponse>("/api/v1/system/metrics"),
   getStatus: async (): Promise<AuthStatus> => {
     const data = await apiFetch<AuthStatus>("/api/v1/auth/status");
     setCsrfToken(data.csrf_token);

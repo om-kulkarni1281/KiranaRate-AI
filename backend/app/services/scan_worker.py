@@ -12,6 +12,7 @@ from typing import Optional
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.core.metrics import runtime_metrics
 from app.models import Invoice, InvoiceLine, InvoiceStatus, Product, Supplier
 from app.providers.ai import ExtractionError, InvoiceExtractor, decimal_to_paise
 from app.services.invoice_intake import resolve_stored_image_path
@@ -94,17 +95,32 @@ def scan_invoice_by_id(
 
     for attempt in range(1, max_attempts + 1):
         attempts_used = attempt
+        t0 = time.perf_counter()
         try:
             extracted = extractor.extract(image_bytes, mime_type)
+            runtime_metrics.record_ai_call(
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+                success=True,
+            )
             break
         except ExtractionError as exc:
             last_error = sanitize_scan_error(str(exc))
+            runtime_metrics.record_ai_call(
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+                success=False,
+                error_summary=last_error,
+            )
             if not exc.retryable or attempt >= max_attempts:
                 break
             if retry_delay_seconds > 0:
                 time.sleep(retry_delay_seconds * attempt)
         except Exception as exc:
             last_error = sanitize_scan_error(str(exc))
+            runtime_metrics.record_ai_call(
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+                success=False,
+                error_summary=last_error,
+            )
             if attempt >= max_attempts:
                 break
             if retry_delay_seconds > 0:

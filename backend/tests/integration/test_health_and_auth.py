@@ -170,3 +170,41 @@ def test_rate_limiting_enforced_when_enabled(migrated_db_url: str, tmp_path: Pat
             json={"identifier": "missing", "password": "Password123"},
         )
         assert blocked.status_code == 429
+
+
+def test_system_metrics_requires_auth_and_tracks_response_time(client: TestClient) -> None:
+    health = client.get("/health")
+    assert health.status_code == 200
+    assert "X-Response-Time-Ms" in health.headers
+    assert float(health.headers["X-Response-Time-Ms"]) >= 0.0
+
+    # Must reject unauthenticated callers
+    assert client.get("/api/v1/system/metrics").status_code == 401
+
+    csrf = _get_csrf(client)
+    setup = client.post(
+        "/api/v1/auth/setup",
+        headers={"X-CSRF-Token": csrf},
+        json={
+            "username": "metricsadmin",
+            "email": "metrics@kiranaiq.in",
+            "password": "StrongPassword123",
+            "confirm_password": "StrongPassword123",
+        },
+    )
+    assert setup.status_code == 201
+
+    csrf = _get_csrf(client)
+    login = client.post(
+        "/api/v1/auth/login",
+        headers={"X-CSRF-Token": csrf},
+        json={"identifier": "metricsadmin", "password": "StrongPassword123"},
+    )
+    assert login.status_code == 200
+
+    metrics = client.get("/api/v1/system/metrics")
+    assert metrics.status_code == 200
+    body = metrics.json()
+    assert body["database"]["connected"] is True
+    assert body["api"]["total_requests"] >= 1
+    assert {"api", "ai", "worker", "database", "storage", "queues"}.issubset(body.keys())
