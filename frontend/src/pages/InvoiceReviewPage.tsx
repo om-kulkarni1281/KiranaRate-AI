@@ -456,15 +456,23 @@ export function InvoiceReviewPage() {
           </div>
 
           <div className="flex min-h-[520px] flex-1 items-start justify-center overflow-auto bg-slate-100/90 p-5">
-            <img
-              src={invoicesApi.imageUrl(invoice.id)}
-              alt={`Original invoice ${invoice.invoice_uid}`}
-              className="max-w-full origin-top rounded border border-slate-300 bg-white shadow-sm transition-transform duration-150"
-              style={{
-                transform: `scale(${zoom / 100}) rotate(${rotation}deg)`,
-                filter: highContrast ? "contrast(165%) grayscale(100%)" : "none",
-              }}
-            />
+            {invoice.mime_type === "application/pdf" ? (
+              <iframe
+                src={invoicesApi.imageUrl(invoice.id)}
+                title={`Original invoice PDF ${invoice.invoice_uid}`}
+                className="h-[620px] w-full rounded border border-slate-300 bg-white shadow-sm"
+              />
+            ) : (
+              <img
+                src={invoicesApi.imageUrl(invoice.id)}
+                alt={`Original invoice ${invoice.invoice_uid}`}
+                className="max-w-full origin-top rounded border border-slate-300 bg-white shadow-sm transition-transform duration-150"
+                style={{
+                  transform: `scale(${zoom / 100}) rotate(${rotation}deg)`,
+                  filter: highContrast ? "contrast(165%) grayscale(100%)" : "none",
+                }}
+              />
+            )}
           </div>
         </Card>
 

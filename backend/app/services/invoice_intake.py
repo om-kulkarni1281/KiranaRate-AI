@@ -19,27 +19,51 @@ from app.models import Invoice, InvoiceStatus
 
 _JPEG_MAGIC = b"\xff\xd8\xff"
 _PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+_PDF_MAGIC = b"%PDF-"
 _MIME_TO_EXT = {
     "image/jpeg": ".jpg",
     "image/png": ".png",
+    "image/webp": ".webp",
+    "application/pdf": ".pdf",
 }
 _CHUNK_SIZE = 256 * 1024
 MAX_IMAGE_PIXELS = 25_000_000
 MAX_IMAGE_DIMENSION = 10_000
 
 
+def _validate_pdf_bytes(raw_bytes: bytes) -> str:
+    if len(raw_bytes) < 32 or b"%%EOF" not in raw_bytes[-2048:]:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Uploaded PDF is truncated or corrupted.",
+        )
+    lowered = raw_bytes.lower()
+    if b"/javascript" in lowered or b"/launch" in lowered:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="PDF files containing active scripts or launch actions are not allowed.",
+        )
+    return "application/pdf"
+
+
 def detect_valid_image_mime(raw_bytes: bytes) -> str:
-    """Validate binary magic bytes, safe dimensions, and image decodability with Pillow."""
+    """Validate binary magic bytes, safe dimensions/structure for JPEG, PNG, WEBP, or PDF."""
+    if raw_bytes.startswith(_PDF_MAGIC):
+        return _validate_pdf_bytes(raw_bytes)
+
     if raw_bytes.startswith(_JPEG_MAGIC):
         expected_mime = "image/jpeg"
         expected_formats = {"JPEG", "MPO"}
     elif raw_bytes.startswith(_PNG_MAGIC):
         expected_mime = "image/png"
         expected_formats = {"PNG"}
+    elif raw_bytes.startswith(b"RIFF") and raw_bytes[8:12] == b"WEBP":
+        expected_mime = "image/webp"
+        expected_formats = {"WEBP"}
     else:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="Unsupported file format. Only valid JPEG and PNG images are allowed.",
+            detail="Unsupported file format. Only valid JPEG, PNG, WEBP, and PDF invoices are allowed.",
         )
 
     try:

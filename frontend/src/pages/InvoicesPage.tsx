@@ -103,8 +103,8 @@ export function InvoicesPage() {
       setSelectedFile(null);
       return;
     }
-    if (!["image/jpeg", "image/png"].includes(file.type)) {
-      setUploadError("Only JPEG and PNG invoice images are supported.");
+    if (!["image/jpeg", "image/png", "image/webp", "application/pdf"].includes(file.type)) {
+      setUploadError("Only JPEG, PNG, WEBP, and PDF invoices are supported.");
       setSelectedFile(null);
       return;
     }
@@ -119,7 +119,7 @@ export function InvoicesPage() {
   function submitUpload(e: React.FormEvent) {
     e.preventDefault();
     if (!selectedFile) {
-      setUploadError("Select a JPEG or PNG invoice image first.");
+      setUploadError("Select a JPEG, PNG, WEBP, or PDF invoice first.");
       return;
     }
     uploadMutation.mutate(selectedFile);
@@ -131,7 +131,7 @@ export function InvoicesPage() {
     <div>
       <PageHeader
         title="Invoices"
-        subtitle="Upload JPEG or PNG wholesale bills, monitor AI extraction, and verify rows before posting."
+        subtitle="Upload JPEG, PNG, WEBP, or PDF wholesale bills, monitor AI extraction, and verify rows before posting."
         actions={
           <Button
             className="h-9 bg-[#14532D] px-3.5 text-xs hover:bg-[#166534]"
@@ -376,7 +376,7 @@ export function InvoicesPage() {
               >
                 <Upload className="mb-2 h-6 w-6 text-slate-400" />
                 <span className="text-sm font-medium text-slate-800">
-                  {selectedFile ? selectedFile.name : "Choose JPEG or PNG invoice image"}
+                  {selectedFile ? selectedFile.name : "Choose JPEG, PNG, WEBP, or PDF invoice"}
                 </span>
                 <span className="mt-1 text-xs text-slate-500">
                   Max 5 MB · Duplicates blocked via SHA-256 checksum
@@ -384,7 +384,7 @@ export function InvoicesPage() {
                 <input
                   id="invoice-file-input"
                   type="file"
-                  accept="image/jpeg,image/png"
+                  accept="image/jpeg,image/png,image/webp,application/pdf"
                   className="sr-only"
                   onChange={(e) => handleFileChange(e.target.files?.[0] ?? null)}
                 />

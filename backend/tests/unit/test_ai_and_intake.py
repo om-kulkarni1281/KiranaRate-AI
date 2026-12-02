@@ -45,6 +45,15 @@ def test_detect_valid_image_mime_validation() -> None:
         detect_valid_image_mime(b"\xff\xd8\xff\xe0corrupted-payload-bytes")
     assert corrupt.value.status_code == 422
 
+    # Valid WEBP and PDF accepted; truncated or scripted PDF rejected
+    assert detect_valid_image_mime(_make_valid_image_bytes("WEBP")) == "image/webp"
+    valid_pdf = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n"
+    assert detect_valid_image_mime(valid_pdf) == "application/pdf"
+    with pytest.raises(HTTPException):
+        detect_valid_image_mime(b"%PDF-1.4\ntruncated-without-eof")
+    with pytest.raises(HTTPException):
+        detect_valid_image_mime(b"%PDF-1.4\n/JavaScript (app.alert(1))\n%%EOF")
+
 
 def test_mock_and_gemini_extractor_preserve_nulls_and_raw_text(monkeypatch: pytest.MonkeyPatch) -> None:
     mock_ext = MockInvoiceExtractor()
