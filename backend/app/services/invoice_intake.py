@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Optional, Tuple
 
 from fastapi import HTTPException, UploadFile, status
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -138,7 +138,33 @@ async def read_and_validate_upload(
         )
 
     mime_type = detect_valid_image_mime(raw_bytes)
+    if mime_type != "application/pdf":
+        raw_bytes = sanitize_and_reencode_image(raw_bytes, mime_type)
     return raw_bytes, mime_type
+
+
+def sanitize_and_reencode_image(raw_bytes: bytes, mime_type: str) -> bytes:
+    """Re-encode uploaded images through Pillow to strip EXIF/metadata and trailing polyglot bytes."""
+    fmt_map = {
+        "image/jpeg": "JPEG",
+        "image/png": "PNG",
+        "image/webp": "WEBP",
+    }
+    target_fmt = fmt_map.get(mime_type)
+    if target_fmt is None:
+        return raw_bytes
+
+    with Image.open(io.BytesIO(raw_bytes)) as src:
+        img = ImageOps.exif_transpose(src)
+        if target_fmt == "JPEG" and img.mode not in ("RGB", "L"):
+            img = img.convert("RGB")
+        elif target_fmt in ("PNG", "WEBP") and img.mode not in ("RGB", "RGBA", "L", "LA"):
+            img = img.convert("RGBA")
+
+        clean_buf = io.BytesIO()
+        save_kwargs = {"quality": 92} if target_fmt in ("JPEG", "WEBP") else {"optimize": True}
+        img.save(clean_buf, format=target_fmt, **save_kwargs)
+        return clean_buf.getvalue()
 
 
 def compute_sha256(raw_bytes: bytes) -> str:

@@ -150,3 +150,21 @@ def test_security_headers_csp_and_permissions_policy(tmp_path: Path) -> None:
         assert "default-src 'none'" in resp.headers.get("Content-Security-Policy", "")
         assert "camera=(self)" in resp.headers.get("Permissions-Policy", "")
         assert resp.headers.get("X-Frame-Options") == "DENY"
+
+
+def test_sanitize_and_reencode_image_strips_exif_and_polyglot_tail() -> None:
+    from app.services.invoice_intake import sanitize_and_reencode_image
+
+    buf = io.BytesIO()
+    img = Image.new("RGB", (32, 24), color=(10, 120, 40))
+    exif = Image.Exif()
+    exif[271] = "SecretPhoneCamera"
+    img.save(buf, format="JPEG", exif=exif)
+    dirty_bytes = buf.getvalue() + b"\n<script>alert('polyglot')</script>"
+
+    cleaned = sanitize_and_reencode_image(dirty_bytes, "image/jpeg")
+    assert b"SecretPhoneCamera" not in cleaned
+    assert b"<script>" not in cleaned
+    with Image.open(io.BytesIO(cleaned)) as out_img:
+        assert out_img.size == (32, 24)
+        assert not out_img.getexif()

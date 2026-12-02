@@ -94,11 +94,13 @@ def test_upload_validation_duplicate_and_background_scan(
     assert len(body["lines"]) == 2
     assert body["lines"][1]["raw_discount_paise"] is None
 
-    # Image streaming works for authenticated session
+    # Image streaming works for authenticated session (and returns sanitized re-encoded bytes)
+    from app.services.invoice_intake import sanitize_and_reencode_image
+
     img_resp = client.get(f"/api/v1/invoices/{invoice_id}/image")
     assert img_resp.status_code == 200
     assert img_resp.headers["content-type"].startswith("image/png")
-    assert img_resp.content == img_bytes
+    assert img_resp.content == sanitize_and_reencode_image(img_bytes, "image/png")
 
 
 def test_oversized_upload_rejected(migrated_db_url: str, tmp_path: Path) -> None:
