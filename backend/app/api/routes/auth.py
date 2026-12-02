@@ -78,6 +78,7 @@ def _validate_credentials(username: str, email: str, password: str, confirm_pass
 def auth_status(
     request: Request,
     db: Session = Depends(get_db),
+    cfg: Settings = Depends(get_app_settings),
     current_user: User | None = Depends(get_optional_user),
 ) -> AuthStatusResponse:
     user_count = db.scalar(select(func.count()).select_from(User)) or 0
@@ -85,6 +86,7 @@ def auth_status(
     return AuthStatusResponse(
         needs_setup=(user_count == 0),
         authenticated=(current_user is not None),
+        allow_self_registration=cfg.allow_self_registration,
         user=_to_user_out(current_user) if current_user else None,
         csrf_token=csrf_token,
     )
@@ -155,6 +157,12 @@ def register_store_owner(
     cfg: Settings = Depends(get_app_settings),
 ) -> UserOut:
     """Register a new store owner account with an isolated Store record."""
+    if not cfg.allow_self_registration:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Self-registration is disabled by the workspace administrator.",
+        )
+
     enforce_rate_limit(
         request,
         scope="auth_register",

@@ -6,6 +6,7 @@ interface AuthContextValue {
   loading: boolean;
   needsSetup: boolean;
   authenticated: boolean;
+  allowSelfRegistration: boolean;
   user: User | null;
   refreshStatus: () => Promise<AuthStatus>;
   logout: () => Promise<void>;
@@ -39,6 +40,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         loading,
         needsSetup: status?.needs_setup ?? false,
         authenticated: status?.authenticated ?? false,
+        allowSelfRegistration: status?.allow_self_registration ?? true,
         user: status?.user ?? null,
         refreshStatus,
         logout,

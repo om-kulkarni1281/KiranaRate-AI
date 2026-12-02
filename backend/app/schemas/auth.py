@@ -25,6 +25,7 @@ class UserOut(BaseModel):
 class AuthStatusResponse(BaseModel):
     needs_setup: bool
     authenticated: bool
+    allow_self_registration: bool = True
     user: Optional[UserOut] = None
     csrf_token: str
 

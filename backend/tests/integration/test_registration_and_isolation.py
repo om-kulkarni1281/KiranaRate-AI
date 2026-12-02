@@ -305,3 +305,36 @@ def test_store_registration_validation_duplicates_and_isolation(client: TestClie
         # Store B has no Telegram chat linked -> Store A MUST NOT receive Store B's alert!
         assert logs == []
     eng.dispose()
+
+
+def test_registration_disabled_blocks_new_signups(migrated_db_url: str, tmp_path: Path) -> None:
+    from fastapi.testclient import TestClient
+    from app.core.config import Settings
+    from app.main import create_app
+
+    settings = Settings(
+        app_env="test",
+        secret_key="reg-control-test-secret-key-32-chars",
+        v2_database_url=migrated_db_url,
+        v2_storage_dir=str(tmp_path / "storage"),
+        allow_self_registration=False,
+        rate_limit_enabled=False,
+    )
+    app = create_app(settings)
+    with TestClient(app) as rl_client:
+        st = rl_client.get("/api/v1/auth/status").json()
+        assert st["allow_self_registration"] is False
+        csrf = st["csrf_token"]
+        res = rl_client.post(
+            "/api/v1/auth/register",
+            headers={"X-CSRF-Token": csrf},
+            json={
+                "store_name": "Blocked Store",
+                "owner_name": "Blocked Owner",
+                "email": "blocked@store.in",
+                "username": "blocked_u",
+                "password": "StrongPassword123",
+                "confirm_password": "StrongPassword123",
+            },
+        )
+        assert res.status_code == 403

@@ -13,6 +13,7 @@ export interface User {
 export interface AuthStatus {
   needs_setup: boolean;
   authenticated: boolean;
+  allow_self_registration?: boolean;
   user: User | null;
   csrf_token: string;
 }

@@ -64,6 +64,7 @@ class Settings(BaseSettings):
     price_alert_min_gap_paise: int = 100
 
     # Auth & Rate limiting
+    allow_self_registration: bool = True
     session_max_age_seconds: int = 604800  # 7 days
     session_https_only: Optional[bool] = None
     rate_limit_enabled: bool = True

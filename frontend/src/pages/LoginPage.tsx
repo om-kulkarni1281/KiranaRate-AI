@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
 export function LoginPage() {
-  const { needsSetup, authenticated, refreshStatus } = useAuth();
+  const { needsSetup, authenticated, allowSelfRegistration, refreshStatus } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const registeredMessage =
@@ -109,12 +109,14 @@ export function LoginPage() {
           </Button>
         </form>
 
-        <p className="mt-5 text-center text-xs text-muted-foreground">
-          Don&apos;t have an account?{" "}
-          <Link to="/register" className="font-medium text-primary hover:underline">
-            Create Account
-          </Link>
-        </p>
+        {allowSelfRegistration && (
+          <p className="mt-5 text-center text-xs text-muted-foreground">
+            Don&apos;t have an account?{" "}
+            <Link to="/register" className="font-medium text-primary hover:underline">
+              Create Account
+            </Link>
+          </p>
+        )}
       </div>
     </div>
   );
