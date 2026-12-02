@@ -22,6 +22,7 @@ from app.schemas.invoices import (
     RejectInvoiceRequest,
     ReviewUpdateRequest,
 )
+from app.services.audit_log import record_audit_event
 from app.services.invoice_intake import (
     ingest_invoice_bytes,
     read_and_validate_upload,
@@ -449,7 +450,19 @@ def approve_invoice(
             cfg=cfg,
             purchase_ids=purchase_ids,
         )
-    active_products = list(db.scalars(select(Product).where(Product.is_active.is_(True))).all())
+    prod_stmt = select(Product).where(Product.is_active.is_(True))
+    if user.store_id is not None:
+        prod_stmt = prod_stmt.where(Product.store_id == user.store_id)
+    active_products = list(db.scalars(prod_stmt).all())
+    record_audit_event(
+        db,
+        event_type="invoice_approved",
+        user_id=user.id,
+        store_id=user.store_id,
+        request=request,
+        details={"invoice_id": posted.id, "invoice_uid": posted.invoice_uid},
+        commit=True,
+    )
     return _to_detail(posted, active_products)
 
 
@@ -461,14 +474,25 @@ def approve_invoice(
 def reject_invoice_route(
     invoice_id: int,
     payload: RejectInvoiceRequest,
+    request: Request,
     db: Session = Depends(get_db),
     user: User = Depends(require_current_user),
 ) -> InvoiceSummaryOut:
+    _ensure_invoice_owned(db, invoice_id, user.store_id)
     rejected = reject_invoice(
         db,
         invoice_id=invoice_id,
         user_id=user.id,
         payload=payload,
+    )
+    record_audit_event(
+        db,
+        event_type="invoice_rejected",
+        user_id=user.id,
+        store_id=user.store_id,
+        request=request,
+        details={"invoice_id": rejected.id, "invoice_uid": rejected.invoice_uid},
+        commit=True,
     )
     refreshed = db.scalar(
         select(Invoice)

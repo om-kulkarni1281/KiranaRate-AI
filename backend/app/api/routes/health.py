@@ -255,8 +255,11 @@ def list_security_audit_logs(
 ) -> dict[str, object]:
     """List recent security audit events scoped to the active store (or all stores for ADMIN)."""
     stmt = select(SecurityAuditLog).order_by(SecurityAuditLog.id.desc()).limit(limit)
-    if _user.role != "ADMIN" and _user.store_id is not None:
-        stmt = stmt.where(SecurityAuditLog.store_id == _user.store_id)
+    if _user.role != "ADMIN":
+        if _user.store_id is not None:
+            stmt = stmt.where(SecurityAuditLog.store_id == _user.store_id)
+        else:
+            stmt = stmt.where(SecurityAuditLog.user_id == _user.id)
     rows = db.scalars(stmt).all()
     return {
         "items": [

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import ipaddress
 import re
 import secrets
 import threading
@@ -169,8 +170,17 @@ login_lockout = LoginLockoutTracker()
 
 
 def get_client_ip(request: Request) -> str:
-    if request.client and request.client.host:
-        return request.client.host
+    host = request.client.host if request.client and request.client.host else ""
+    if host:
+        try:
+            ip_obj = ipaddress.ip_address(host)
+            if ip_obj.is_private or ip_obj.is_loopback:
+                real_ip = (request.headers.get("X-Real-IP") or "").strip()
+                if real_ip:
+                    return real_ip[:64]
+        except ValueError:
+            pass
+        return host
     return "unknown"
 
 

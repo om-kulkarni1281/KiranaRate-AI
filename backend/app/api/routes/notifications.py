@@ -49,6 +49,7 @@ from app.schemas.notifications import (
     TestNotificationResponse,
     UpdateAlertStatusRequest,
 )
+from app.services.audit_log import record_audit_event
 from app.services.notification_service import (
     deliver_pending_notifications,
     send_test_notification,
@@ -472,6 +473,14 @@ def poll_telegram_updates_for_link(
                 )
             except NotificationError:
                 pass
+            record_audit_event(
+                db,
+                event_type="telegram_linked",
+                user_id=linked_user.id,
+                store_id=linked_user.store_id,
+                request=request,
+                commit=True,
+            )
             return TelegramVerifyUpdatesResponse(
                 linked=True,
                 telegram_username=linked_user.telegram_username,
@@ -499,6 +508,14 @@ def disconnect_telegram(
     user: User = Depends(require_current_user),
 ) -> NotificationPreferenceOut:
     updated = unlink_telegram_account(db, user=user)
+    record_audit_event(
+        db,
+        event_type="telegram_unlinked",
+        user_id=user.id,
+        store_id=user.store_id,
+        request=request,
+        commit=True,
+    )
     return _build_preference_out(
         db, user=updated, cfg=cfg, provider=_get_notification_provider(request)
     )
