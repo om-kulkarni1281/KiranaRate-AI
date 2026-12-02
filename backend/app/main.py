@@ -52,6 +52,12 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
             "Content-Security-Policy",
             "default-src 'none'; frame-ancestors 'none'",
         )
+        cfg: Optional[Settings] = getattr(request.app.state, "settings", None)
+        if cfg is not None and cfg.effective_session_https_only:
+            response.headers.setdefault(
+                "Strict-Transport-Security",
+                "max-age=31536000; includeSubDomains",
+            )
         response.headers["X-Response-Time-Ms"] = f"{duration_ms:.2f}"
         if duration_ms > 1000.0:
             logger.warning("Slow request %s %s took %.1fms (status=%s)", request.method, request.url.path, duration_ms, response.status_code)

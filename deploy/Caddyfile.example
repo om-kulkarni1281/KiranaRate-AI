@@ -1,0 +1,15 @@
+# Optional automatic HTTPS reverse proxy for KiranaIQ V2 (when deploying on a real domain).
+# Keep local Docker bound to 127.0.0.1:8080 and point Caddy to it:
+#   caddy run --config deploy/Caddyfile.example
+# Also remove SESSION_HTTPS_ONLY=false from .env.v2 so secure cookies & HSTS activate automatically.
+
+kiranaiq.example.com {
+    encode gzip zstd
+    reverse_proxy 127.0.0.1:8080 {
+        header_up X-Forwarded-Proto https
+        header_up X-Real-IP {remote_host}
+    }
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+    }
+}

@@ -168,3 +168,25 @@ def test_sanitize_and_reencode_image_strips_exif_and_polyglot_tail() -> None:
     with Image.open(io.BytesIO(cleaned)) as out_img:
         assert out_img.size == (32, 24)
         assert not out_img.getexif()
+
+
+def test_hsts_header_only_emitted_when_https_enabled(tmp_path: Path) -> None:
+    cfg_http = Settings(
+        app_env="production",
+        session_https_only=False,
+        v2_database_url=f"sqlite:///{(tmp_path / 'http.db').as_posix()}",
+        v2_storage_dir=str(tmp_path / "storage_http"),
+    )
+    with TestClient(create_app(custom_settings=cfg_http)) as c_http:
+        r_http = c_http.get("/health")
+        assert "Strict-Transport-Security" not in r_http.headers
+
+    cfg_https = Settings(
+        app_env="production",
+        session_https_only=True,
+        v2_database_url=f"sqlite:///{(tmp_path / 'https.db').as_posix()}",
+        v2_storage_dir=str(tmp_path / "storage_https"),
+    )
+    with TestClient(create_app(custom_settings=cfg_https)) as c_https:
+        r_https = c_https.get("/health")
+        assert "max-age=31536000" in r_https.headers.get("Strict-Transport-Security", "")
