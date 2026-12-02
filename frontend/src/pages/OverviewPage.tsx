@@ -13,6 +13,7 @@ import {
   AlertTriangle,
   ArrowUpRight,
   Building2,
+  CheckCircle2,
   FileText,
   TrendingUp,
 } from "lucide-react";
@@ -89,6 +90,79 @@ export function OverviewPage() {
       />
 
       <KpiStrip items={kpis} />
+
+      {ov && ov.posted_invoices_count === 0 && (
+        <Card className="mt-5 border-[#14532D]/20 bg-[#14532D]/[0.03]">
+          <CardHeader>
+            <div>
+              <CardTitle>Store Onboarding Checklist</CardTitle>
+              <CardDescription>
+                Complete these steps to start tracking real wholesale prices and supplier savings.
+              </CardDescription>
+            </div>
+          </CardHeader>
+          <CardContent className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
+            <Link
+              to="/products"
+              className="flex items-start gap-2 rounded-lg border border-slate-200 bg-white p-3 hover:border-[#14532D]/40"
+            >
+              <CheckCircle2
+                className={`mt-0.5 h-4 w-4 shrink-0 ${
+                  ov.tracked_products_count > 0 ? "text-[#14532D]" : "text-slate-300"
+                }`}
+              />
+              <div>
+                <p className="font-semibold text-slate-900">1. Add Canonical SKUs</p>
+                <p className="mt-0.5 text-slate-500">
+                  {ov.tracked_products_count} products configured
+                </p>
+              </div>
+            </Link>
+            <Link
+              to="/suppliers"
+              className="flex items-start gap-2 rounded-lg border border-slate-200 bg-white p-3 hover:border-[#14532D]/40"
+            >
+              <CheckCircle2
+                className={`mt-0.5 h-4 w-4 shrink-0 ${
+                  ov.active_suppliers_count > 0 ? "text-[#14532D]" : "text-slate-300"
+                }`}
+              />
+              <div>
+                <p className="font-semibold text-slate-900">2. Register Suppliers</p>
+                <p className="mt-0.5 text-slate-500">
+                  {ov.active_suppliers_count} active suppliers
+                </p>
+              </div>
+            </Link>
+            <Link
+              to="/invoices"
+              className="flex items-start gap-2 rounded-lg border border-slate-200 bg-white p-3 hover:border-[#14532D]/40"
+            >
+              <CheckCircle2
+                className={`mt-0.5 h-4 w-4 shrink-0 ${
+                  ov.total_invoices_processed > 0 ? "text-[#14532D]" : "text-slate-300"
+                }`}
+              />
+              <div>
+                <p className="font-semibold text-slate-900">3. Upload &amp; Verify Bill</p>
+                <p className="mt-0.5 text-slate-500">
+                  {ov.total_invoices_processed} uploaded · approve to post
+                </p>
+              </div>
+            </Link>
+            <Link
+              to="/settings"
+              className="flex items-start gap-2 rounded-lg border border-slate-200 bg-white p-3 hover:border-[#14532D]/40"
+            >
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-slate-300" />
+              <div>
+                <p className="font-semibold text-slate-900">4. Alert Thresholds</p>
+                <p className="mt-0.5 text-slate-500">Tune price gap &amp; quiet hours</p>
+              </div>
+            </Link>
+          </CardContent>
+        </Card>
+      )}
 
       <section className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-12">
         <Card className="lg:col-span-8">
