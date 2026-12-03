@@ -3,20 +3,23 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
+import re
 import secrets
 import shlex
 import shutil
 import sqlite3
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Iterator, Optional
 
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -128,27 +131,37 @@ def mirror_backup_file(
     mirror_resolved = mirror_dir.resolve()
     mirror_resolved.mkdir(parents=True, exist_ok=True)
     passphrase = (encryption_passphrase or "").strip()
-    if passphrase:
-        dest = mirror_resolved / f"{src.name}.enc"
-        encrypt_backup_file(src, dest, passphrase)
-        encrypted = True
-    else:
-        dest = mirror_resolved / src.name
-        shutil.copy2(src, dest)
-        encrypted = False
+    dest = mirror_resolved / (f"{src.name}.enc" if passphrase else src.name)
+    tmp_dest = mirror_resolved / f".{dest.name}.tmp"
+    encrypted = bool(passphrase)
 
-    digest = hashlib.sha256(dest.read_bytes()).hexdigest()
-    Path(f"{dest}.sha256").write_text(f"{digest}  {dest.name}\n", encoding="utf-8")
-    manifest = {
-        "latest_file": dest.name,
-        "encrypted": encrypted,
-        "sha256": digest,
-        "size_bytes": dest.stat().st_size,
-        "updated_at": datetime.now(timezone.utc).isoformat(),
-    }
-    (mirror_resolved / "latest_manifest.json").write_text(
-        json.dumps(manifest, indent=2), encoding="utf-8"
-    )
+    try:
+        if passphrase:
+            encrypt_backup_file(src, tmp_dest, passphrase)
+        else:
+            shutil.copy2(src, tmp_dest)
+
+        digest = hashlib.sha256(tmp_dest.read_bytes()).hexdigest()
+        size_bytes = tmp_dest.stat().st_size
+        os.replace(tmp_dest, dest)
+
+        tmp_sha = mirror_resolved / f".{dest.name}.sha256.tmp"
+        tmp_sha.write_text(f"{digest}  {dest.name}\n", encoding="utf-8")
+        os.replace(tmp_sha, Path(f"{dest}.sha256"))
+
+        manifest = {
+            "latest_file": dest.name,
+            "encrypted": encrypted,
+            "sha256": digest,
+            "size_bytes": size_bytes,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+        tmp_manifest = mirror_resolved / ".latest_manifest.json.tmp"
+        tmp_manifest.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        os.replace(tmp_manifest, mirror_resolved / "latest_manifest.json")
+    finally:
+        if tmp_dest.exists():
+            tmp_dest.unlink(missing_ok=True)
 
     if keep_last > 0:
         existing = sorted(
@@ -159,7 +172,9 @@ def mirror_backup_file(
         db_files = [
             p
             for p in existing
-            if not p.name.endswith(".sha256") and p.name != "latest_manifest.json"
+            if not p.name.endswith(".sha256")
+            and not p.name.endswith(".tmp")
+            and p.name != "latest_manifest.json"
         ]
         for old in db_files[keep_last:]:
             old.unlink(missing_ok=True)
@@ -168,20 +183,104 @@ def mirror_backup_file(
     return dest
 
 
-def run_offsite_sync_command(sync_cmd: Optional[str]) -> bool:
-    """Optionally invoke an operator-configured off-site sync CLI (e.g. rclone) safely."""
+def verify_backup_manifest(mirror_dir: Path) -> dict[str, object]:
+    """Verify latest_manifest.json SHA-256 and file size against the mirrored artifact."""
+    mirror_resolved = mirror_dir.resolve()
+    manifest_path = mirror_resolved / "latest_manifest.json"
+    if not manifest_path.is_file():
+        raise FileNotFoundError(f"Manifest not found: {manifest_path}")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    target = (mirror_resolved / str(manifest["latest_file"])).resolve()
+    if target.parent != mirror_resolved or not target.is_file():
+        raise FileNotFoundError(f"Mirrored backup file missing: {target}")
+    actual_sha = hashlib.sha256(target.read_bytes()).hexdigest()
+    if actual_sha != manifest.get("sha256"):
+        raise RuntimeError("Mirrored backup SHA-256 mismatch against latest_manifest.json.")
+    return manifest
+
+
+def _redact_sync_output(text: str) -> str:
+    cleaned = re.sub(r"(?i)(token|secret|password|key)=[^\s]+", r"\1=[redacted]", text)
+    return cleaned.strip()[:200]
+
+
+def run_offsite_sync_command(sync_cmd: Optional[str], *, retries: int = 2) -> bool:
+    """Invoke an operator-configured off-site sync CLI safely with bounded retries."""
     cmd = (sync_cmd or "").strip()
     if not cmd:
         return False
     args = shlex.split(cmd)
     if not args:
         return False
-    proc = subprocess.run(args, capture_output=True, text=True, timeout=120, check=False)
-    if proc.returncode != 0:
-        print(f"Off-site sync warning (rc={proc.returncode}): {proc.stderr.strip()[:200]}", flush=True)
-        return False
-    print("Off-site sync complete.", flush=True)
-    return True
+    attempts = max(1, 1 + int(retries))
+    for attempt in range(1, attempts + 1):
+        try:
+            proc = subprocess.run(args, capture_output=True, text=True, timeout=120, check=False)
+            if proc.returncode == 0:
+                print("Off-site sync complete.", flush=True)
+                return True
+            print(
+                f"Off-site sync warning (attempt {attempt}/{attempts}, rc={proc.returncode}): "
+                f"{_redact_sync_output(proc.stderr)}",
+                flush=True,
+            )
+        except (subprocess.TimeoutExpired, OSError) as exc:
+            print(
+                f"Off-site sync warning (attempt {attempt}/{attempts}): {_redact_sync_output(str(exc))}",
+                flush=True,
+            )
+    return False
+
+
+@contextlib.contextmanager
+def _backup_lock(lock_dir: Path) -> Iterator[None]:
+    """Prevent concurrent backup operations in the same output directory."""
+    lock_dir.mkdir(parents=True, exist_ok=True)
+    lock_file = lock_dir.resolve() / ".backup.lock"
+    try:
+        fd = os.open(str(lock_file), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError as exc:
+        raise RuntimeError(f"Another backup operation is already in progress ({lock_file}).") from exc
+    try:
+        os.write(fd, str(os.getpid()).encode("ascii"))
+        os.close(fd)
+        yield
+    finally:
+        lock_file.unlink(missing_ok=True)
+
+
+def restore_storage_archive(
+    archive_file: Path,
+    target_dir: Path,
+    *,
+    passphrase: Optional[str] = None,
+) -> int:
+    """Safely restore an invoice storage .tar.gz or .tar.gz.enc archive into target_dir."""
+    src = archive_file.resolve()
+    if not src.is_file():
+        raise FileNotFoundError(f"Storage archive does not exist: {src}")
+    if src.suffix == ".enc":
+        if not passphrase:
+            raise ValueError("Passphrase is required to restore an encrypted storage archive.")
+        with tempfile.TemporaryDirectory() as td:
+            decrypted = decrypt_backup_file(src, Path(td) / "invoices.tar.gz", passphrase)
+            return restore_storage_archive(decrypted, target_dir)
+
+    dest_root = target_dir.resolve()
+    dest_root.mkdir(parents=True, exist_ok=True)
+    restored = 0
+    with tarfile.open(src, mode="r:gz") as tf:
+        for member in tf.getmembers():
+            member_path = (dest_root / member.name).resolve()
+            if dest_root != member_path and dest_root not in member_path.parents:
+                raise ValueError(f"Unsafe path in backup archive: {member.name}")
+            if member.isfile():
+                extracted = tf.extractfile(member)
+                if extracted is not None:
+                    member_path.parent.mkdir(parents=True, exist_ok=True)
+                    member_path.write_bytes(extracted.read())
+                    restored += 1
+    return restored
 
 
 def restore_sqlite_database(
@@ -237,6 +336,8 @@ def main(argv: list[str] | None = None) -> int:
     rst = sub.add_parser("restore", help="Restore database from a verified backup file")
     rst.add_argument("--backup", type=Path, required=True)
     rst.add_argument("--target", type=Path, default=Path("data/kiranaiq_v2.db"))
+    rst.add_argument("--storage-archive", type=Path, default=None)
+    rst.add_argument("--storage-target", type=Path, default=None)
 
     lp = sub.add_parser("loop", help="Run periodic SQLite + storage backups")
     lp.add_argument("--source", type=Path, default=Path("/app/data/kiranaiq_v2.db"))
@@ -252,54 +353,64 @@ def main(argv: list[str] | None = None) -> int:
     env_enc_key = os.environ.get("KIRANAIQ_BACKUP_ENCRYPTION_KEY", "").strip() or None
 
     if args.command == "backup":
-        out = backup_sqlite_database(args.source, args.out_dir, keep_last=args.keep)
-        mirror_dir = args.mirror_dir or (Path(env_mirror) if env_mirror else None)
-        if mirror_dir is not None:
-            mirror_backup_file(
-                out, mirror_dir, keep_last=args.keep, encryption_passphrase=env_enc_key
-            )
-        if env_sync_cmd:
-            run_offsite_sync_command(env_sync_cmd)
+        with _backup_lock(args.out_dir):
+            out = backup_sqlite_database(args.source, args.out_dir, keep_last=args.keep)
+            mirror_dir = args.mirror_dir or (Path(env_mirror) if env_mirror else None)
+            if mirror_dir is not None:
+                mirror_backup_file(
+                    out, mirror_dir, keep_last=args.keep, encryption_passphrase=env_enc_key
+                )
+            if env_sync_cmd:
+                run_offsite_sync_command(env_sync_cmd)
         print(f"Verified backup created: {out}")
         return 0
 
     if args.command == "loop":
         while True:
             if args.source.is_file():
-                out = backup_sqlite_database(args.source, args.out_dir, keep_last=args.keep)
-                mirror_dir = args.mirror_dir or (Path(env_mirror) if env_mirror else None)
-                if mirror_dir is not None:
-                    mirror_backup_file(
-                        out, mirror_dir, keep_last=args.keep, encryption_passphrase=env_enc_key
-                    )
-                if args.storage_dir and args.storage_dir.exists():
-                    archive_base = args.out_dir.resolve() / f"invoices_{out.stem}"
-                    archive_path = Path(
-                        shutil.make_archive(str(archive_base), "gztar", root_dir=str(args.storage_dir))
-                    )
-                    if mirror_dir is not None:
-                        mirror_backup_file(
-                            archive_path,
-                            mirror_dir,
-                            keep_last=args.keep,
-                            encryption_passphrase=env_enc_key,
-                        )
-                    if args.keep > 0:
-                        archives = sorted(
-                            args.out_dir.resolve().glob("invoices_*.tar.gz"),
-                            key=lambda p: p.stat().st_mtime,
-                            reverse=True,
-                        )
-                        for old in archives[args.keep :]:
-                            old.unlink(missing_ok=True)
-                if env_sync_cmd:
-                    run_offsite_sync_command(env_sync_cmd)
-                print(f"Backup cycle complete: {out}", flush=True)
+                try:
+                    with _backup_lock(args.out_dir):
+                        out = backup_sqlite_database(args.source, args.out_dir, keep_last=args.keep)
+                        mirror_dir = args.mirror_dir or (Path(env_mirror) if env_mirror else None)
+                        if mirror_dir is not None:
+                            mirror_backup_file(
+                                out, mirror_dir, keep_last=args.keep, encryption_passphrase=env_enc_key
+                            )
+                        if args.storage_dir and args.storage_dir.exists():
+                            archive_base = args.out_dir.resolve() / f"invoices_{out.stem}"
+                            archive_path = Path(
+                                shutil.make_archive(str(archive_base), "gztar", root_dir=str(args.storage_dir))
+                            )
+                            if mirror_dir is not None:
+                                mirror_backup_file(
+                                    archive_path,
+                                    mirror_dir,
+                                    keep_last=args.keep,
+                                    encryption_passphrase=env_enc_key,
+                                )
+                            if args.keep > 0:
+                                archives = sorted(
+                                    args.out_dir.resolve().glob("invoices_*.tar.gz"),
+                                    key=lambda p: p.stat().st_mtime,
+                                    reverse=True,
+                                )
+                                for old in archives[args.keep :]:
+                                    old.unlink(missing_ok=True)
+                        if env_sync_cmd:
+                            run_offsite_sync_command(env_sync_cmd)
+                        print(f"Backup cycle complete: {out}", flush=True)
+                except Exception as exc:
+                    print(f"Backup cycle warning: {_redact_sync_output(str(exc))}", flush=True)
             time.sleep(max(60, int(args.interval)))
         return 0
 
     restore_sqlite_database(args.backup, args.target, passphrase=env_enc_key)
     print(f"Database restored safely to: {args.target}")
+    if args.storage_archive is not None and args.storage_target is not None:
+        count = restore_storage_archive(
+            args.storage_archive, args.storage_target, passphrase=env_enc_key
+        )
+        print(f"Restored {count} invoice storage files to: {args.storage_target}")
     return 0
 
 

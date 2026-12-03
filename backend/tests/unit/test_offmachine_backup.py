@@ -167,3 +167,66 @@ def test_encrypted_offsite_backup_and_restore(
 
     restore_sqlite_database(enc_path, restored_db, passphrase="SuperSecretBackupKey!2026")
     assert restored_db.is_file()
+
+
+def test_disaster_recovery_atomic_interrupted_sync_and_storage_restore(
+    migrated_db_url: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import shutil
+    import sqlite3
+    from scripts.backup_db import (
+        backup_sqlite_database,
+        mirror_backup_file,
+        restore_sqlite_database,
+        restore_storage_archive,
+        run_offsite_sync_command,
+        verify_backup_manifest,
+    )
+    import scripts.backup_db as bkp_mod
+
+    db_file = Path(migrated_db_url.removeprefix("sqlite:///"))
+    storage_src = tmp_path / "storage_src"
+    storage_src.mkdir(parents=True, exist_ok=True)
+    (storage_src / "inv_001.png").write_bytes(b"\x89PNG\r\n\x1a\nFAKEIMGDATA")
+
+    local_dir = tmp_path / "local_bkp"
+    offsite_dir = tmp_path / "offsite_dr"
+    passphrase = "DisasterRecoveryKey!2026"
+
+    # 1. Create encrypted DB backup + encrypted storage archive
+    snap = backup_sqlite_database(db_file, local_dir, keep_last=5)
+    enc_db = mirror_backup_file(snap, offsite_dir, keep_last=5, encryption_passphrase=passphrase)
+    manifest = verify_backup_manifest(offsite_dir)
+    assert manifest["latest_file"] == enc_db.name
+
+    archive_path = Path(shutil.make_archive(str(local_dir / "invoices_snap"), "gztar", root_dir=str(storage_src)))
+    enc_archive = mirror_backup_file(archive_path, offsite_dir, keep_last=5, encryption_passphrase=passphrase)
+
+    # 2. Simulate interrupted mirror write -> previous valid encrypted DB & manifest must remain intact
+    def _boom(*_args, **_kwargs):
+        raise OSError("Simulated USB drive disconnect mid-write")
+
+    monkeypatch.setattr(bkp_mod, "encrypt_backup_file", _boom)
+    with pytest.raises(OSError):
+        mirror_backup_file(snap, offsite_dir, keep_last=5, encryption_passphrase=passphrase)
+
+    assert enc_db.is_file()
+    assert not list(offsite_dir.glob(".*.tmp"))
+    assert verify_backup_manifest(offsite_dir)["latest_file"] == enc_archive.name
+
+    # 3. Failed sync command retries safely and redacts secrets
+    assert run_offsite_sync_command("nonexistent_sync_cli_binary --token=SECRET_VAL", retries=1) is False
+
+    # 4. Restore encrypted DB + encrypted invoice storage into temporary recovery directories
+    rec_db = tmp_path / "recovery" / "kiranaiq_v2.db"
+    rec_storage = tmp_path / "recovery" / "storage"
+    restore_sqlite_database(enc_db, rec_db, passphrase=passphrase)
+    restored_count = restore_storage_archive(enc_archive, rec_storage, passphrase=passphrase)
+
+    assert restored_count == 1
+    assert (rec_storage / "inv_001.png").read_bytes() == b"\x89PNG\r\n\x1a\nFAKEIMGDATA"
+    conn = sqlite3.connect(rec_db)
+    assert conn.execute("PRAGMA integrity_check;").fetchone()[0] == "ok"
+    conn.close()

@@ -48,6 +48,7 @@ services:
       - kiranaiq_v2_data:/app/data
       - kiranaiq_v2_storage:/app/storage/invoices
       - kiranaiq_v2_backups:/app/backups
+      - ${KIRANAIQ_HOST_OFFSITE_DIR:-./backups_offsite}:/app/offsite_backups
     entrypoint:
       - python
       - -m

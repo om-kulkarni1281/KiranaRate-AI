@@ -32,6 +32,7 @@ storage/
 media/
 media_test/
 backups/
+backups_offsite/
 
 # IDE & OS
 .vscode/
