@@ -512,3 +512,61 @@ def test_telegram_polling_links_valid_start_token_without_webhook(
         assert owner.telegram_chat_id == "55443322"
         assert owner.telegram_username == "kirana_live"
     engine.dispose()
+
+
+def test_telegram_provider_advances_offset_and_redacts_token_on_error(
+    monkeypatch,
+) -> None:
+    import httpx
+    import pytest
+    from app.providers.notifications.base import NotificationError
+    from app.providers.notifications.telegram import TelegramNotificationProvider
+
+    seen_params: list[dict[str, object]] = []
+
+    class FakeResp:
+        status_code = 200
+
+        def __init__(self, payload: dict[str, object]) -> None:
+            self._payload = payload
+
+        def json(self) -> dict[str, object]:
+            return self._payload
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs) -> None:
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args) -> None:
+            return None
+
+        def get(self, url: str, params=None):
+            seen_params.append(dict(params or {}))
+            if len(seen_params) == 1:
+                return FakeResp(
+                    {
+                        "ok": True,
+                        "result": [
+                            {
+                                "update_id": 500,
+                                "message": {"chat": {"id": 123, "username": "u"}, "text": "/start abc"},
+                            }
+                        ],
+                    }
+                )
+            raise httpx.ConnectError("failed https://api.telegram.org/bot999999:SUPERSECRET/getUpdates")
+
+    monkeypatch.setattr(httpx, "Client", FakeClient)
+    provider = TelegramNotificationProvider(bot_token="999999:SUPERSECRET")
+
+    events = provider.fetch_recent_start_updates()
+    assert len(events) == 1
+    assert events[0].update_id == 500
+
+    with pytest.raises(NotificationError) as exc_info:
+        provider.fetch_recent_start_updates()
+    assert seen_params[1]["offset"] == 501
+    assert "SUPERSECRET" not in str(exc_info.value)
