@@ -331,3 +331,81 @@ def test_invoice_approval_triggers_alert_notification_and_manual_retry(
             final_log = db.scalar(select(NotificationLog).where(NotificationLog.id == failed_log_id))
             assert final_log is not None
             assert final_log.status == NotificationStatus.SENT
+
+
+def test_telegram_bill_by_photo_ingests_and_scans_invoice(
+    migrated_db_url: str,
+    tmp_path: Path,
+) -> None:
+    from app.models import Invoice, InvoiceStatus
+    from app.providers.notifications.base import NotificationMessage, NotificationSendResult, TelegramUpdateEvent
+    from app.services.telegram_linking import process_telegram_updates_once
+
+    class _FakeTelegramPhotoProvider:
+        def __init__(self, img_bytes: bytes) -> None:
+            self._img_bytes = img_bytes
+            self.sent: list[NotificationMessage] = []
+
+        def fetch_recent_start_updates(self) -> list[TelegramUpdateEvent]:
+            return [
+                TelegramUpdateEvent(
+                    update_id=9001,
+                    chat_id="5551234",
+                    username="kirana_owner",
+                    text="bill photo",
+                    photo_file_id="FILE_ID_123",
+                )
+            ]
+
+        def download_file_bytes(
+            self,
+            file_id: str,
+            *,
+            max_bytes: int = 10 * 1024 * 1024,
+            fallback_mime_type: str | None = None,
+        ) -> tuple[bytes, str]:
+            assert file_id == "FILE_ID_123"
+            return self._img_bytes, "image/png"
+
+        def send_message(self, message: NotificationMessage) -> NotificationSendResult:
+            self.sent.append(message)
+            return NotificationSendResult(external_message_id="tg:ack1", provider_label="telegram")
+
+    settings = Settings(
+        app_env="test",
+        secret_key="tg-photo-test-secret-key-at-least-32-chars",
+        v2_database_url=migrated_db_url,
+        v2_storage_dir=str(tmp_path / "storage"),
+        rate_limit_enabled=False,
+    )
+    app = create_app(settings)
+    photo_provider = _FakeTelegramPhotoProvider(_png_bytes((77, 88, 99)))
+
+    with TestClient(app) as client:
+        _bootstrap_login(client)
+        from app.models import User
+
+        with app.state.session_factory() as db:
+            owner = db.scalar(select(User).where(User.username == "owner"))
+            assert owner is not None
+            owner.telegram_chat_id = "5551234"
+            db.commit()
+
+        with app.state.session_factory() as db:
+            linked, ingested = process_telegram_updates_once(
+                db,
+                provider=photo_provider,
+                session_factory=app.state.session_factory,
+                storage_dir=settings.storage_path,
+                extractor=app.state.extractor,
+                max_upload_bytes=settings.max_upload_size_mb * 1024 * 1024,
+            )
+            assert linked == 0
+            assert ingested == 1
+
+            inv = db.scalar(select(Invoice).where(Invoice.source == "TELEGRAM"))
+            assert inv is not None
+            assert inv.status == InvoiceStatus.PENDING_REVIEW
+            assert inv.source_ref == "tg:5551234:9001"
+            assert len(photo_provider.sent) == 1
+            assert "Bill Received" in photo_provider.sent[0].text

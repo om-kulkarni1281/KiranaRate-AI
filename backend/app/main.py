@@ -30,7 +30,7 @@ from app.services.notification_service import (
     recover_interrupted_notifications,
 )
 from app.services.scan_worker import recover_interrupted_scans
-from app.services.telegram_linking import poll_telegram_linking_updates_once
+from app.services.telegram_linking import process_telegram_updates_once
 
 logger = logging.getLogger(__name__)
 
@@ -96,11 +96,18 @@ def create_app(
                     await asyncio.sleep(interval)
                     try:
                         if cfg.telegram_polling_enabled and cfg.notification_provider.lower() == "telegram":
-                            def _poll_links() -> None:
+                            def _poll_updates() -> None:
                                 with session_factory() as db:
-                                    poll_telegram_linking_updates_once(db, provider=notification_provider)
+                                    process_telegram_updates_once(
+                                        db,
+                                        provider=notification_provider,
+                                        session_factory=session_factory,
+                                        storage_dir=cfg.storage_path,
+                                        extractor=extractor,
+                                        max_upload_bytes=cfg.max_upload_size_mb * 1024 * 1024,
+                                    )
 
-                            await asyncio.to_thread(_poll_links)
+                            await asyncio.to_thread(_poll_updates)
                         await asyncio.to_thread(
                             deliver_pending_notifications,
                             session_factory=session_factory,

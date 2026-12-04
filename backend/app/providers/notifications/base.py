@@ -36,12 +36,15 @@ class NotificationSendResult:
 
 @dataclass(frozen=True)
 class TelegramUpdateEvent:
-    """Sanitized incoming Telegram message update used for account linking."""
+    """Sanitized incoming Telegram message update used for account linking and photo intake."""
 
     update_id: int
     chat_id: str
     username: Optional[str]
     text: str
+    photo_file_id: Optional[str] = None
+    document_file_id: Optional[str] = None
+    document_mime_type: Optional[str] = None
 
 
 class NotificationError(Exception):

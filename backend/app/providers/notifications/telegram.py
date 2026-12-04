@@ -150,9 +150,20 @@ class TelegramNotificationProvider(NotificationProvider):
                     max_update_id = uid
                 msg = item.get("message") or {}
                 chat = msg.get("chat") or {}
-                text = str(msg.get("text") or "").strip()
+                text = str(msg.get("text") or msg.get("caption") or "").strip()
                 chat_id = chat.get("id")
-                if chat_id is None or not text:
+                photos = msg.get("photo") or []
+                photo_file_id = str(photos[-1].get("file_id")) if photos and isinstance(photos[-1], dict) and photos[-1].get("file_id") else None
+                doc = msg.get("document") or {}
+                doc_mime = str(doc.get("mime_type") or "").lower() if isinstance(doc, dict) else ""
+                doc_file_id = (
+                    str(doc.get("file_id"))
+                    if isinstance(doc, dict)
+                    and doc.get("file_id")
+                    and doc_mime in ("image/jpeg", "image/png", "image/webp", "application/pdf")
+                    else None
+                )
+                if chat_id is None or (not text and not photo_file_id and not doc_file_id):
                     continue
                 username = chat.get("username") or (msg.get("from") or {}).get("username")
                 events.append(
@@ -161,8 +172,73 @@ class TelegramNotificationProvider(NotificationProvider):
                         chat_id=str(chat_id),
                         username=str(username) if username else None,
                         text=text,
+                        photo_file_id=photo_file_id,
+                        document_file_id=doc_file_id,
+                        document_mime_type=doc_mime or None,
                     )
                 )
             if max_update_id is not None:
                 self._next_update_offset = max_update_id + 1
             return events
+
+    def download_file_bytes(
+        self,
+        file_id: str,
+        *,
+        max_bytes: int = 10 * 1024 * 1024,
+        fallback_mime_type: Optional[str] = None,
+    ) -> tuple[bytes, str]:
+        """Resolve a Telegram file_id via getFile and download raw bytes safely."""
+        self._require_token()
+        try:
+            with httpx.Client(timeout=self._timeout_seconds) as client:
+                meta_resp = client.get(self._endpoint("getFile"), params={"file_id": file_id})
+                if meta_resp.status_code >= 400:
+                    raise NotificationError(
+                        f"Telegram getFile failed (HTTP {meta_resp.status_code}).",
+                        retryable=meta_resp.status_code >= 500,
+                    )
+                meta_body = meta_resp.json()
+                if not meta_body.get("ok"):
+                    raise NotificationError(
+                        sanitize_notification_error(str(meta_body.get("description") or "getFile failed.")),
+                        retryable=False,
+                    )
+                file_info = meta_body.get("result") or {}
+                file_path = str(file_info.get("file_path") or "").lstrip("/")
+                file_size = int(file_info.get("file_size") or 0)
+                if not file_path:
+                    raise NotificationError("Telegram getFile returned no file_path.", retryable=False)
+                if file_size > max_bytes:
+                    raise NotificationError("Telegram file exceeds maximum upload size limit.", retryable=False)
+
+                download_url = f"{self._api_base}/file/bot{self._bot_token}/{file_path}"
+                dl_resp = client.get(download_url)
+                if dl_resp.status_code >= 400:
+                    raise NotificationError(
+                        f"Telegram file download failed (HTTP {dl_resp.status_code}).",
+                        retryable=dl_resp.status_code >= 500,
+                    )
+                raw_bytes = dl_resp.content
+                if len(raw_bytes) > max_bytes:
+                    raise NotificationError("Telegram file exceeds maximum upload size limit.", retryable=False)
+        except httpx.TimeoutException as exc:
+            raise NotificationError("Telegram file download timed out.", retryable=True) from exc
+        except httpx.HTTPError as exc:
+            raise NotificationError(
+                f"Telegram file download network error: {sanitize_notification_error(str(exc))}",
+                retryable=True,
+            ) from exc
+
+        lower_path = file_path.lower()
+        if lower_path.endswith(".png"):
+            mime_type = "image/png"
+        elif lower_path.endswith(".webp"):
+            mime_type = "image/webp"
+        elif lower_path.endswith(".pdf"):
+            mime_type = "application/pdf"
+        elif fallback_mime_type in ("image/jpeg", "image/png", "image/webp", "application/pdf"):
+            mime_type = fallback_mime_type
+        else:
+            mime_type = "image/jpeg"
+        return raw_bytes, mime_type

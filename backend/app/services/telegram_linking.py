@@ -5,13 +5,16 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import logging
 import secrets
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from pathlib import Path
 from typing import List, Optional, Tuple
 
+from fastapi import HTTPException
 from sqlalchemy import select, update
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import Settings
 from app.models import (
@@ -243,6 +246,129 @@ def poll_telegram_linking_updates_once(
         if ok and linked_user is not None:
             linked_count += 1
     return linked_count
+
+
+def process_telegram_updates_once(
+    db: Session,
+    *,
+    provider: object,
+    session_factory: sessionmaker[Session],
+    storage_dir: Path,
+    extractor: object,
+    max_upload_bytes: int = 10 * 1024 * 1024,
+) -> tuple[int, int]:
+    """
+    Poll Telegram updates for both `/start <token>` account linking and
+    bill-by-photo / PDF document ingestion for already-linked store accounts.
+    Returns `(linked_count, ingested_count)`.
+    """
+    from app.providers.notifications.base import NotificationMessage
+    from app.services.invoice_intake import ingest_invoice_bytes
+    from app.services.scan_worker import scan_invoice_by_id
+
+    fetch_fn = getattr(provider, "fetch_recent_start_updates", None)
+    if not callable(fetch_fn):
+        return 0, 0
+    updates = fetch_fn()
+    linked_count = 0
+    ingested_count = 0
+    download_fn = getattr(provider, "download_file_bytes", None)
+    send_fn = getattr(provider, "send_message", None)
+    logger = logging.getLogger(__name__)
+
+    for evt in updates:
+        token = extract_link_token_from_text(getattr(evt, "text", ""))
+        if token:
+            ok, _, linked_user = consume_telegram_link_token(
+                db,
+                raw_token=token,
+                chat_id=evt.chat_id,
+                username=evt.username,
+            )
+            if ok and linked_user is not None:
+                linked_count += 1
+            continue
+
+        file_id = getattr(evt, "photo_file_id", None) or getattr(evt, "document_file_id", None)
+        if not file_id or not callable(download_fn):
+            continue
+
+        linked_user = db.scalar(
+            select(User).where(
+                User.telegram_chat_id == str(evt.chat_id),
+                User.is_active.is_(True),
+            )
+        )
+        if linked_user is None:
+            if callable(send_fn):
+                try:
+                    send_fn(
+                        NotificationMessage(
+                            recipient=str(evt.chat_id),
+                            text="Please link your KiranaIQ store account in Settings before sending bills.",
+                            dedup_key=f"tg_unlinked:{evt.update_id}",
+                        )
+                    )
+                except Exception:
+                    pass
+            continue
+
+        try:
+            raw_bytes, mime_type = download_fn(
+                file_id,
+                max_bytes=max_upload_bytes,
+                fallback_mime_type=getattr(evt, "document_mime_type", None),
+            )
+            inv = ingest_invoice_bytes(
+                db,
+                storage_dir=storage_dir,
+                raw_bytes=raw_bytes,
+                mime_type=mime_type,
+                source="TELEGRAM",
+                source_ref=f"tg:{evt.chat_id}:{evt.update_id}",
+                store_id=linked_user.store_id,
+            )
+        except HTTPException as exc:
+            if callable(send_fn):
+                try:
+                    send_fn(
+                        NotificationMessage(
+                            recipient=str(evt.chat_id),
+                            text=f"Bill skipped: {exc.detail}",
+                            dedup_key=f"tg_skip:{evt.update_id}",
+                        )
+                    )
+                except Exception:
+                    pass
+            continue
+        except Exception as exc:
+            logger.warning("Telegram bill photo intake failed: %s", exc)
+            continue
+
+        final_status = scan_invoice_by_id(
+            session_factory=session_factory,
+            storage_dir=storage_dir,
+            extractor=extractor,  # type: ignore[arg-type]
+            invoice_id=inv.id,
+        )
+        ingested_count += 1
+        if callable(send_fn):
+            try:
+                send_fn(
+                    NotificationMessage(
+                        recipient=str(evt.chat_id),
+                        text=(
+                            f"<b>Bill Received:</b> {inv.invoice_uid}\n"
+                            f"Status: <code>{final_status.value}</code>\n"
+                            "Open KiranaIQ Invoices to review and approve."
+                        ),
+                        dedup_key=f"tg_bill_ack:{inv.id}",
+                    )
+                )
+            except Exception:
+                pass
+
+    return linked_count, ingested_count
 
 
 def unlink_telegram_account(db: Session, *, user: User) -> User:
