@@ -63,6 +63,9 @@ class InvoiceLineOut(BaseModel):
     verified_unit: Optional[str]
     verified_line_total_paise: Optional[int]
     is_verified: bool
+    historical_avg_rate_paise: Optional[int] = None
+    rate_hike_pct: Optional[float] = None
+    rate_hike_flag: bool = False
 
 
 class InvoiceSummaryOut(BaseModel):

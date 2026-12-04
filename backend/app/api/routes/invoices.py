@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Dict, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Request, UploadFile, status
@@ -33,6 +33,7 @@ from app.services.invoice_intake import (
 from app.services.notification_service import process_alerts_and_enqueue_after_posting
 from app.services.scan_worker import scan_invoice_by_id
 from app.services.sku_matcher import build_sku_memory_lookup, suggest_product_match
+from app.services.unit_normalization import IncompatibleUnitError, normalize_purchase_for_product
 from app.services.verification import (
     approve_and_post_invoice,
     reject_invoice,
@@ -91,11 +92,13 @@ def _to_detail(
             active_product_ids={p.id for p in active_products},
         )
 
-    lines_out = []
-    for ln in sorted(inv.lines, key=lambda l: l.line_number):
-        confidence: Optional[int] = None
+    sorted_lines = sorted(inv.lines, key=lambda l: l.line_number)
+    matched_by_line_id: Dict[int, tuple[Optional[Product], Optional[int]]] = {}
+    candidate_product_ids: set[int] = set()
+    for ln in sorted_lines:
         if ln.is_verified and ln.product is not None:
-            confidence = 100
+            matched_by_line_id[ln.id] = (ln.product, 100)
+            candidate_product_ids.add(ln.product.id)
         else:
             match = suggest_product_match(
                 raw_name=ln.raw_product_name,
@@ -104,10 +107,73 @@ def _to_detail(
                 supplier_memory=supplier_memory,
                 global_memory=global_memory,
             )
-            if match is not None:
-                confidence = match[1]
-            elif ln.product is not None:
-                confidence = 85
+            matched_prod = ln.product or (match[0] if match is not None else None)
+            confidence = match[1] if match is not None else (85 if ln.product is not None else None)
+            matched_by_line_id[ln.id] = (matched_prod, confidence)
+            if matched_prod is not None:
+                candidate_product_ids.add(matched_prod.id)
+
+    avg_by_product: Dict[int, int] = {}
+    if db is not None and candidate_product_ids:
+        cutoff_date = datetime.now(timezone.utc).date() - timedelta(days=90)
+        avg_rows = db.execute(
+            select(
+                Purchase.product_id,
+                func.avg(Purchase.normalized_unit_price_paise),
+            )
+            .where(
+                Purchase.store_id == inv.store_id,
+                Purchase.product_id.in_(candidate_product_ids),
+                Purchase.is_comparable.is_(True),
+                Purchase.purchase_date >= cutoff_date,
+            )
+            .group_by(Purchase.product_id)
+        ).all()
+        avg_by_product = {
+            int(pid): int(round(float(avg_val)))
+            for pid, avg_val in avg_rows
+            if avg_val is not None
+        }
+
+    lines_out = []
+    for ln in sorted_lines:
+        matched_prod, confidence = matched_by_line_id[ln.id]
+        hist_avg_paise: Optional[int] = None
+        rate_hike_pct: Optional[float] = None
+        rate_hike_flag = False
+
+        if matched_prod is not None and matched_prod.id in avg_by_product:
+            hist_avg_paise = avg_by_product[matched_prod.id]
+            qty = ln.verified_quantity if ln.verified_quantity is not None else ln.raw_quantity
+            unit = ln.verified_unit or ln.raw_unit
+            line_total = (
+                ln.verified_line_total_paise
+                if ln.verified_line_total_paise is not None
+                else ln.raw_line_total_paise
+            )
+            if (
+                hist_avg_paise > 0
+                and qty is not None
+                and qty > 0
+                and unit
+                and line_total is not None
+                and line_total >= 0
+            ):
+                try:
+                    norm = normalize_purchase_for_product(
+                        product=matched_prod,
+                        verified_quantity=qty,
+                        verified_unit=unit,
+                        net_amount_paise=line_total,
+                    )
+                    if norm.is_comparable:
+                        rate_hike_pct = round(
+                            ((norm.normalized_unit_price_paise - hist_avg_paise) / hist_avg_paise) * 100.0,
+                            1,
+                        )
+                        rate_hike_flag = rate_hike_pct >= 5.0
+                except IncompatibleUnitError:
+                    pass
 
         lines_out.append(
             InvoiceLineOut(
@@ -130,6 +196,9 @@ def _to_detail(
                 verified_unit=ln.verified_unit,
                 verified_line_total_paise=ln.verified_line_total_paise,
                 is_verified=ln.is_verified,
+                historical_avg_rate_paise=hist_avg_paise,
+                rate_hike_pct=rate_hike_pct,
+                rate_hike_flag=rate_hike_flag,
             )
         )
 

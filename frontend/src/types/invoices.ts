@@ -27,6 +27,9 @@ export interface InvoiceLine {
   verified_unit: string | null;
   verified_line_total_paise: number | null;
   is_verified: boolean;
+  historical_avg_rate_paise: number | null;
+  rate_hike_pct: number | null;
+  rate_hike_flag: boolean;
 }
 
 export interface InvoiceSummary {

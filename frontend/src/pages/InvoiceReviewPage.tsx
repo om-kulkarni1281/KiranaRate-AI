@@ -37,6 +37,9 @@ interface EditableLine {
   unit: string;
   lineTotalInr: string;
   isVerified: boolean;
+  historicalAvgRatePaise: number | null;
+  rateHikePct: number | null;
+  rateHikeFlag: boolean;
 }
 
 export function InvoiceReviewPage() {
@@ -111,6 +114,9 @@ export function InvoiceReviewPage() {
         unit: ln.verified_unit ?? ln.raw_unit ?? "",
         lineTotalInr: paiseToInput(ln.verified_line_total_paise ?? ln.raw_line_total_paise),
         isVerified: ln.is_verified,
+        historicalAvgRatePaise: ln.historical_avg_rate_paise ?? null,
+        rateHikePct: ln.rate_hike_pct ?? null,
+        rateHikeFlag: Boolean(ln.rate_hike_flag),
       })),
     );
   }
@@ -293,6 +299,9 @@ export function InvoiceReviewPage() {
         unit: "pack",
         lineTotalInr: "0.00",
         isVerified: false,
+        historicalAvgRatePaise: null,
+        rateHikePct: null,
+        rateHikeFlag: false,
       },
     ]);
   }
@@ -765,6 +774,17 @@ export function InvoiceReviewPage() {
                             {ln.hasUncertainDiscount && (
                               <span className="rounded bg-amber-50 px-1 text-amber-700">
                                 discount: null
+                              </span>
+                            )}
+                            {ln.rateHikeFlag && ln.rateHikePct !== null && (
+                              <span
+                                className="rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 font-sans font-medium text-amber-800"
+                                title="Current normalized rate exceeds 90-day average purchase rate"
+                              >
+                                Rate Hike +{ln.rateHikePct.toFixed(1)}% vs 90d avg
+                                {ln.historicalAvgRatePaise !== null
+                                  ? ` (₹${(ln.historicalAvgRatePaise / 100).toFixed(2)})`
+                                  : ""}
                               </span>
                             )}
                           </div>

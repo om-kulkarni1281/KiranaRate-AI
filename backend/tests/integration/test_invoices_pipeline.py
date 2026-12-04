@@ -430,3 +430,98 @@ def test_failed_scan_and_rescan_recovery(migrated_db_url: str, tmp_path: Path) -
         recovered = rescan_client.get(f"/api/v1/invoices/{inv_id}").json()
         assert recovered["status"] == "PENDING_REVIEW"
         assert recovered["extracted_supplier_name"] == "Healthy Rescan Distributor"
+
+
+def test_pre_approval_rate_hike_guard_flags_spike(
+    client: TestClient,
+    migrated_db_url: str,
+) -> None:
+    csrf = _bootstrap_and_login(client)
+    prod = client.post(
+        "/api/v1/products",
+        headers={"X-CSRF-Token": csrf},
+        json={
+            "sku_code": "RICE-GUARD-5KG",
+            "name": "India Gate Basmati 5kg",
+            "pack_size_label": "5kg",
+            "pack_value": "5",
+            "pack_unit": "kg",
+        },
+    )
+    assert prod.status_code == 201
+    prod_id = prod.json()["id"]
+
+    sup = client.post(
+        "/api/v1/suppliers",
+        headers={"X-CSRF-Token": csrf},
+        json={"name": "Rate Guard Traders"},
+    )
+    assert sup.status_code == 201
+    sup_id = sup.json()["id"]
+
+    # Post an initial baseline purchase at Rs 500/pack (50000 paise)
+    up1 = client.post(
+        "/api/v1/invoices/upload",
+        headers={"X-CSRF-Token": csrf},
+        files={"file": ("base_rate.png", _png_bytes((20, 20, 20)), "image/png")},
+    )
+    inv1_id = up1.json()["id"]
+    d1 = client.get(f"/api/v1/invoices/{inv1_id}").json()
+    today_iso = date.today().isoformat()
+    app1 = client.post(
+        f"/api/v1/invoices/{inv1_id}/approve",
+        headers={"X-CSRF-Token": csrf},
+        json={
+            "supplier_id": sup_id,
+            "invoice_number": "RG-001",
+            "invoice_date": today_iso,
+            "total_paise": 50000,
+            "lines": [
+                {
+                    "id": d1["lines"][0]["id"],
+                    "line_number": 1,
+                    "product_id": prod_id,
+                    "verified_quantity": "5",
+                    "verified_unit": "kg",
+                    "verified_line_total_paise": 50000,
+                    "is_verified": True,
+                }
+            ],
+        },
+    )
+    assert app1.status_code == 200
+
+    # Upload a second invoice with a 20% rate hike (60000 paise for 5 kg)
+    up2 = client.post(
+        "/api/v1/invoices/upload",
+        headers={"X-CSRF-Token": csrf},
+        files={"file": ("hike_rate.png", _png_bytes((40, 40, 40)), "image/png")},
+    )
+    inv2_id = up2.json()["id"]
+    d2 = client.get(f"/api/v1/invoices/{inv2_id}").json()
+    draft = client.put(
+        f"/api/v1/invoices/{inv2_id}/review",
+        headers={"X-CSRF-Token": csrf},
+        json={
+            "supplier_id": sup_id,
+            "invoice_number": "RG-002",
+            "invoice_date": today_iso,
+            "total_paise": 60000,
+            "lines": [
+                {
+                    "id": d2["lines"][0]["id"],
+                    "line_number": 1,
+                    "product_id": prod_id,
+                    "verified_quantity": "5",
+                    "verified_unit": "kg",
+                    "verified_line_total_paise": 60000,
+                    "is_verified": False,
+                }
+            ],
+        },
+    )
+    assert draft.status_code == 200
+    line = draft.json()["lines"][0]
+    assert line["historical_avg_rate_paise"] == 10000
+    assert line["rate_hike_pct"] == 20.0
+    assert line["rate_hike_flag"] is True
