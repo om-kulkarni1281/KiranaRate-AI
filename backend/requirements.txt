@@ -1,4 +1,6 @@
 fastapi>=0.115.0
+# Pin opentelemetry-api below 1.46.0 where _logs.get_logger signature broke FastAPI telemetry._asgi
+opentelemetry-api>=1.44.0,<1.46.0
 uvicorn[standard]>=0.32.0
 pydantic>=2.9.0
 pydantic-settings>=2.6.0
