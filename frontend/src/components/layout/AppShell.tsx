@@ -320,15 +320,10 @@ export function AppShell() {
             >
               <Menu className="h-4 w-4" />
             </button>
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center">
               <span className="text-[15px] font-semibold tracking-tight text-slate-900">
                 {activeNav.label}
               </span>
-              {user?.store_name && (
-                <span className="hidden rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-medium text-slate-600 sm:inline-block">
-                  {user.store_name}
-                </span>
-              )}
             </div>
           </div>
 

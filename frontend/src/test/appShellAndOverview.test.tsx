@@ -317,6 +317,9 @@ describe("Phase 2 Production UI Foundation", () => {
     expect(screen.queryByText("V2")).not.toBeInTheDocument();
     expect(screen.queryByText(/Signed in as/i)).not.toBeInTheDocument();
     expect(screen.queryByText("om_kirana")).not.toBeInTheDocument();
+    const header = screen.getByRole("banner");
+    expect(header).toHaveTextContent("Overview");
+    expect(header).not.toHaveTextContent("Om Kirana Mart");
     expect(screen.getByText("Om Kulkarni")).toBeInTheDocument();
     expect(screen.getAllByText("OK").length).toBeGreaterThanOrEqual(1);
 
