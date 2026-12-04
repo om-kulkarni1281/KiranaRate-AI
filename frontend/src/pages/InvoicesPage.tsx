@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -12,7 +12,8 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { catalogApi, invoicesApi } from "@/lib/api";
+import { ApiError, catalogApi, invoicesApi } from "@/lib/api";
+import { enqueueOfflineUpload, flushOfflineUploads, listOfflineUploads } from "@/lib/offlineQueue";
 import { formatInrFromPaise, formatShortDate } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -41,6 +42,37 @@ export function InvoicesPage() {
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [actionBanner, setActionBanner] = useState<string | null>(null);
+  const [offlineQueuedCount, setOfflineQueuedCount] = useState(0);
+  const [isSyncingQueue, setIsSyncingQueue] = useState(false);
+
+  async function refreshOfflineQueueCount() {
+    const queued = await listOfflineUploads();
+    setOfflineQueuedCount(queued.length);
+  }
+
+  async function syncOfflineQueue() {
+    if (isSyncingQueue) return;
+    setIsSyncingQueue(true);
+    try {
+      const res = await flushOfflineUploads((f) => invoicesApi.upload(f));
+      await refreshOfflineQueueCount();
+      if (res.synced > 0) {
+        setActionBanner(`Synced ${res.synced} offline bill(s) to AI scanner.`);
+        void queryClient.invalidateQueries({ queryKey: ["invoices"] });
+      }
+    } finally {
+      setIsSyncingQueue(false);
+    }
+  }
+
+  useEffect(() => {
+    void refreshOfflineQueueCount();
+    const handleOnline = () => {
+      void syncOfflineQueue();
+    };
+    window.addEventListener("online", handleOnline);
+    return () => window.removeEventListener("online", handleOnline);
+  }, []);
 
   const suppliersQuery = useQuery({
     queryKey: ["suppliers"],
@@ -67,31 +99,55 @@ export function InvoicesPage() {
   const uploadMutation = useMutation({
     mutationFn: async (files: File[]) => {
       const uploaded: string[] = [];
+      const queuedOffline: string[] = [];
       const errors: string[] = [];
       for (const file of files) {
+        if (typeof navigator !== "undefined" && !navigator.onLine) {
+          await enqueueOfflineUpload(file);
+          queuedOffline.push(file.name);
+          continue;
+        }
         try {
           const created = await invoicesApi.upload(file);
           uploaded.push(created.invoice_uid);
         } catch (err) {
-          errors.push(`${file.name}: ${err instanceof Error ? err.message : "Upload failed"}`);
+          if (!(err instanceof ApiError)) {
+            await enqueueOfflineUpload(file);
+            queuedOffline.push(file.name);
+          } else {
+            errors.push(`${file.name}: ${err.message}`);
+          }
         }
       }
-      if (uploaded.length === 0 && errors.length > 0) {
+      if (uploaded.length === 0 && queuedOffline.length === 0 && errors.length > 0) {
         throw new Error(errors[0]);
       }
-      return { uploaded, errors };
+      return { uploaded, queuedOffline, errors };
     },
-    onSuccess: ({ uploaded, errors }) => {
+    onSuccess: ({ uploaded, queuedOffline, errors }) => {
       setSelectedFiles([]);
       setUploadError(errors.length > 0 ? errors.join(" · ") : null);
       if (errors.length === 0) {
         setUploadOpen(false);
       }
-      setActionBanner(
-        uploaded.length === 1
-          ? `Uploaded ${uploaded[0]}. Background AI extraction queued.`
-          : `Uploaded ${uploaded.length} bills (${uploaded.join(", ")}). Background AI extraction queued.`,
-      );
+      if (queuedOffline.length > 0) {
+        void refreshOfflineQueueCount();
+      }
+      if (uploaded.length > 0 && queuedOffline.length > 0) {
+        setActionBanner(
+          `Uploaded ${uploaded.length} bill(s) and queued ${queuedOffline.length} offline for auto-sync.`,
+        );
+      } else if (queuedOffline.length > 0) {
+        setActionBanner(
+          `Offline mode: queued ${queuedOffline.length} bill(s) locally. Will auto-upload when online.`,
+        );
+      } else {
+        setActionBanner(
+          uploaded.length === 1
+            ? `Uploaded ${uploaded[0]}. Background AI extraction queued.`
+            : `Uploaded ${uploaded.length} bills (${uploaded.join(", ")}). Background AI extraction queued.`,
+        );
+      }
       void queryClient.invalidateQueries({ queryKey: ["invoices"] });
     },
     onError: (err) => {
@@ -185,6 +241,27 @@ export function InvoicesPage() {
           </Button>
         }
       />
+
+      {offlineQueuedCount > 0 && (
+        <div
+          role="status"
+          className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900"
+        >
+          <span>
+            <strong>{offlineQueuedCount}</strong> bill(s) queued offline and waiting to upload.
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-7 border-amber-300 bg-white text-xs text-amber-900 hover:bg-amber-100"
+            disabled={isSyncingQueue}
+            onClick={() => void syncOfflineQueue()}
+          >
+            {isSyncingQueue ? "Syncing..." : "Sync Now"}
+          </Button>
+        </div>
+      )}
 
       {actionBanner && (
         <div
