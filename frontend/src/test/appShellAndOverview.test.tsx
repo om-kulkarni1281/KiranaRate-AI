@@ -250,4 +250,79 @@ describe("Phase 2 Production UI Foundation", () => {
       expect(screen.getByRole("button", { name: "Expand sidebar" })).toBeInTheDocument();
     });
   });
+
+  it("renders clean header without V2 badge, displays owner name initials, and opens account dropdown", async () => {
+    vi.restoreAllMocks();
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : "";
+      if (url.includes("/api/v1/auth/status")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              needs_setup: false,
+              authenticated: true,
+              user: {
+                id: 1,
+                store_id: 1,
+                store_name: "Om Kirana Mart",
+                owner_name: "Om Kulkarni",
+                username: "om_kirana",
+                email: "om@kirana.in",
+                role: "STORE_OWNER",
+                is_active: true,
+                created_at: "2026-12-01T00:00:00Z",
+              },
+              csrf_token: "csrf-header",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      if (url.includes("overview")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              lookback_days: 30,
+              total_verified_purchases_paise: 0,
+              total_verified_purchases_count: 0,
+              total_invoices_processed: 0,
+              pending_review_invoices: 0,
+              posted_invoices_count: 0,
+              active_suppliers_count: 0,
+              tracked_products_count: 0,
+              spend_trend: [],
+              supplier_insights: [],
+              meaningful_price_differences: [],
+              disclaimer: "Historical only.",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify({ items: [], total: 0, status_counts: { ALL: 0 } }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+    });
+
+    render(<App />);
+    const user = userEvent.setup();
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Account menu" })).toBeInTheDocument();
+    });
+
+    expect(screen.queryByText("V2")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Signed in as/i)).not.toBeInTheDocument();
+    expect(screen.queryByText("om_kirana")).not.toBeInTheDocument();
+    expect(screen.getByText("Om Kulkarni")).toBeInTheDocument();
+    expect(screen.getAllByText("OK").length).toBeGreaterThanOrEqual(1);
+
+    await user.click(screen.getByRole("button", { name: "Account menu" }));
+    expect(screen.getByRole("menu", { name: "User account options" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: /Profile & Settings/i })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: /Sign Out/i })).toBeInTheDocument();
+  });
 });

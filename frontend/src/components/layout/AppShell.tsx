@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Link, Outlet, useLocation } from "react-router-dom";
 import {
   AlertTriangle,
   BookOpen,
   Building2,
+  ChevronDown,
   FileText,
   LayoutDashboard,
   LineChart,
@@ -13,6 +14,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Settings,
+  User as UserIcon,
   X,
 } from "lucide-react";
 import { useAuth } from "@/app/AuthContext";
@@ -53,6 +55,8 @@ export function AppShell() {
   const location = useLocation();
   const [collapsed, setCollapsed] = useState<boolean>(getInitialCollapsedState);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const profileMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     try {
@@ -62,10 +66,23 @@ export function AppShell() {
     }
   }, [collapsed]);
 
-  // Close mobile drawer on route change
+  // Close mobile drawer and profile menu on route change
   useEffect(() => {
     setMobileOpen(false);
+    setProfileMenuOpen(false);
   }, [location.pathname]);
+
+  // Close profile dropdown on outside click
+  useEffect(() => {
+    if (!profileMenuOpen) return;
+    function handleOutsideClick(e: MouseEvent) {
+      if (profileMenuRef.current && !profileMenuRef.current.contains(e.target as Node)) {
+        setProfileMenuOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, [profileMenuOpen]);
 
   // Lock background scrolling when mobile drawer is open
   useEffect(() => {
@@ -89,6 +106,7 @@ export function AppShell() {
         }
       } else if (e.key === "Escape") {
         setMobileOpen(false);
+        setProfileMenuOpen(false);
       }
     }
     window.addEventListener("keydown", handleKeyDown);
@@ -101,7 +119,13 @@ export function AppShell() {
   }
 
   const activeNav = APP_NAV_ITEMS.find((item) => isRouteActive(item.to)) ?? APP_NAV_ITEMS[0];
-  const userInitial = (user?.username?.charAt(0) ?? "A").toUpperCase();
+  const displayName =
+    user?.owner_name?.trim() || user?.store_name?.trim() || "Store Owner";
+  const nameParts = displayName.split(/\s+/).filter(Boolean);
+  const userInitials =
+    nameParts.length >= 2
+      ? `${nameParts[0].charAt(0)}${nameParts[nameParts.length - 1].charAt(0)}`.toUpperCase()
+      : displayName.slice(0, 2).toUpperCase();
 
   function renderNavLinks(isCompact: boolean, onNavigate?: () => void) {
     return APP_NAV_ITEMS.map((item) => {
@@ -161,9 +185,6 @@ export function AppShell() {
                 <span className="text-[14px] font-semibold tracking-tight text-slate-900">
                   KiranaIQ
                 </span>
-                <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-medium text-slate-500">
-                  V2
-                </span>
               </div>
             </Link>
           )}
@@ -198,15 +219,15 @@ export function AppShell() {
             )}
           >
             <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#F0FDF4] text-xs font-semibold text-[#14532D]">
-              {userInitial}
+              {userInitials}
             </div>
             {!collapsed && (
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[12px] font-medium text-slate-900">
-                  {user?.store_name || user?.username || "Store Admin"}
+                  {user?.store_name || displayName}
                 </p>
                 <p className="truncate text-[11px] text-slate-500">
-                  {user?.store_name ? `@${user.username}` : (user?.email ?? "")}
+                  {user?.email ?? ""}
                 </p>
               </div>
             )}
@@ -249,7 +270,7 @@ export function AppShell() {
                 <div className="flex h-7 w-7 items-center justify-center rounded-md bg-[#14532D] text-xs font-semibold text-white">
                   K
                 </div>
-                <span className="text-[14px] font-semibold text-slate-900">KiranaIQ V2</span>
+                <span className="text-[14px] font-semibold text-slate-900">KiranaIQ</span>
               </Link>
               <button
                 type="button"
@@ -269,7 +290,7 @@ export function AppShell() {
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
                   <p className="truncate text-xs font-medium text-slate-900">
-                    {user?.username ?? "Store Admin"}
+                    {displayName}
                   </p>
                   <p className="truncate text-[11px] text-slate-500">{user?.email ?? ""}</p>
                 </div>
@@ -299,17 +320,71 @@ export function AppShell() {
             >
               <Menu className="h-4 w-4" />
             </button>
-            <div className="flex items-center gap-2 text-[13px]">
-              <span className="font-medium text-slate-500">KiranaIQ</span>
-              <span className="text-slate-300">/</span>
-              <span className="font-semibold text-slate-900">{activeNav.label}</span>
+            <div className="flex items-center gap-2.5">
+              <span className="text-[15px] font-semibold tracking-tight text-slate-900">
+                {activeNav.label}
+              </span>
+              {user?.store_name && (
+                <span className="hidden rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-medium text-slate-600 sm:inline-block">
+                  {user.store_name}
+                </span>
+              )}
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
-            <span className="hidden text-xs text-slate-500 sm:inline">
-              Signed in as <strong className="font-medium text-slate-800">{user?.username}</strong>
-            </span>
+          <div className="relative" ref={profileMenuRef}>
+            <button
+              type="button"
+              onClick={() => setProfileMenuOpen((prev) => !prev)}
+              aria-expanded={profileMenuOpen}
+              aria-haspopup="menu"
+              aria-label="Account menu"
+              className="flex items-center gap-2 rounded-full border border-slate-200/90 bg-white py-1 pl-1 pr-2.5 text-left transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D]"
+            >
+              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#14532D] text-[11px] font-semibold text-white">
+                {userInitials}
+              </span>
+              <span className="hidden max-w-[160px] truncate text-[13px] font-medium text-slate-700 sm:inline">
+                {displayName}
+              </span>
+              <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+            </button>
+
+            {profileMenuOpen && (
+              <div
+                role="menu"
+                aria-label="User account options"
+                className="absolute right-0 z-30 mt-2 w-56 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg"
+              >
+                <div className="border-b border-slate-100 px-2.5 py-2">
+                  <p className="truncate text-xs font-semibold text-slate-900">{displayName}</p>
+                  <p className="truncate text-[11px] text-slate-500">
+                    {user?.store_name || user?.email || ""}
+                  </p>
+                </div>
+                <Link
+                  to="/settings"
+                  role="menuitem"
+                  onClick={() => setProfileMenuOpen(false)}
+                  className="mt-1 flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-900"
+                >
+                  <UserIcon className="h-3.5 w-3.5 text-slate-500" />
+                  Profile &amp; Settings
+                </Link>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setProfileMenuOpen(false);
+                    void logout();
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-rose-700 transition-colors hover:bg-rose-50"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  Sign Out
+                </button>
+              </div>
+            )}
           </div>
         </header>
 
