@@ -191,3 +191,30 @@ export interface DashboardOverview {
   }[];
   disclaimer: string;
 }
+
+export interface SupplierPurchaseOrderItem {
+  product_id: number;
+  sku_code: string;
+  product_name: string;
+  pack_size_label: string;
+  suggested_qty: number;
+  unit_rate_paise: number;
+  line_total_paise: number;
+}
+
+export interface SupplierPurchaseOrder {
+  supplier_id: number | null;
+  supplier_name: string;
+  supplier_phone: string | null;
+  supplier_gstin: string | null;
+  credit_days: number;
+  items: SupplierPurchaseOrderItem[];
+  estimated_total_paise: number;
+  whatsapp_text: string;
+}
+
+export interface SupplierPurchaseOrdersResponse {
+  lookback_days: number;
+  total_orders: number;
+  orders: SupplierPurchaseOrder[];
+}

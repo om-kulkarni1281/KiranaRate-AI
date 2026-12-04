@@ -212,3 +212,12 @@ def test_cross_supplier_price_comparison_exclusion_and_dashboard_consistency(
     assert forecast["top_categories"][0]["category"] == "Staples"
     assert forecast["restock_candidates"][0]["sku_code"] == "SGR-500G"
     assert forecast["restock_candidates"][0]["order_count"] == 3
+
+    # Supplier Purchase Orders endpoint groups cheapest items by supplier
+    po_res = client.get("/api/v1/intelligence/purchase-orders?lookback_days=30&min_gap_pct=2")
+    assert po_res.status_code == 200
+    po_body = po_res.json()
+    assert po_body["total_orders"] == 1
+    assert po_body["orders"][0]["supplier_name"] == "Supplier B"
+    assert po_body["orders"][0]["items"][0]["sku_code"] == "SGR-500G"
+    assert "Purchase Order — Supplier B" in po_body["orders"][0]["whatsapp_text"]

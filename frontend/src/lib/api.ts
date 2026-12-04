@@ -27,6 +27,7 @@ import type {
   PurchaseLedgerListResponse,
   SupplierDetail,
   SupplierManage,
+  SupplierPurchaseOrdersResponse,
   UnmappedRawLine,
 } from "@/types/procurement";
 
@@ -359,6 +360,14 @@ export const intelligenceApi = {
       }[];
       basis: string;
     }>(`/api/v1/intelligence/forecast?lookback_days=${lookbackDays}&horizon_days=${horizonDays}`),
+  listPurchaseOrders: (params: { lookbackDays?: number; minGapPct?: number; search?: string } = {}) => {
+    const qs = new URLSearchParams();
+    if (params.lookbackDays !== undefined) qs.set("lookback_days", String(params.lookbackDays));
+    if (params.minGapPct !== undefined) qs.set("min_gap_pct", String(params.minGapPct));
+    if (params.search?.trim()) qs.set("search", params.search.trim());
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return apiFetch<SupplierPurchaseOrdersResponse>(`/api/v1/intelligence/purchase-orders${suffix}`);
+  },
 };
 
 export const notificationsApi = {

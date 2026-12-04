@@ -7,12 +7,13 @@ import io
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Query, Response
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_app_settings, get_db, require_current_user
 from app.api.routes.ledger import _safe_csv_cell
 from app.core.config import Settings
-from app.models import User
+from app.models import Supplier, User
 from app.schemas.procurement import (
     DashboardOverviewResponse,
     ProductPriceComparisonListResponse,
@@ -140,6 +141,81 @@ def export_reorder_sheet_csv(
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": 'attachment; filename="kiranaiq_reorder_sheet.csv"'},
     )
+
+
+@router.get("/intelligence/purchase-orders")
+def list_supplier_purchase_orders(
+    lookback_days: Optional[int] = Query(default=None, ge=1, le=730),
+    min_gap_pct: Optional[float] = Query(default=None, ge=0.0, le=100.0),
+    search: Optional[str] = Query(default=None, max_length=120),
+    db: Session = Depends(get_db),
+    cfg: Settings = Depends(get_app_settings),
+    _user: User = Depends(require_current_user),
+) -> dict:
+    """Group best-supplier reorder candidates into ready-to-send Purchase Order drafts."""
+    days = lookback_days if lookback_days is not None else cfg.price_alert_lookback_days
+    gap_pct = min_gap_pct if min_gap_pct is not None else cfg.price_alert_min_gap_pct
+    data = build_price_comparison_list(
+        db,
+        lookback_days=days,
+        min_gap_pct=gap_pct,
+        min_gap_paise=cfg.price_alert_min_gap_paise,
+        search=search,
+        store_id=_user.store_id,
+    )
+
+    sup_rows = db.scalars(
+        select(Supplier).where(Supplier.store_id == _user.store_id)
+    ).all()
+    sup_by_name = {s.name: s for s in sup_rows}
+
+    grouped: dict[str, list] = {}
+    for item in data.items:
+        grouped.setdefault(item.best_supplier_name, []).append(item)
+
+    orders = []
+    for sup_name, items in sorted(grouped.items(), key=lambda kv: kv[0]):
+        sup_obj = sup_by_name.get(sup_name)
+        po_items = []
+        est_total = 0
+        lines_txt = []
+        for idx, item in enumerate(items, start=1):
+            rate = int(item.best_historical_rate_paise)
+            est_total += rate
+            po_items.append(
+                {
+                    "product_id": item.product_id,
+                    "sku_code": item.sku_code,
+                    "product_name": item.product_name,
+                    "pack_size_label": item.pack_size_label,
+                    "suggested_qty": 1,
+                    "unit_rate_paise": rate,
+                    "line_total_paise": rate,
+                }
+            )
+            lines_txt.append(
+                f"{idx}. {item.product_name} ({item.pack_size_label}) x 1 — ₹{rate / 100:.2f}"
+            )
+
+        whatsapp_text = (
+            f"*Purchase Order — {sup_name}*\n"
+            + "\n".join(lines_txt)
+            + f"\n\nEstimated Total: ₹{est_total / 100:.2f}"
+        )
+        orders.append(
+            {
+                "supplier_id": sup_obj.id if sup_obj else None,
+                "supplier_name": sup_name,
+                "supplier_phone": sup_obj.phone if sup_obj else None,
+                "supplier_gstin": sup_obj.gstin if sup_obj else None,
+                "credit_days": sup_obj.credit_days if sup_obj else 0,
+                "items": po_items,
+                "estimated_total_paise": est_total,
+                "whatsapp_text": whatsapp_text,
+            }
+        )
+
+    return {"lookback_days": days, "total_orders": len(orders), "orders": orders}
 
 
 @router.get("/intelligence/forecast")
