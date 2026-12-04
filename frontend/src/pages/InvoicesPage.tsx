@@ -20,6 +20,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { DataTableContainer, DataTableHeaderRow, EmptyState } from "@/components/ui/data-table";
 import { PageHeader } from "@/components/ui/page-header";
+import { useToast } from "@/components/ui/toast";
 import { InvoiceStatusBadge } from "@/components/invoices/InvoiceStatusBadge";
 
 type FilterTab = "ALL" | "PENDING_REVIEW" | "PROCESSING" | "POSTED" | "SCAN_FAILED" | "REJECTED";
@@ -40,8 +41,8 @@ export function InvoicesPage() {
   const [supplierFilter, setSupplierFilter] = useState<string>("ALL");
   const [uploadOpen, setUploadOpen] = useState(false);
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
+  const toast = useToast();
   const [uploadError, setUploadError] = useState<string | null>(null);
-  const [actionBanner, setActionBanner] = useState<string | null>(null);
   const [offlineQueuedCount, setOfflineQueuedCount] = useState(0);
   const [isSyncingQueue, setIsSyncingQueue] = useState(false);
 
@@ -57,7 +58,9 @@ export function InvoicesPage() {
       const res = await flushOfflineUploads((f) => invoicesApi.upload(f));
       await refreshOfflineQueueCount();
       if (res.synced > 0) {
-        setActionBanner(`Synced ${res.synced} offline bill(s) to AI scanner.`);
+        toast.success(`Synced ${res.synced} offline bill(s) to AI scanner.`, {
+          dedupeKey: "offline-sync",
+        });
         void queryClient.invalidateQueries({ queryKey: ["invoices"] });
       }
     } finally {
@@ -134,18 +137,21 @@ export function InvoicesPage() {
         void refreshOfflineQueueCount();
       }
       if (uploaded.length > 0 && queuedOffline.length > 0) {
-        setActionBanner(
+        toast.warning(
           `Uploaded ${uploaded.length} bill(s) and queued ${queuedOffline.length} offline for auto-sync.`,
+          { dedupeKey: "upload-result" },
         );
       } else if (queuedOffline.length > 0) {
-        setActionBanner(
+        toast.warning(
           `Offline mode: queued ${queuedOffline.length} bill(s) locally. Will auto-upload when online.`,
+          { dedupeKey: "upload-result" },
         );
       } else {
-        setActionBanner(
+        toast.success(
           uploaded.length === 1
             ? `Uploaded ${uploaded[0]}. Background AI extraction queued.`
             : `Uploaded ${uploaded.length} bills (${uploaded.join(", ")}). Background AI extraction queued.`,
+          { dedupeKey: "upload-result" },
         );
       }
       void queryClient.invalidateQueries({ queryKey: ["invoices"] });
@@ -158,7 +164,9 @@ export function InvoicesPage() {
   const rescanMutation = useMutation({
     mutationFn: (invoiceId: number) => invoicesApi.rescan(invoiceId),
     onSuccess: (updated) => {
-      setActionBanner(`Re-queued ${updated.invoice_uid} for Gemini AI scan.`);
+      toast.info(`Re-queued ${updated.invoice_uid} for Gemini AI scan.`, {
+        dedupeKey: `rescan-${updated.id}`,
+      });
       void queryClient.invalidateQueries({ queryKey: ["invoices"] });
     },
   });
@@ -213,12 +221,12 @@ export function InvoicesPage() {
     mutationFn: (row: { id: number; total_paise: number | null }) =>
       invoicesApi.recordPayment(row.id, { paid_paise: row.total_paise ?? 0 }),
     onSuccess: (updated) => {
-      setActionBanner(`Marked ${updated.invoice_number ?? updated.invoice_uid} as PAID.`);
+      toast.success(`Marked ${updated.invoice_number ?? updated.invoice_uid} as PAID.`);
       void queryClient.invalidateQueries({ queryKey: ["invoices"] });
       void queryClient.invalidateQueries({ queryKey: ["suppliers-manage"] });
     },
     onError: (err) => {
-      setActionBanner(err instanceof Error ? err.message : "Failed to update payment status.");
+      toast.error(err instanceof Error ? err.message : "Failed to update payment status.");
     },
   });
 
@@ -260,22 +268,6 @@ export function InvoicesPage() {
           >
             {isSyncingQueue ? "Syncing..." : "Sync Now"}
           </Button>
-        </div>
-      )}
-
-      {actionBanner && (
-        <div
-          role="status"
-          className="mb-4 flex items-center justify-between rounded-md border border-emerald-200 bg-[#F0FDF4] px-4 py-2 text-xs text-[#14532D]"
-        >
-          <span>{actionBanner}</span>
-          <button
-            type="button"
-            onClick={() => setActionBanner(null)}
-            className="font-medium underline"
-          >
-            Dismiss
-          </button>
         </div>
       )}
 

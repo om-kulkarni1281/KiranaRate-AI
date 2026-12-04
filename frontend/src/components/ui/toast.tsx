@@ -1,0 +1,278 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { AlertTriangle, CheckCircle2, Info, X, XCircle } from "lucide-react";
+import { cn } from "@/lib/utils";
+
+export type ToastVariant = "success" | "error" | "warning" | "info";
+
+export interface ToastOptions {
+  title?: string;
+  details?: string[];
+  durationMs?: number;
+  persistent?: boolean;
+  dedupeKey?: string;
+}
+
+export interface ToastItem {
+  id: string;
+  variant: ToastVariant;
+  message: string;
+  title?: string;
+  details?: string[];
+  persistent: boolean;
+  dedupeKey?: string;
+}
+
+interface ToastContextValue {
+  toasts: ToastItem[];
+  showToast: (variant: ToastVariant, message: string, options?: ToastOptions) => string;
+  success: (message: string, options?: ToastOptions) => string;
+  error: (message: string, options?: ToastOptions) => string;
+  warning: (message: string, options?: ToastOptions) => string;
+  info: (message: string, options?: ToastOptions) => string;
+  dismiss: (id: string) => void;
+  dismissByKey: (dedupeKey: string) => void;
+}
+
+const DEFAULT_DURATION_MS: Record<ToastVariant, number> = {
+  success: 3500,
+  info: 4000,
+  warning: 6000,
+  error: 6000,
+};
+
+const VARIANT_STYLES: Record<
+  ToastVariant,
+  { container: string; icon: React.ReactNode; role: "alert" | "status" }
+> = {
+  error: {
+    container: "border-rose-200 bg-rose-50 text-rose-900 shadow-lg shadow-rose-900/5",
+    icon: <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" aria-hidden="true" />,
+    role: "alert",
+  },
+  success: {
+    container: "border-emerald-200 bg-[#F0FDF4] text-[#14532D] shadow-lg shadow-emerald-950/5",
+    icon: <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#14532D]" aria-hidden="true" />,
+    role: "status",
+  },
+  warning: {
+    container: "border-amber-200 bg-amber-50 text-amber-900 shadow-lg shadow-amber-900/5",
+    icon: <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />,
+    role: "alert",
+  },
+  info: {
+    container: "border-sky-200 bg-sky-50 text-sky-900 shadow-lg shadow-sky-900/5",
+    icon: <Info className="mt-0.5 h-4 w-4 shrink-0 text-sky-600" aria-hidden="true" />,
+    role: "status",
+  },
+};
+
+const NOOP_CONTEXT: ToastContextValue = {
+  toasts: [],
+  showToast: () => "",
+  success: () => "",
+  error: () => "",
+  warning: () => "",
+  info: () => "",
+  dismiss: () => undefined,
+  dismissByKey: () => undefined,
+};
+
+const ToastContext = createContext<ToastContextValue>(NOOP_CONTEXT);
+
+function parseReadableMessage(raw: string, explicitDetails?: string[]): { summary: string; bullets: string[] } {
+  if (explicitDetails && explicitDetails.length > 0) {
+    return { summary: raw, bullets: explicitDetails };
+  }
+  const parts = raw
+    .split(/\n+|;\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (parts.length <= 1) {
+    return { summary: raw, bullets: [] };
+  }
+  return { summary: parts[0], bullets: parts.slice(1) };
+}
+
+export function ToastProvider({ children }: { children: React.ReactNode }) {
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const timersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+
+  const clearTimer = useCallback((id: string) => {
+    const existing = timersRef.current.get(id);
+    if (existing) {
+      clearTimeout(existing);
+      timersRef.current.delete(id);
+    }
+  }, []);
+
+  const dismiss = useCallback(
+    (id: string) => {
+      clearTimer(id);
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    },
+    [clearTimer],
+  );
+
+  const dismissByKey = useCallback(
+    (dedupeKey: string) => {
+      setToasts((prev) => {
+        const next: ToastItem[] = [];
+        for (const t of prev) {
+          if (t.dedupeKey === dedupeKey) {
+            clearTimer(t.id);
+          } else {
+            next.push(t);
+          }
+        }
+        return next;
+      });
+    },
+    [clearTimer],
+  );
+
+  useEffect(() => {
+    const timers = timersRef.current;
+    return () => {
+      timers.forEach((timer) => clearTimeout(timer));
+      timers.clear();
+    };
+  }, []);
+
+  const showToast = useCallback(
+    (variant: ToastVariant, message: string, options: ToastOptions = {}) => {
+      const cleanMessage = message.trim() || "Notification";
+      const persistent = Boolean(options.persistent || options.durationMs === 0);
+      const durationMs = persistent ? 0 : (options.durationMs ?? DEFAULT_DURATION_MS[variant]);
+      const dedupeKey = options.dedupeKey;
+
+      let targetId = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+      setToasts((prev) => {
+        const duplicate = prev.find(
+          (t) =>
+            (dedupeKey && t.dedupeKey === dedupeKey) ||
+            (t.variant === variant && t.message === cleanMessage),
+        );
+        if (duplicate) {
+          targetId = duplicate.id;
+          clearTimer(duplicate.id);
+          return prev.map((t) =>
+            t.id === duplicate.id
+              ? {
+                  ...t,
+                  variant,
+                  message: cleanMessage,
+                  title: options.title,
+                  details: options.details,
+                  persistent,
+                }
+              : t,
+          );
+        }
+        const nextItem: ToastItem = {
+          id: targetId,
+          variant,
+          message: cleanMessage,
+          title: options.title,
+          details: options.details,
+          persistent,
+          dedupeKey,
+        };
+        return [...prev.slice(-4), nextItem];
+      });
+
+      if (!persistent && durationMs > 0) {
+        const timer = setTimeout(() => {
+          dismiss(targetId);
+        }, durationMs);
+        timersRef.current.set(targetId, timer);
+      }
+
+      return targetId;
+    },
+    [clearTimer, dismiss],
+  );
+
+  const value = useMemo<ToastContextValue>(
+    () => ({
+      toasts,
+      showToast,
+      success: (msg, opts) => showToast("success", msg, opts),
+      error: (msg, opts) => showToast("error", msg, opts),
+      warning: (msg, opts) => showToast("warning", msg, opts),
+      info: (msg, opts) => showToast("info", msg, opts),
+      dismiss,
+      dismissByKey,
+    }),
+    [toasts, showToast, dismiss, dismissByKey],
+  );
+
+  return (
+    <ToastContext.Provider value={value}>
+      {children}
+      <ToastViewport toasts={toasts} onDismiss={dismiss} />
+    </ToastContext.Provider>
+  );
+}
+
+export function useToast(): ToastContextValue {
+  return useContext(ToastContext);
+}
+
+export function ToastViewport({
+  toasts,
+  onDismiss,
+}: {
+  toasts: ToastItem[];
+  onDismiss: (id: string) => void;
+}) {
+  if (toasts.length === 0) return null;
+
+  return (
+    <div
+      aria-live="polite"
+      aria-label="Notifications"
+      className="pointer-events-none fixed right-4 top-4 z-50 flex w-[calc(100%-2rem)] max-w-sm flex-col gap-2 sm:right-6 sm:top-6"
+    >
+      {toasts.map((item) => {
+        const style = VARIANT_STYLES[item.variant];
+        const { summary, bullets } = parseReadableMessage(item.message, item.details);
+        const visibleBullets = bullets.slice(0, 3);
+        const extraCount = bullets.length - visibleBullets.length;
+
+        return (
+          <div
+            key={item.id}
+            role={style.role}
+            className={cn(
+              "pointer-events-auto flex items-start gap-2.5 rounded-lg border px-3.5 py-3 text-xs transition-all",
+              style.container,
+            )}
+          >
+            {style.icon}
+            <div className="min-w-0 flex-1">
+              {item.title && <p className="mb-0.5 font-semibold">{item.title}</p>}
+              <p className="leading-relaxed break-words">{summary}</p>
+              {visibleBullets.length > 0 && (
+                <ul className="mt-1.5 list-disc space-y-0.5 pl-4 text-[11px] opacity-90">
+                  {visibleBullets.map((b, idx) => (
+                    <li key={idx}>{b}</li>
+                  ))}
+                  {extraCount > 0 && <li>+{extraCount} more issue(s)</li>}
+                </ul>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => onDismiss(item.id)}
+              aria-label="Dismiss notification"
+              className="shrink-0 rounded p-0.5 opacity-70 hover:bg-black/5 hover:opacity-100"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        );
+      })}
+    </div>
+  );
+}

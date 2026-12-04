@@ -23,6 +23,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { PageHeader } from "@/components/ui/page-header";
+import { useToast } from "@/components/ui/toast";
 import { InvoiceStatusBadge } from "@/components/invoices/InvoiceStatusBadge";
 import type { InvoiceDetail, ReviewUpdatePayload } from "@/types/invoices";
 
@@ -65,8 +66,7 @@ export function InvoiceReviewPage() {
   const [lines, setLines] = useState<EditableLine[]>([]);
 
   // Feedback & Modals
-  const [statusNotice, setStatusNotice] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const toast = useToast();
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState("");
 
@@ -154,27 +154,36 @@ export function InvoiceReviewPage() {
   const saveDraftMutation = useMutation({
     mutationFn: () => invoicesApi.saveDraft(numericId, buildPayload()),
     onSuccess: (updated) => {
-      setActionError(null);
-      setStatusNotice("Draft changes saved.");
+      toast.dismissByKey("save-draft-err");
+      toast.success("Draft changes saved.", { dedupeKey: "save-draft-ok" });
       queryClient.setQueryData(["invoice", numericId], updated);
       void queryClient.invalidateQueries({ queryKey: ["invoices"] });
     },
     onError: (err) => {
-      setActionError(err instanceof Error ? err.message : "Failed to save draft.");
+      toast.error(err instanceof Error ? err.message : "Failed to save draft.", {
+        title: "Could not save draft",
+        dedupeKey: "save-draft-err",
+      });
     },
   });
 
   const approveMutation = useMutation({
     mutationFn: () => invoicesApi.approve(numericId, buildPayload()),
     onSuccess: (posted) => {
-      setActionError(null);
-      setStatusNotice("Invoice approved and posted atomically to Purchase Ledger.");
+      toast.dismissByKey("approve-err");
+      toast.success("Invoice approved and posted atomically to Purchase Ledger.", {
+        dedupeKey: "approve-ok",
+      });
       queryClient.setQueryData(["invoice", numericId], posted);
       void queryClient.invalidateQueries({ queryKey: ["invoices"] });
       void queryClient.invalidateQueries({ queryKey: ["suppliers"] });
     },
     onError: (err) => {
-      setActionError(err instanceof Error ? err.message : "Approval failed.");
+      toast.error(err instanceof Error ? err.message : "Approval failed.", {
+        title: "Approval blocked",
+        persistent: true,
+        dedupeKey: "approve-err",
+      });
     },
   });
 
@@ -182,13 +191,17 @@ export function InvoiceReviewPage() {
     mutationFn: () => invoicesApi.reject(numericId, rejectReason),
     onSuccess: () => {
       setRejectOpen(false);
-      setActionError(null);
-      setStatusNotice("Invoice marked as REJECTED.");
+      toast.dismissByKey("reject-err");
+      toast.success("Invoice marked as REJECTED.", { dedupeKey: "reject-ok" });
       void queryClient.invalidateQueries({ queryKey: ["invoice", numericId] });
       void queryClient.invalidateQueries({ queryKey: ["invoices"] });
     },
     onError: (err) => {
-      setActionError(err instanceof Error ? err.message : "Rejection failed.");
+      toast.error(err instanceof Error ? err.message : "Rejection failed.", {
+        title: "Rejection failed",
+        persistent: true,
+        dedupeKey: "reject-err",
+      });
     },
   });
 
@@ -218,7 +231,9 @@ export function InvoiceReviewPage() {
       setNewSkuPackLabel("");
     },
     onError: (err) => {
-      setActionError(err instanceof Error ? err.message : "Failed to create SKU.");
+      toast.error(err instanceof Error ? err.message : "Failed to create SKU.", {
+        dedupeKey: "create-sku-err",
+      });
     },
   });
 
@@ -262,7 +277,9 @@ export function InvoiceReviewPage() {
           : ln,
       ),
     );
-    setStatusNotice("High-confidence rows marked verified. Confirm totals before approving.");
+    toast.info("High-confidence rows marked verified. Confirm totals before approving.", {
+      dedupeKey: "verify-hc",
+    });
   }
 
   function updateLine(index: number, patch: Partial<EditableLine>) {
@@ -284,7 +301,9 @@ export function InvoiceReviewPage() {
       return { ...ln, lineTotalInr: (nextPaise / 100).toFixed(2) };
     });
     setLines(nextLines);
-    setStatusNotice("Line totals proportionally reconciled to match invoice grand total.");
+    toast.info("Line totals proportionally reconciled to match invoice grand total.", {
+      dedupeKey: "reconcile",
+    });
   }
 
   function addManualLine() {
@@ -357,7 +376,7 @@ export function InvoiceReviewPage() {
                       variant="outline"
                       className="h-9 border-rose-200 px-3 text-xs text-rose-700 hover:bg-rose-50"
                       onClick={() => {
-                        setActionError(null);
+                        toast.dismissByKey("reject-err");
                         setRejectOpen(true);
                       }}
                     >
@@ -379,23 +398,6 @@ export function InvoiceReviewPage() {
           </div>
         }
       />
-
-      {statusNotice && (
-        <div
-          role="status"
-          className="mb-4 rounded-md border border-emerald-200 bg-[#F0FDF4] px-4 py-2 text-xs text-[#14532D]"
-        >
-          {statusNotice}
-        </div>
-      )}
-      {actionError && (
-        <div
-          role="alert"
-          className="mb-4 rounded-md border border-rose-200 bg-rose-50 px-4 py-2 text-xs text-rose-700"
-        >
-          {actionError}
-        </div>
-      )}
 
       {/* Status Strip */}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-xs">
