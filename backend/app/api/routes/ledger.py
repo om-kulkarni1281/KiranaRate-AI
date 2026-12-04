@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import csv
 import io
+import json
+import re
 from datetime import date
 from typing import Optional
 
@@ -12,11 +14,13 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.api.deps import get_db, require_current_user
-from app.models import Invoice, Product, Purchase, Supplier, User
+from app.models import Invoice, InvoiceStatus, Product, Purchase, Supplier, User
 from app.schemas.procurement import PurchaseLedgerItemOut, PurchaseLedgerListResponse
 from app.services.unit_normalization import compute_standard_base_rate
 
 router = APIRouter(prefix="/purchases", tags=["ledger"])
+
+_GSTIN_RE = re.compile(r"^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$")
 
 
 def _safe_csv_cell(val: object) -> str:
@@ -230,6 +234,109 @@ def export_purchases_csv(
         media_type="text/csv; charset=utf-8",
         headers={
             "Content-Disposition": 'attachment; filename="kiranaiq_purchase_ledger.csv"',
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.get("/export/gst.csv")
+def export_gst_register_csv(
+    supplier_id: Optional[int] = Query(default=None),
+    search: Optional[str] = Query(default=None, max_length=120),
+    date_from: Optional[date] = Query(default=None),
+    date_to: Optional[date] = Query(default=None),
+    db: Session = Depends(get_db),
+    _user: User = Depends(require_current_user),
+) -> Response:
+    """Export GSTR-2/2B-ready purchase GST register CSV with GSTIN validation and CGST/SGST/IGST split."""
+    stmt = (
+        select(Invoice)
+        .options(selectinload(Invoice.supplier))
+        .where(Invoice.status.in_([InvoiceStatus.POSTED, InvoiceStatus.APPROVED]))
+        .order_by(Invoice.invoice_date.desc(), Invoice.id.desc())
+    )
+    if _user.store_id is not None:
+        stmt = stmt.where(Invoice.store_id == _user.store_id)
+    if supplier_id is not None:
+        stmt = stmt.where(Invoice.supplier_id == supplier_id)
+    if date_from is not None:
+        stmt = stmt.where(Invoice.invoice_date >= date_from)
+    if date_to is not None:
+        stmt = stmt.where(Invoice.invoice_date <= date_to)
+    if search and search.strip():
+        term = f"%{search.strip()}%"
+        stmt = stmt.join(Supplier, Invoice.supplier_id == Supplier.id, isouter=True).where(
+            or_(
+                Invoice.invoice_uid.ilike(term),
+                Invoice.invoice_number.ilike(term),
+                Supplier.name.ilike(term),
+                Supplier.gstin.ilike(term),
+            )
+        )
+
+    invoices = list(db.scalars(stmt).all())
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow([
+        "Invoice UID",
+        "Invoice Date",
+        "Invoice Number",
+        "Supplier Name",
+        "Supplier GSTIN",
+        "GSTIN Valid",
+        "Taxable Value (INR)",
+        "CGST (INR)",
+        "SGST (INR)",
+        "IGST (INR)",
+        "Total Tax (INR)",
+        "Invoice Total (INR)",
+        "Payment Status",
+    ])
+
+    for inv in invoices:
+        gstin = ((inv.supplier.gstin if inv.supplier else None) or "").strip().upper()
+        gstin_valid = "YES" if gstin and _GSTIN_RE.match(gstin) else ("MISSING" if not gstin else "INVALID")
+        total_p = int(inv.total_paise or 0)
+        tax_p = int(inv.tax_paise or 0)
+        taxable_p = int(inv.subtotal_paise) if inv.subtotal_paise is not None else max(0, total_p - tax_p)
+
+        cgst_p = 0
+        sgst_p = 0
+        igst_p = 0
+        if inv.tax_breakdown_json:
+            try:
+                tb = json.loads(inv.tax_breakdown_json)
+                if isinstance(tb, dict):
+                    cgst_p = int(tb.get("cgst_paise") or 0)
+                    sgst_p = int(tb.get("sgst_paise") or 0)
+                    igst_p = int(tb.get("igst_paise") or 0)
+            except (ValueError, TypeError):
+                pass
+        if tax_p > 0 and (cgst_p + sgst_p + igst_p) == 0:
+            cgst_p = tax_p // 2
+            sgst_p = tax_p - cgst_p
+
+        writer.writerow([
+            _safe_csv_cell(inv.invoice_uid),
+            inv.invoice_date.isoformat() if inv.invoice_date else "",
+            _safe_csv_cell(inv.invoice_number or ""),
+            _safe_csv_cell(inv.supplier.name if inv.supplier else (inv.extracted_supplier_name or "")),
+            _safe_csv_cell(gstin),
+            gstin_valid,
+            f"{taxable_p / 100:.2f}",
+            f"{cgst_p / 100:.2f}",
+            f"{sgst_p / 100:.2f}",
+            f"{igst_p / 100:.2f}",
+            f"{tax_p / 100:.2f}",
+            f"{total_p / 100:.2f}",
+            _safe_csv_cell(inv.payment_status or "UNPAID"),
+        ])
+
+    return Response(
+        content=buf.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": 'attachment; filename="kiranaiq_gst_register.csv"',
             "X-Content-Type-Options": "nosniff",
         },
     )

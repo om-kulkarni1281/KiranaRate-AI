@@ -291,3 +291,12 @@ def test_supplier_credit_days_and_invoice_khata_payments(client: TestClient) -> 
     assert full_pay.status_code == 200
     assert full_pay.json()["payment_status"] == "PAID"
     assert client.get(f"/api/v1/suppliers/{sup['id']}").json()["outstanding_paise"] == 0
+
+    # GST Register CSV export includes GSTIN validation and CGST/SGST/Total columns
+    gst_csv = client.get("/api/v1/purchases/export/gst.csv")
+    assert gst_csv.status_code == 200
+    assert "text/csv" in gst_csv.headers["content-type"]
+    assert "Supplier GSTIN" in gst_csv.text
+    assert "CGST (INR)" in gst_csv.text
+    assert "KHT-01" in gst_csv.text
+    assert "Khata Traders" in gst_csv.text
