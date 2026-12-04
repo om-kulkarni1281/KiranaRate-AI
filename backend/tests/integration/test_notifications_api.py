@@ -409,3 +409,50 @@ def test_telegram_bill_by_photo_ingests_and_scans_invoice(
             assert inv.source_ref == "tg:5551234:9001"
             assert len(photo_provider.sent) == 1
             assert "Bill Received" in photo_provider.sent[0].text
+
+            # Re-running the same update_id is skipped cleanly (duplicate guard)
+            linked2, ingested2 = process_telegram_updates_once(
+                db,
+                provider=photo_provider,
+                session_factory=app.state.session_factory,
+                storage_dir=settings.storage_path,
+                extractor=app.state.extractor,
+                max_upload_bytes=settings.max_upload_size_mb * 1024 * 1024,
+            )
+            assert (linked2, ingested2) == (0, 0)
+
+            # /start, plain text ("hello"), and unsupported attachments get helpful replies
+            class _FakeTextAndUnsupportedProvider:
+                def __init__(self) -> None:
+                    self.sent: list[NotificationMessage] = []
+
+                def fetch_recent_start_updates(self) -> list[TelegramUpdateEvent]:
+                    return [
+                        TelegramUpdateEvent(update_id=9101, chat_id="9990001", username="newuser", text="/start"),
+                        TelegramUpdateEvent(update_id=9102, chat_id="5551234", username="kirana_owner", text="hello"),
+                        TelegramUpdateEvent(
+                            update_id=9103,
+                            chat_id="5551234",
+                            username="kirana_owner",
+                            text="",
+                            has_unsupported_attachment=True,
+                        ),
+                    ]
+
+                def send_message(self, message: NotificationMessage) -> NotificationSendResult:
+                    self.sent.append(message)
+                    return NotificationSendResult(external_message_id="tg:r1", provider_label="telegram")
+
+            misc_provider = _FakeTextAndUnsupportedProvider()
+            process_telegram_updates_once(
+                db,
+                provider=misc_provider,
+                session_factory=app.state.session_factory,
+                storage_dir=settings.storage_path,
+                extractor=app.state.extractor,
+                max_upload_bytes=settings.max_upload_size_mb * 1024 * 1024,
+            )
+            assert len(misc_provider.sent) == 3
+            assert "Welcome to KiranaIQ AI" in misc_provider.sent[0].text
+            assert "Send a bill photo or PDF" in misc_provider.sent[1].text
+            assert "Unsupported file type" in misc_provider.sent[2].text

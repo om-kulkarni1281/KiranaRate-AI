@@ -156,14 +156,20 @@ class TelegramNotificationProvider(NotificationProvider):
                 photo_file_id = str(photos[-1].get("file_id")) if photos and isinstance(photos[-1], dict) and photos[-1].get("file_id") else None
                 doc = msg.get("document") or {}
                 doc_mime = str(doc.get("mime_type") or "").lower() if isinstance(doc, dict) else ""
-                doc_file_id = (
-                    str(doc.get("file_id"))
-                    if isinstance(doc, dict)
-                    and doc.get("file_id")
-                    and doc_mime in ("image/jpeg", "image/png", "image/webp", "application/pdf")
-                    else None
+                has_doc = isinstance(doc, dict) and bool(doc.get("file_id"))
+                doc_supported = has_doc and doc_mime in (
+                    "image/jpeg",
+                    "image/png",
+                    "image/webp",
+                    "application/pdf",
                 )
-                if chat_id is None or (not text and not photo_file_id and not doc_file_id):
+                doc_file_id = str(doc.get("file_id")) if doc_supported else None
+                has_unsupported_attachment = (has_doc and not doc_supported) or any(
+                    bool(msg.get(k)) for k in ("audio", "voice", "video", "video_note", "sticker")
+                )
+                if chat_id is None or (
+                    not text and not photo_file_id and not doc_file_id and not has_unsupported_attachment
+                ):
                     continue
                 username = chat.get("username") or (msg.get("from") or {}).get("username")
                 events.append(
@@ -175,6 +181,7 @@ class TelegramNotificationProvider(NotificationProvider):
                         photo_file_id=photo_file_id,
                         document_file_id=doc_file_id,
                         document_mime_type=doc_mime or None,
+                        has_unsupported_attachment=has_unsupported_attachment,
                     )
                 )
             if max_update_id is not None:

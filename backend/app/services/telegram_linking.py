@@ -262,6 +262,7 @@ def process_telegram_updates_once(
     bill-by-photo / PDF document ingestion for already-linked store accounts.
     Returns `(linked_count, ingested_count)`.
     """
+    from app.models import Invoice, InvoiceStatus
     from app.providers.notifications.base import NotificationMessage
     from app.services.invoice_intake import ingest_invoice_bytes
     from app.services.scan_worker import scan_invoice_by_id
@@ -276,97 +277,165 @@ def process_telegram_updates_once(
     send_fn = getattr(provider, "send_message", None)
     logger = logging.getLogger(__name__)
 
+    def _safe_reply(chat_id: str, text: str, dedup_key: str) -> None:
+        if not callable(send_fn):
+            return
+        try:
+            send_fn(
+                NotificationMessage(
+                    recipient=chat_id,
+                    text=text,
+                    dedup_key=dedup_key,
+                )
+            )
+        except Exception as exc:
+            logger.warning("Telegram reply failed: %s", exc)
+
     for evt in updates:
-        token = extract_link_token_from_text(getattr(evt, "text", ""))
+        chat_id = str(evt.chat_id)
+        text_raw = (getattr(evt, "text", "") or "").strip()
+        token = extract_link_token_from_text(text_raw)
         if token:
-            ok, _, linked_user = consume_telegram_link_token(
+            ok, msg, linked_user = consume_telegram_link_token(
                 db,
                 raw_token=token,
-                chat_id=evt.chat_id,
+                chat_id=chat_id,
                 username=evt.username,
             )
             if ok and linked_user is not None:
                 linked_count += 1
-            continue
-
-        file_id = getattr(evt, "photo_file_id", None) or getattr(evt, "document_file_id", None)
-        if not file_id or not callable(download_fn):
+                _safe_reply(
+                    chat_id,
+                    "<b>KiranaIQ Linked!</b>\nYour Telegram account is now connected for procurement alerts and bill-by-photo.",
+                    f"tg_link_ok:{evt.update_id}",
+                )
+            else:
+                _safe_reply(
+                    chat_id,
+                    f"Linking failed: {msg} Please generate a fresh link in Settings.",
+                    f"tg_link_err:{evt.update_id}",
+                )
             continue
 
         linked_user = db.scalar(
             select(User).where(
-                User.telegram_chat_id == str(evt.chat_id),
+                User.telegram_chat_id == chat_id,
                 User.is_active.is_(True),
             )
         )
-        if linked_user is None:
-            if callable(send_fn):
-                try:
-                    send_fn(
-                        NotificationMessage(
-                            recipient=str(evt.chat_id),
-                            text="Please link your KiranaIQ store account in Settings before sending bills.",
-                            dedup_key=f"tg_unlinked:{evt.update_id}",
-                        )
-                    )
-                except Exception:
-                    pass
-            continue
 
-        try:
-            raw_bytes, mime_type = download_fn(
-                file_id,
-                max_bytes=max_upload_bytes,
-                fallback_mime_type=getattr(evt, "document_mime_type", None),
-            )
-            inv = ingest_invoice_bytes(
-                db,
-                storage_dir=storage_dir,
-                raw_bytes=raw_bytes,
-                mime_type=mime_type,
-                source="TELEGRAM",
-                source_ref=f"tg:{evt.chat_id}:{evt.update_id}",
-                store_id=linked_user.store_id,
-            )
-        except HTTPException as exc:
-            if callable(send_fn):
-                try:
-                    send_fn(
-                        NotificationMessage(
-                            recipient=str(evt.chat_id),
-                            text=f"Bill skipped: {exc.detail}",
-                            dedup_key=f"tg_skip:{evt.update_id}",
-                        )
-                    )
-                except Exception:
-                    pass
-            continue
-        except Exception as exc:
-            logger.warning("Telegram bill photo intake failed: %s", exc)
-            continue
-
-        final_status = scan_invoice_by_id(
-            session_factory=session_factory,
-            storage_dir=storage_dir,
-            extractor=extractor,  # type: ignore[arg-type]
-            invoice_id=inv.id,
-        )
-        ingested_count += 1
-        if callable(send_fn):
-            try:
-                send_fn(
-                    NotificationMessage(
-                        recipient=str(evt.chat_id),
-                        text=(
-                            f"<b>Bill Received:</b> {inv.invoice_uid}\n"
-                            f"Status: <code>{final_status.value}</code>\n"
-                            "Open KiranaIQ Invoices to review and approve."
-                        ),
-                        dedup_key=f"tg_bill_ack:{inv.id}",
-                    )
+        file_id = getattr(evt, "photo_file_id", None) or getattr(evt, "document_file_id", None)
+        if file_id and callable(download_fn):
+            if linked_user is None:
+                _safe_reply(
+                    chat_id,
+                    "Please link your KiranaIQ store account in <b>Settings → Telegram Alerts</b> before sending bills.",
+                    f"tg_unlinked:{evt.update_id}",
                 )
-            except Exception:
-                pass
+                continue
+
+            source_ref = f"tg:{chat_id}:{evt.update_id}"
+            already_ingested = db.scalar(
+                select(Invoice.id).where(
+                    Invoice.store_id == linked_user.store_id,
+                    Invoice.source_ref == source_ref,
+                )
+            )
+            if already_ingested is not None:
+                continue
+
+            try:
+                raw_bytes, mime_type = download_fn(
+                    file_id,
+                    max_bytes=max_upload_bytes,
+                    fallback_mime_type=getattr(evt, "document_mime_type", None),
+                )
+                inv = ingest_invoice_bytes(
+                    db,
+                    storage_dir=storage_dir,
+                    raw_bytes=raw_bytes,
+                    mime_type=mime_type,
+                    source="TELEGRAM",
+                    source_ref=source_ref,
+                    store_id=linked_user.store_id,
+                )
+            except HTTPException as exc:
+                _safe_reply(chat_id, f"Bill skipped: {exc.detail}", f"tg_skip:{evt.update_id}")
+                continue
+            except Exception as exc:
+                logger.warning("Telegram bill photo intake failed: %s", exc)
+                _safe_reply(
+                    chat_id,
+                    "Could not process that bill file. Please send a clear JPG, PNG, WEBP, or PDF under the size limit.",
+                    f"tg_dl_err:{evt.update_id}",
+                )
+                continue
+
+            final_status = scan_invoice_by_id(
+                session_factory=session_factory,
+                storage_dir=storage_dir,
+                extractor=extractor,  # type: ignore[arg-type]
+                invoice_id=inv.id,
+            )
+            ingested_count += 1
+            if final_status == InvoiceStatus.SCAN_FAILED:
+                _safe_reply(
+                    chat_id,
+                    (
+                        f"<b>Bill Received:</b> {inv.invoice_uid}\n"
+                        "Status: <code>SCAN_FAILED</code>\n"
+                        "AI extraction failed. Open KiranaIQ Invoices to retry or enter manually."
+                    ),
+                    f"tg_bill_fail:{inv.id}",
+                )
+            else:
+                _safe_reply(
+                    chat_id,
+                    (
+                        f"<b>Bill Received:</b> {inv.invoice_uid}\n"
+                        f"Status: <code>{final_status.value}</code>\n"
+                        "Open KiranaIQ <b>Needs Review</b> to verify and approve."
+                    ),
+                    f"tg_bill_ack:{inv.id}",
+                )
+            continue
+
+        if getattr(evt, "has_unsupported_attachment", False):
+            _safe_reply(
+                chat_id,
+                "Unsupported file type. Please send a JPG, PNG, WEBP photo or PDF invoice.",
+                f"tg_unsupported:{evt.update_id}",
+            )
+            continue
+
+        if text_raw:
+            cmd = text_raw.split()[0].lower()
+            if cmd.startswith("/start"):
+                if linked_user is not None:
+                    _safe_reply(
+                        chat_id,
+                        "<b>KiranaIQ AI is connected!</b>\nSend a clear bill photo or PDF invoice anytime to scan it into <b>Needs Review</b>.",
+                        f"tg_start:{evt.update_id}",
+                    )
+                else:
+                    _safe_reply(
+                        chat_id,
+                        "<b>Welcome to KiranaIQ AI!</b>\nOpen <b>Settings → Telegram Alerts</b> in KiranaIQ, click <b>Link Telegram</b>, and tap Start to connect your store.",
+                        f"tg_start:{evt.update_id}",
+                    )
+            else:
+                if linked_user is not None:
+                    _safe_reply(
+                        chat_id,
+                        "Send a bill photo or PDF invoice and I will scan it into your store's <b>Needs Review</b> queue.",
+                        f"tg_help:{evt.update_id}",
+                    )
+                else:
+                    _safe_reply(
+                        chat_id,
+                        "Your Telegram chat is not linked to a KiranaIQ store yet. Open <b>Settings → Telegram Alerts</b> in KiranaIQ to link your account.",
+                        f"tg_help:{evt.update_id}",
+                    )
 
     return linked_count, ingested_count
 

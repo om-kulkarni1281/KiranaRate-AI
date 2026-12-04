@@ -45,6 +45,7 @@ class TelegramUpdateEvent:
     photo_file_id: Optional[str] = None
     document_file_id: Optional[str] = None
     document_mime_type: Optional[str] = None
+    has_unsupported_attachment: bool = False
 
 
 class NotificationError(Exception):

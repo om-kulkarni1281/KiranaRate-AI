@@ -502,7 +502,7 @@ def save_review(
 @router.post(
     "/{invoice_id}/approve",
     response_model=InvoiceDetailOut,
-    dependencies=[Depends(require_csrf)],
+    dependencies=[Depends(require_csrf), Depends(require_owner_or_admin)],
 )
 def approve_invoice(
     invoice_id: int,
@@ -511,7 +511,7 @@ def approve_invoice(
     payload: Optional[ReviewUpdateRequest] = None,
     db: Session = Depends(get_db),
     cfg: Settings = Depends(get_app_settings),
-    user: User = Depends(require_owner_or_admin),
+    user: User = Depends(require_current_user),
 ) -> InvoiceDetailOut:
     _ensure_invoice_owned(db, invoice_id, user.store_id)
     posted = approve_and_post_invoice(
@@ -550,14 +550,14 @@ def approve_invoice(
 @router.post(
     "/{invoice_id}/reject",
     response_model=InvoiceSummaryOut,
-    dependencies=[Depends(require_csrf)],
+    dependencies=[Depends(require_csrf), Depends(require_owner_or_admin)],
 )
 def reject_invoice_route(
     invoice_id: int,
     payload: RejectInvoiceRequest,
     request: Request,
     db: Session = Depends(get_db),
-    user: User = Depends(require_owner_or_admin),
+    user: User = Depends(require_current_user),
 ) -> InvoiceSummaryOut:
     _ensure_invoice_owned(db, invoice_id, user.store_id)
     rejected = reject_invoice(
@@ -586,14 +586,14 @@ def reject_invoice_route(
 @router.post(
     "/{invoice_id}/payment",
     response_model=InvoiceSummaryOut,
-    dependencies=[Depends(require_csrf)],
+    dependencies=[Depends(require_csrf), Depends(require_owner_or_admin)],
 )
 def record_invoice_payment(
     invoice_id: int,
     payload: InvoicePaymentUpdateRequest,
     request: Request,
     db: Session = Depends(get_db),
-    user: User = Depends(require_owner_or_admin),
+    user: User = Depends(require_current_user),
 ) -> InvoiceSummaryOut:
     """Record or update Khata payment status (UNPAID / PARTIAL / PAID) for a posted invoice."""
     _ensure_invoice_owned(db, invoice_id, user.store_id)
