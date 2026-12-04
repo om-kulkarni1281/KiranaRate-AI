@@ -153,6 +153,19 @@ export function InvoicesPage() {
 
   const items = invoicesQuery.data?.items ?? [];
 
+  const markPaidMutation = useMutation({
+    mutationFn: (row: { id: number; total_paise: number | null }) =>
+      invoicesApi.recordPayment(row.id, { paid_paise: row.total_paise ?? 0 }),
+    onSuccess: (updated) => {
+      setActionBanner(`Marked ${updated.invoice_number ?? updated.invoice_uid} as PAID.`);
+      void queryClient.invalidateQueries({ queryKey: ["invoices"] });
+      void queryClient.invalidateQueries({ queryKey: ["suppliers-manage"] });
+    },
+    onError: (err) => {
+      setActionBanner(err instanceof Error ? err.message : "Failed to update payment status.");
+    },
+  });
+
   return (
     <div>
       <PageHeader
@@ -309,10 +322,35 @@ export function InvoicesPage() {
                     {row.total_paise !== null ? formatInrFromPaise(row.total_paise) : "—"}
                   </td>
                   <td className="px-4 py-3.5">
-                    <InvoiceStatusBadge status={row.status} />
+                    <div className="flex flex-col gap-1">
+                      <InvoiceStatusBadge status={row.status} />
+                      {(row.status === "POSTED" || row.status === "APPROVED") && (
+                        <span className="text-[11px] font-medium text-slate-500">
+                          {row.payment_status === "PAID"
+                            ? "Paid"
+                            : row.payment_status === "PARTIAL"
+                              ? `Partial (${formatInrFromPaise(row.paid_paise ?? 0)})`
+                              : row.due_date
+                                ? `Unpaid · Due ${formatShortDate(row.due_date)}`
+                                : "Unpaid"}
+                        </span>
+                      )}
+                    </div>
                   </td>
                   <td className="px-5 py-3.5 text-right">
                     <div className="inline-flex items-center gap-2">
+                      {(row.status === "POSTED" || row.status === "APPROVED") &&
+                        row.payment_status !== "PAID" &&
+                        row.total_paise !== null && (
+                          <button
+                            type="button"
+                            disabled={markPaidMutation.isPending}
+                            onClick={() => markPaidMutation.mutate(row)}
+                            className="inline-flex h-7 items-center rounded-md border border-emerald-200 bg-emerald-50 px-2.5 text-xs font-medium text-[#14532D] hover:bg-emerald-100"
+                          >
+                            Mark Paid
+                          </button>
+                        )}
                       {row.status === "SCAN_FAILED" && (
                         <button
                           type="button"

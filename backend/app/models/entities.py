@@ -146,6 +146,7 @@ class Supplier(TimestampMixin, Base):
     normalized_name: Mapped[str] = mapped_column(String(160), nullable=False)
     phone: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
     gstin: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    credit_days: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
     invoices: Mapped[List["Invoice"]] = relationship(back_populates="supplier")
@@ -240,6 +241,14 @@ class Invoice(TimestampMixin, Base):
     )
     reviewed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     rejection_reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    payment_status: Mapped[str] = mapped_column(
+        String(16), default="UNPAID", server_default="UNPAID", nullable=False
+    )
+    paid_paise: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    due_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    paid_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    payment_note: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
 
     supplier: Mapped[Optional["Supplier"]] = relationship(back_populates="invoices")
     reviewer: Mapped[Optional["User"]] = relationship(

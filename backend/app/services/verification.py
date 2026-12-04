@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Dict, List, Optional
 
@@ -397,6 +397,11 @@ def approve_and_post_invoice(
                 )
             )
 
+        if invoice.due_date is None and invoice.supplier_id is not None:
+            sup_obj = db.scalar(select(Supplier).where(Supplier.id == invoice.supplier_id))
+            if sup_obj is not None and int(sup_obj.credit_days or 0) > 0:
+                base_dt = invoice.invoice_date or datetime.now(timezone.utc).date()
+                invoice.due_date = base_dt + timedelta(days=int(sup_obj.credit_days))
         invoice.status = InvoiceStatus.POSTED
         db.commit()
     except HTTPException:

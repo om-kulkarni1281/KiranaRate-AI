@@ -15,6 +15,7 @@ from app.schemas.invoices import (
     InvoiceDetailOut,
     InvoiceLineOut,
     InvoiceListResponse,
+    InvoicePaymentUpdateRequest,
     InvoiceSummaryOut,
     ProductQuickCreate,
     ProductQuickOut,

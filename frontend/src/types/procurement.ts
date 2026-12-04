@@ -33,10 +33,12 @@ export interface SupplierManage {
   normalized_name: string;
   phone: string | null;
   gstin: string | null;
+  credit_days?: number;
   is_active: boolean;
   verified_invoices_count: number;
   verified_purchases_count: number;
   total_spend_paise: number;
+  outstanding_paise?: number;
   last_purchase_date: string | null;
   created_at: string;
   updated_at: string;

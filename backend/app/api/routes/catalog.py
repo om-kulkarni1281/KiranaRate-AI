@@ -370,14 +370,26 @@ def _build_supplier_out(db: Session, suppliers: List[Supplier]) -> List[Supplier
     sup_ids = [s.id for s in suppliers]
 
     inv_counts_rows = db.execute(
-        select(Invoice.supplier_id, func.count())
+        select(
+            Invoice.supplier_id,
+            func.count(),
+            func.coalesce(
+                func.sum(
+                    func.coalesce(Invoice.total_paise, 0) - func.coalesce(Invoice.paid_paise, 0)
+                ),
+                0,
+            ),
+        )
         .where(
             Invoice.supplier_id.in_(sup_ids),
             Invoice.status.in_([InvoiceStatus.APPROVED, InvoiceStatus.POSTED]),
         )
         .group_by(Invoice.supplier_id)
     ).all()
-    inv_counts = {sid: int(cnt) for sid, cnt in inv_counts_rows if sid is not None}
+    inv_counts = {sid: int(cnt) for sid, cnt, _ in inv_counts_rows if sid is not None}
+    inv_outstanding = {
+        sid: max(0, int(out_amt)) for sid, _, out_amt in inv_counts_rows if sid is not None
+    }
 
     purchase_agg_rows = db.execute(
         select(
@@ -404,10 +416,12 @@ def _build_supplier_out(db: Session, suppliers: List[Supplier]) -> List[Supplier
                 normalized_name=s.normalized_name,
                 phone=s.phone,
                 gstin=s.gstin,
+                credit_days=int(s.credit_days or 0),
                 is_active=s.is_active,
                 verified_invoices_count=inv_counts.get(s.id, 0),
                 verified_purchases_count=p_cnt,
                 total_spend_paise=spend,
+                outstanding_paise=inv_outstanding.get(s.id, 0),
                 last_purchase_date=last_dt,
                 created_at=s.created_at,
                 updated_at=s.updated_at,
@@ -524,6 +538,7 @@ def create_supplier(
         normalized_name=norm,
         phone=payload.phone.strip() if payload.phone else None,
         gstin=payload.gstin.strip().upper() if payload.gstin else None,
+        credit_days=int(payload.credit_days or 0),
         is_active=True,
     )
     db.add(supplier)
@@ -569,6 +584,8 @@ def update_supplier(
         supplier.phone = payload.phone.strip() or None
     if payload.gstin is not None:
         supplier.gstin = payload.gstin.strip().upper() or None
+    if payload.credit_days is not None:
+        supplier.credit_days = int(payload.credit_days)
     if payload.is_active is not None:
         supplier.is_active = payload.is_active
 

@@ -21,6 +21,7 @@ export function SuppliersPage() {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [gstin, setGstin] = useState("");
+  const [creditDays, setCreditDays] = useState("0");
   const [isActive, setIsActive] = useState(true);
   const [formError, setFormError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -44,6 +45,7 @@ export function SuppliersPage() {
     setName("");
     setPhone("");
     setGstin("");
+    setCreditDays("0");
     setIsActive(true);
   }
 
@@ -53,16 +55,22 @@ export function SuppliersPage() {
     setName(s.name);
     setPhone(s.phone ?? "");
     setGstin(s.gstin ?? "");
+    setCreditDays(String(s.credit_days ?? 0));
     setIsActive(s.is_active);
   }
 
   const saveMutation = useMutation({
     mutationFn: () => {
+      const parsedCreditDays = Math.max(
+        0,
+        Math.min(365, Number.parseInt(creditDays || "0", 10) || 0),
+      );
       if (modalSupplier === "new") {
         return catalogApi.createSupplier({
           name,
           phone: phone.trim() || undefined,
           gstin: gstin.trim() || undefined,
+          credit_days: parsedCreditDays,
         });
       }
       if (modalSupplier && typeof modalSupplier === "object") {
@@ -70,6 +78,7 @@ export function SuppliersPage() {
           name,
           phone: phone.trim(),
           gstin: gstin.trim(),
+          credit_days: parsedCreditDays,
           is_active: isActive,
         });
       }
@@ -150,6 +159,7 @@ export function SuppliersPage() {
               <th className="px-4 py-3 text-right">Verified Bills</th>
               <th className="px-4 py-3 text-right">Ledger Rows</th>
               <th className="px-4 py-3 text-right">Total Spend (INR)</th>
+              <th className="px-4 py-3 text-right">Khata Due</th>
               <th className="px-4 py-3">Last Purchase</th>
               <th className="px-4 py-3">Status</th>
               <th className="px-5 py-3 text-right">Actions</th>
@@ -171,6 +181,14 @@ export function SuppliersPage() {
                 </td>
                 <td className="px-4 py-3.5 text-right font-mono text-xs font-semibold text-slate-900">
                   {formatInrFromPaise(s.total_spend_paise)}
+                </td>
+                <td className="px-4 py-3.5 text-right">
+                  <div className="font-mono text-xs font-semibold text-amber-700">
+                    {(s.outstanding_paise ?? 0) > 0 ? formatInrFromPaise(s.outstanding_paise ?? 0) : "—"}
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    {(s.credit_days ?? 0) > 0 ? `Net ${s.credit_days}d` : "Cash"}
+                  </div>
                 </td>
                 <td className="px-4 py-3.5 text-xs text-slate-600">
                   {formatShortDate(s.last_purchase_date)}
@@ -409,6 +427,20 @@ export function SuppliersPage() {
                   value={gstin}
                   onChange={(e) => setGstin(e.target.value)}
                   placeholder="27AABCS1429B1Z5"
+                />
+              </div>
+              <div>
+                <label htmlFor="sup-credit-days" className="mb-1 block text-xs font-medium text-slate-600">
+                  Credit Terms (Days)
+                </label>
+                <Input
+                  id="sup-credit-days"
+                  type="number"
+                  min={0}
+                  max={365}
+                  value={creditDays}
+                  onChange={(e) => setCreditDays(e.target.value)}
+                  placeholder="0 (Cash) or 7, 15, 30"
                 />
               </div>
 

@@ -43,6 +43,11 @@ export interface InvoiceSummary {
   invoice_date: string | null;
   currency: string;
   total_paise: number | null;
+  payment_status?: "UNPAID" | "PARTIAL" | "PAID" | string;
+  paid_paise?: number;
+  due_date?: string | null;
+  paid_at?: string | null;
+  payment_note?: string | null;
   line_count: number;
   retry_count: number;
   error_message: string | null;

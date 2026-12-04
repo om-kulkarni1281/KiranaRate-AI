@@ -204,3 +204,90 @@ def test_suppliers_ledger_pagination_and_csv_export(client: TestClient) -> None:
     assert len(rows) == 3
     supplier_cells = {r[4] for r in rows[1:]}
     assert supplier_cells == {"'=Shree Ganesh Agencies"}
+
+
+def test_supplier_credit_days_and_invoice_khata_payments(client: TestClient) -> None:
+    csrf = _bootstrap_login(client)
+
+    prod = client.post(
+        "/api/v1/products",
+        headers={"X-CSRF-Token": csrf},
+        json={
+            "sku_code": "DAL-1KG",
+            "name": "Toor Dal",
+            "pack_size_label": "1kg",
+            "pack_value": "1",
+            "pack_unit": "kg",
+        },
+    ).json()
+    sup = client.post(
+        "/api/v1/suppliers",
+        headers={"X-CSRF-Token": csrf},
+        json={"name": "Khata Traders", "credit_days": 15},
+    ).json()
+    assert sup["credit_days"] == 15
+
+    up = client.post(
+        "/api/v1/invoices/upload",
+        headers={"X-CSRF-Token": csrf},
+        files={"file": ("khata.png", _png_bytes((50, 60, 70)), "image/png")},
+    ).json()
+    detail = client.get(f"/api/v1/invoices/{up['id']}").json()
+
+    app_res = client.post(
+        f"/api/v1/invoices/{up['id']}/approve",
+        headers={"X-CSRF-Token": csrf},
+        json={
+            "supplier_id": sup["id"],
+            "invoice_number": "KHT-01",
+            "invoice_date": "2026-12-01",
+            "total_paise": 130000,
+            "lines": [
+                {
+                    "id": detail["lines"][0]["id"],
+                    "line_number": 1,
+                    "product_id": prod["id"],
+                    "verified_quantity": "10",
+                    "verified_unit": "kg",
+                    "verified_line_total_paise": 130000,
+                    "is_verified": True,
+                }
+            ],
+        },
+    )
+    assert app_res.status_code == 200
+    posted = app_res.json()
+    assert posted["payment_status"] == "UNPAID"
+    assert posted["due_date"] == "2026-12-16"
+
+    # Supplier outstanding reflects unpaid invoice
+    sup_det = client.get(f"/api/v1/suppliers/{sup['id']}").json()
+    assert sup_det["outstanding_paise"] == 130000
+
+    # Overpayment rejected (422)
+    bad_pay = client.post(
+        f"/api/v1/invoices/{up['id']}/payment",
+        headers={"X-CSRF-Token": csrf},
+        json={"paid_paise": 200000},
+    )
+    assert bad_pay.status_code == 422
+
+    # Partial payment
+    part_pay = client.post(
+        f"/api/v1/invoices/{up['id']}/payment",
+        headers={"X-CSRF-Token": csrf},
+        json={"paid_paise": 50000, "payment_note": "UPI advance"},
+    )
+    assert part_pay.status_code == 200
+    assert part_pay.json()["payment_status"] == "PARTIAL"
+    assert client.get(f"/api/v1/suppliers/{sup['id']}").json()["outstanding_paise"] == 80000
+
+    # Full payment
+    full_pay = client.post(
+        f"/api/v1/invoices/{up['id']}/payment",
+        headers={"X-CSRF-Token": csrf},
+        json={"paid_paise": 130000},
+    )
+    assert full_pay.status_code == 200
+    assert full_pay.json()["payment_status"] == "PAID"
+    assert client.get(f"/api/v1/suppliers/{sup['id']}").json()["outstanding_paise"] == 0

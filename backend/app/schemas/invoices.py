@@ -79,6 +79,11 @@ class InvoiceSummaryOut(BaseModel):
     invoice_date: Optional[date]
     currency: str
     total_paise: Optional[int]
+    payment_status: str = "UNPAID"
+    paid_paise: int = 0
+    due_date: Optional[date] = None
+    paid_at: Optional[datetime] = None
+    payment_note: Optional[str] = None
     line_count: int
     retry_count: int
     error_message: Optional[str]
@@ -129,6 +134,12 @@ class RejectInvoiceRequest(BaseModel):
     reason: str = Field(..., min_length=3, max_length=500)
 
 
+class InvoicePaymentUpdateRequest(BaseModel):
+    paid_paise: int = Field(..., ge=0)
+    due_date: Optional[date] = None
+    payment_note: Optional[str] = Field(default=None, max_length=200)
+
+
 class ProductQuickOut(BaseModel):
     id: int
     sku_code: str
@@ -167,3 +178,4 @@ class SupplierQuickCreate(BaseModel):
     name: str = Field(..., min_length=2, max_length=160)
     phone: Optional[str] = Field(default=None, max_length=32)
     gstin: Optional[str] = Field(default=None, max_length=20)
+    credit_days: int = Field(default=0, ge=0, le=365)

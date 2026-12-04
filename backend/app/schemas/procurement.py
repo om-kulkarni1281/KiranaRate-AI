@@ -77,10 +77,12 @@ class SupplierManageOut(BaseModel):
     normalized_name: str
     phone: Optional[str]
     gstin: Optional[str]
+    credit_days: int = 0
     is_active: bool
     verified_invoices_count: int = 0
     verified_purchases_count: int = 0
     total_spend_paise: int = 0
+    outstanding_paise: int = 0
     last_purchase_date: Optional[date] = None
     created_at: datetime
     updated_at: datetime
@@ -90,6 +92,7 @@ class SupplierUpdateRequest(BaseModel):
     name: Optional[str] = Field(default=None, min_length=2, max_length=160)
     phone: Optional[str] = Field(default=None, max_length=32)
     gstin: Optional[str] = Field(default=None, max_length=20)
+    credit_days: Optional[int] = Field(default=None, ge=0, le=365)
     is_active: Optional[bool] = None
 
 

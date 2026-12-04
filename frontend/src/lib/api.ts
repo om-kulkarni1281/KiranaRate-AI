@@ -182,6 +182,14 @@ export const invoicesApi = {
       method: "POST",
       body: JSON.stringify({ reason }),
     }),
+  recordPayment: (
+    invoiceId: number,
+    payload: { paid_paise: number; due_date?: string; payment_note?: string },
+  ) =>
+    apiFetch<InvoiceSummary>(`/api/v1/invoices/${invoiceId}/payment`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 };
 
 export const catalogApi = {
@@ -243,14 +251,25 @@ export const catalogApi = {
   },
   getSupplierDetail: (supplierId: number) =>
     apiFetch<SupplierDetail>(`/api/v1/suppliers/${supplierId}`),
-  createSupplier: (payload: { name: string; phone?: string; gstin?: string }) =>
+  createSupplier: (payload: {
+    name: string;
+    phone?: string;
+    gstin?: string;
+    credit_days?: number;
+  }) =>
     apiFetch<SupplierManage>("/api/v1/suppliers", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
   updateSupplier: (
     supplierId: number,
-    payload: { name?: string; phone?: string; gstin?: string; is_active?: boolean },
+    payload: {
+      name?: string;
+      phone?: string;
+      gstin?: string;
+      credit_days?: number;
+      is_active?: boolean;
+    },
   ) =>
     apiFetch<SupplierManage>(`/api/v1/suppliers/${supplierId}`, {
       method: "PATCH",

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
 from typing import Dict, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Request, UploadFile, status
@@ -18,6 +19,7 @@ from app.schemas.invoices import (
     InvoiceDetailOut,
     InvoiceLineOut,
     InvoiceListResponse,
+    InvoicePaymentUpdateRequest,
     InvoiceSummaryOut,
     RejectInvoiceRequest,
     ReviewUpdateRequest,
@@ -55,6 +57,11 @@ def _to_summary(inv: Invoice) -> InvoiceSummaryOut:
         invoice_date=inv.invoice_date,
         currency=inv.currency,
         total_paise=inv.total_paise,
+        payment_status=inv.payment_status,
+        paid_paise=int(inv.paid_paise or 0),
+        due_date=inv.due_date,
+        paid_at=inv.paid_at,
+        payment_note=inv.payment_note,
         line_count=len(inv.lines),
         retry_count=inv.retry_count,
         error_message=inv.error_message,
@@ -161,6 +168,11 @@ def _to_detail(
         subtotal_paise=inv.subtotal_paise,
         tax_paise=inv.tax_paise,
         total_paise=inv.total_paise,
+        payment_status=inv.payment_status,
+        paid_paise=int(inv.paid_paise or 0),
+        due_date=inv.due_date,
+        paid_at=inv.paid_at,
+        payment_note=inv.payment_note,
         tax_breakdown=tax_breakdown,
         line_count=len(inv.lines),
         retry_count=inv.retry_count,
@@ -500,3 +512,71 @@ def reject_invoice_route(
         .where(Invoice.id == rejected.id)
     )
     return _to_summary(refreshed or rejected)
+
+
+@router.post(
+    "/{invoice_id}/payment",
+    response_model=InvoiceSummaryOut,
+    dependencies=[Depends(require_csrf)],
+)
+def record_invoice_payment(
+    invoice_id: int,
+    payload: InvoicePaymentUpdateRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_current_user),
+) -> InvoiceSummaryOut:
+    """Record or update Khata payment status (UNPAID / PARTIAL / PAID) for a posted invoice."""
+    _ensure_invoice_owned(db, invoice_id, user.store_id)
+    inv = db.scalar(
+        select(Invoice)
+        .options(selectinload(Invoice.supplier), selectinload(Invoice.lines))
+        .where(Invoice.id == invoice_id)
+    )
+    if inv is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found.")
+    if inv.status not in (InvoiceStatus.POSTED, InvoiceStatus.APPROVED):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Payments can only be recorded on posted invoices.",
+        )
+
+    total_p = int(inv.total_paise or 0)
+    if total_p > 0 and payload.paid_paise > total_p:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Paid amount cannot exceed invoice total.",
+        )
+
+    inv.paid_paise = int(payload.paid_paise)
+    if payload.due_date is not None:
+        inv.due_date = payload.due_date
+    if payload.payment_note is not None:
+        inv.payment_note = payload.payment_note.strip() or None
+
+    if inv.paid_paise <= 0:
+        inv.payment_status = "UNPAID"
+        inv.paid_at = None
+    elif total_p > 0 and inv.paid_paise >= total_p:
+        inv.payment_status = "PAID"
+        inv.paid_at = datetime.now(timezone.utc)
+    else:
+        inv.payment_status = "PARTIAL"
+        inv.paid_at = None
+
+    db.add(inv)
+    record_audit_event(
+        db,
+        event_type="invoice_payment_updated",
+        user_id=user.id,
+        store_id=user.store_id,
+        request=request,
+        details={
+            "invoice_id": inv.id,
+            "payment_status": inv.payment_status,
+            "paid_paise": inv.paid_paise,
+        },
+    )
+    db.commit()
+    db.refresh(inv)
+    return _to_summary(inv)
