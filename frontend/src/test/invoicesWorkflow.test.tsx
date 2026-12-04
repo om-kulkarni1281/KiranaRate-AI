@@ -229,4 +229,88 @@ describe("Phase 3 Invoice Management & Two-Panel Review Workflow", () => {
       expect(screen.getByText("Posted")).toBeInTheDocument();
     });
   });
+
+  it("displays AI Suggested New SKU details and submits create_sku on approval", async () => {
+    window.history.pushState({}, "", "/invoices/22");
+    let approvedPayload: Record<string, unknown> | null = null;
+    const detailWithProposal = {
+      ...SAMPLE_DETAIL,
+      id: 22,
+      lines: [
+        {
+          ...SAMPLE_DETAIL.lines[0],
+          raw_product_name: "COKE 2 LTR",
+          raw_brand: "Coca-Cola",
+          raw_pack_size: "2 LTR",
+          match_status: "NEW_SKU_SUGGESTED",
+          proposed_sku: {
+            name: "Coke 2 Ltr",
+            brand: "Coca-Cola",
+            sku_code: "COKE-2-LTR-A1B2",
+            pack_size_label: "2 L",
+            pack_value: "2",
+            pack_unit: "l",
+          },
+        },
+      ],
+    };
+
+    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url.endsWith("/api/v1/auth/status")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              needs_setup: false,
+              authenticated: true,
+              user: { id: 1, username: "owner", email: "owner@store.in", role: "ADMIN", is_active: true, created_at: "2026-12-01T00:00:00Z" },
+              csrf_token: "csrf-1",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      if (url.endsWith("/api/v1/products") || url.endsWith("/api/v1/suppliers")) {
+        return Promise.resolve(new Response("[]", { status: 200 }));
+      }
+      if (url.endsWith("/api/v1/invoices/22/approve") && method === "POST") {
+        approvedPayload = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        return Promise.resolve(
+          new Response(JSON.stringify({ ...detailWithProposal, status: "POSTED" }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }
+      if (url.endsWith("/api/v1/invoices/22")) {
+        return Promise.resolve(
+          new Response(JSON.stringify(detailWithProposal), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }
+      return Promise.resolve(new Response("{}", { status: 200 }));
+    });
+
+    render(<App />);
+    const user = userEvent.setup();
+
+    await waitFor(() => {
+      expect(screen.getByText("AI Suggested New SKU")).toBeInTheDocument();
+      expect(screen.getByDisplayValue("Coke 2 Ltr")).toBeInTheDocument();
+      expect(screen.getByDisplayValue("Coca-Cola")).toBeInTheDocument();
+      expect(screen.getByText("COKE-2-LTR-A1B2")).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByLabelText("Verify line 1"));
+    await user.click(screen.getByRole("button", { name: /Approve & Post to Ledger/i }));
+
+    await waitFor(() => {
+      expect(approvedPayload).not.toBeNull();
+    });
+    const sentLines = (approvedPayload as unknown as { lines: Array<{ create_sku?: { name: string } }> }).lines;
+    expect(sentLines[0].create_sku?.name).toBe("Coke 2 Ltr");
+  });
 });

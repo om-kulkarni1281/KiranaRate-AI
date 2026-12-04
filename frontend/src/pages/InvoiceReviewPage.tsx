@@ -25,7 +25,7 @@ import { Input } from "@/components/ui/input";
 import { PageHeader } from "@/components/ui/page-header";
 import { useToast } from "@/components/ui/toast";
 import { InvoiceStatusBadge } from "@/components/invoices/InvoiceStatusBadge";
-import type { InvoiceDetail, ReviewUpdatePayload } from "@/types/invoices";
+import type { InvoiceDetail, ProposedSku, ReviewUpdatePayload, SkuMatchStatus } from "@/types/invoices";
 
 interface EditableLine {
   id: number | null;
@@ -42,6 +42,8 @@ interface EditableLine {
   historicalAvgRatePaise: number | null;
   rateHikePct: number | null;
   rateHikeFlag: boolean;
+  matchStatus: SkuMatchStatus;
+  proposedSku: ProposedSku | null;
 }
 
 export function InvoiceReviewPage() {
@@ -120,6 +122,14 @@ export function InvoiceReviewPage() {
         historicalAvgRatePaise: ln.historical_avg_rate_paise ?? null,
         rateHikePct: ln.rate_hike_pct ?? null,
         rateHikeFlag: Boolean(ln.rate_hike_flag),
+        matchStatus:
+          ln.match_status ??
+          (ln.product_id !== null
+            ? "EXISTING_MATCH"
+            : ln.proposed_sku
+              ? "NEW_SKU_SUGGESTED"
+              : "NEEDS_CLARIFICATION"),
+        proposedSku: ln.proposed_sku ?? null,
       })),
     );
   }
@@ -130,7 +140,7 @@ export function InvoiceReviewPage() {
     }
   }, [detailQuery.data]);
 
-  function buildPayload(): ReviewUpdatePayload {
+  function buildPayload(includeCreateSku = false): ReviewUpdatePayload {
     return {
       supplier_id: supplierId,
       supplier_name: supplierName.trim() || null,
@@ -147,12 +157,15 @@ export function InvoiceReviewPage() {
         verified_unit: ln.unit.trim() || null,
         verified_line_total_paise: inputToPaise(ln.lineTotalInr),
         is_verified: ln.isVerified,
+        ...(includeCreateSku && ln.productId === null && ln.proposedSku && ln.isVerified
+          ? { create_sku: ln.proposedSku }
+          : {}),
       })),
     };
   }
 
   const saveDraftMutation = useMutation({
-    mutationFn: () => invoicesApi.saveDraft(numericId, buildPayload()),
+    mutationFn: () => invoicesApi.saveDraft(numericId, buildPayload(false)),
     onSuccess: (updated) => {
       toast.dismissByKey("save-draft-err");
       toast.success("Draft changes saved.", { dedupeKey: "save-draft-ok" });
@@ -168,7 +181,7 @@ export function InvoiceReviewPage() {
   });
 
   const approveMutation = useMutation({
-    mutationFn: () => invoicesApi.approve(numericId, buildPayload()),
+    mutationFn: () => invoicesApi.approve(numericId, buildPayload(true)),
     onSuccess: (posted) => {
       toast.dismissByKey("approve-err");
       toast.success("Invoice approved and posted atomically to Purchase Ledger.", {
@@ -176,6 +189,7 @@ export function InvoiceReviewPage() {
       });
       queryClient.setQueryData(["invoice", numericId], posted);
       void queryClient.invalidateQueries({ queryKey: ["invoices"] });
+      void queryClient.invalidateQueries({ queryKey: ["products"] });
       void queryClient.invalidateQueries({ queryKey: ["suppliers"] });
     },
     onError: (err) => {
@@ -251,7 +265,9 @@ export function InvoiceReviewPage() {
     (linesSumPaise === targetTotalPaise ||
       (taxPaise > 0 && linesSumPaise + taxPaise === targetTotalPaise));
 
-  const verifiedCount = lines.filter((l) => l.isVerified && l.productId !== null).length;
+  const verifiedCount = lines.filter(
+    (l) => l.isVerified && (l.productId !== null || l.proposedSku !== null),
+  ).length;
   const highConfidenceReadyCount = lines.filter(
     (l) =>
       !l.isVerified &&
@@ -324,6 +340,8 @@ export function InvoiceReviewPage() {
         historicalAvgRatePaise: null,
         rateHikePct: null,
         rateHikeFlag: false,
+        matchStatus: "NEEDS_CLARIFICATION",
+        proposedSku: null,
       },
     ]);
   }
@@ -762,13 +780,17 @@ export function InvoiceReviewPage() {
                                 </span>
                               )}
                             </div>
-                            {unmatched ? (
-                              <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
-                                Unmatched
-                              </span>
-                            ) : (
+                            {ln.productId !== null ? (
                               <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
                                 Matched{matchedProduct ? `: ${matchedProduct.name}` : ""}
+                              </span>
+                            ) : ln.proposedSku !== null ? (
+                              <span className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-semibold text-sky-800">
+                                AI Suggested New SKU
+                              </span>
+                            ) : (
+                              <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                                Unmatched
                               </span>
                             )}
                           </div>
@@ -806,6 +828,79 @@ export function InvoiceReviewPage() {
                               </button>
                             )}
                           </div>
+                          {unmatched && ln.proposedSku && (
+                            <div className="mt-2 rounded-md border border-sky-200 bg-sky-50/60 p-2.5 text-[11px]">
+                              <div className="mb-1.5 flex items-center justify-between gap-2">
+                                <span className="font-semibold text-sky-900">
+                                  Proposed New SKU (created on approval)
+                                </span>
+                                <span className="font-mono text-[10px] text-sky-700">
+                                  {ln.proposedSku.sku_code}
+                                </span>
+                              </div>
+                              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                                <Input
+                                  aria-label={`Proposed SKU name for line ${idx + 1}`}
+                                  disabled={!isEditable}
+                                  value={ln.proposedSku.name}
+                                  onChange={(e) =>
+                                    updateLine(idx, {
+                                      proposedSku: { ...ln.proposedSku!, name: e.target.value },
+                                    })
+                                  }
+                                  className="col-span-2 h-7 bg-white px-2 text-[11px]"
+                                  placeholder="Product name"
+                                />
+                                <Input
+                                  aria-label={`Proposed SKU brand for line ${idx + 1}`}
+                                  disabled={!isEditable}
+                                  value={ln.proposedSku.brand ?? ""}
+                                  onChange={(e) =>
+                                    updateLine(idx, {
+                                      proposedSku: {
+                                        ...ln.proposedSku!,
+                                        brand: e.target.value || null,
+                                      },
+                                    })
+                                  }
+                                  className="h-7 bg-white px-2 text-[11px]"
+                                  placeholder="Brand"
+                                />
+                                <Input
+                                  aria-label={`Proposed SKU pack label for line ${idx + 1}`}
+                                  disabled={!isEditable}
+                                  value={ln.proposedSku.pack_size_label}
+                                  onChange={(e) =>
+                                    updateLine(idx, {
+                                      proposedSku: {
+                                        ...ln.proposedSku!,
+                                        pack_size_label: e.target.value,
+                                      },
+                                    })
+                                  }
+                                  className="h-7 bg-white px-2 text-[11px]"
+                                  placeholder="Pack"
+                                />
+                              </div>
+                              <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[10px] text-sky-800">
+                                <span>
+                                  Base pack:{" "}
+                                  <strong className="font-mono">
+                                    {ln.proposedSku.pack_value} {ln.proposedSku.pack_unit}
+                                  </strong>
+                                </span>
+                                {isEditable && (
+                                  <button
+                                    type="button"
+                                    onClick={() => updateLine(idx, { proposedSku: null, matchStatus: "NEEDS_CLARIFICATION" })}
+                                    className="underline hover:text-sky-950"
+                                  >
+                                    Clear suggestion
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          )}
                           {(showRawDiff || ln.hasUncertainDiscount || (ln.rateHikeFlag && ln.rateHikePct !== null)) && (
                             <div className="mt-1.5 flex flex-wrap items-center gap-2 font-mono text-[10px] text-slate-400">
                               {showRawDiff && (

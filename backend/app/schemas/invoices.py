@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -43,6 +43,24 @@ class ExtractedInvoiceData(BaseModel):
 # API Response & Request DTOs
 # ---------------------------------------------------------------------------
 
+class ProposedSkuOut(BaseModel):
+    name: str
+    brand: Optional[str] = None
+    sku_code: str
+    pack_size_label: str
+    pack_value: Decimal
+    pack_unit: str
+
+
+class ProposedSkuCreateIn(BaseModel):
+    name: str = Field(..., min_length=2, max_length=180)
+    brand: Optional[str] = Field(default=None, max_length=100)
+    sku_code: Optional[str] = Field(default=None, max_length=64)
+    pack_size_label: str = Field(..., min_length=1, max_length=64)
+    pack_value: Decimal = Field(..., gt=0)
+    pack_unit: str = Field(..., min_length=1, max_length=32)
+
+
 class InvoiceLineOut(BaseModel):
     id: int
     line_number: int
@@ -66,6 +84,8 @@ class InvoiceLineOut(BaseModel):
     historical_avg_rate_paise: Optional[int] = None
     rate_hike_pct: Optional[float] = None
     rate_hike_flag: bool = False
+    match_status: Literal["EXISTING_MATCH", "NEW_SKU_SUGGESTED", "NEEDS_CLARIFICATION"] = "NEEDS_CLARIFICATION"
+    proposed_sku: Optional[ProposedSkuOut] = None
 
 
 class InvoiceSummaryOut(BaseModel):
@@ -120,6 +140,7 @@ class ReviewLineUpdateIn(BaseModel):
     verified_unit: Optional[str] = Field(default=None, max_length=32)
     verified_line_total_paise: Optional[int] = None
     is_verified: bool = False
+    create_sku: Optional[ProposedSkuCreateIn] = None
 
 
 class ReviewUpdateRequest(BaseModel):

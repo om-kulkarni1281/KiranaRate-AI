@@ -21,6 +21,7 @@ from app.schemas.invoices import (
     InvoiceListResponse,
     InvoicePaymentUpdateRequest,
     InvoiceSummaryOut,
+    ProposedSkuOut,
     RejectInvoiceRequest,
     ReviewUpdateRequest,
 )
@@ -32,7 +33,11 @@ from app.services.invoice_intake import (
 )
 from app.services.notification_service import process_alerts_and_enqueue_after_posting
 from app.services.scan_worker import scan_invoice_by_id
-from app.services.sku_matcher import build_sku_memory_lookup, suggest_product_match
+from app.services.sku_matcher import (
+    build_sku_memory_lookup,
+    propose_new_sku_for_line,
+    suggest_product_match,
+)
 from app.services.unit_normalization import IncompatibleUnitError, normalize_purchase_for_product
 from app.services.verification import (
     approve_and_post_invoice,
@@ -175,6 +180,29 @@ def _to_detail(
                 except IncompatibleUnitError:
                     pass
 
+        match_status = "NEEDS_CLARIFICATION"
+        proposed_sku_out: Optional[ProposedSkuOut] = None
+        if ln.product_id is not None and ln.product is not None:
+            match_status = "EXISTING_MATCH"
+        elif ln.product_id is None:
+            suggestion = propose_new_sku_for_line(
+                raw_name=ln.raw_product_name,
+                raw_brand=ln.raw_brand,
+                raw_pack_size=ln.raw_pack_size,
+                raw_unit=ln.raw_unit,
+                active_products=active_products,
+            )
+            if suggestion is not None:
+                match_status = "NEW_SKU_SUGGESTED"
+                proposed_sku_out = ProposedSkuOut(
+                    name=suggestion.name,
+                    brand=suggestion.brand,
+                    sku_code=suggestion.sku_code,
+                    pack_size_label=suggestion.pack_size_label,
+                    pack_value=suggestion.pack_value,
+                    pack_unit=suggestion.pack_unit,
+                )
+
         lines_out.append(
             InvoiceLineOut(
                 id=ln.id,
@@ -199,6 +227,8 @@ def _to_detail(
                 historical_avg_rate_paise=hist_avg_paise,
                 rate_hike_pct=rate_hike_pct,
                 rate_hike_flag=rate_hike_flag,
+                match_status=match_status,
+                proposed_sku=proposed_sku_out,
             )
         )
 

@@ -525,3 +525,159 @@ def test_pre_approval_rate_hike_guard_flags_spike(
     assert line["historical_avg_rate_paise"] == 10000
     assert line["rate_hike_pct"] == 20.0
     assert line["rate_hike_flag"] is True
+
+
+def test_ai_proposed_sku_suggestions_multipack_rollback_and_atomic_approval(
+    migrated_db_url: str,
+    tmp_path: Path,
+) -> None:
+    extractor = MockInvoiceExtractor(
+        preset_result=ExtractedInvoiceData(
+            supplier_name="Metro Wholesale",
+            invoice_number="AI-SKU-101",
+            invoice_date=date(2026, 12, 2),
+            total_amount=Decimal("1800.00"),
+            lines=[
+                ExtractedLineItemData(
+                    line_number=1,
+                    product_name="COKE 2 LTR",
+                    brand="Coca-Cola",
+                    pack_size="2 LTR",
+                    quantity=Decimal("10"),
+                    unit="bottle",
+                    line_total=Decimal("900.00"),
+                ),
+                ExtractedLineItemData(
+                    line_number=2,
+                    product_name="FORTUNE OIL 5+1 LTR",
+                    brand="Fortune",
+                    pack_size="5+1 LTR",
+                    quantity=Decimal("1"),
+                    unit="jar",
+                    line_total=Decimal("900.00"),
+                ),
+                ExtractedLineItemData(
+                    line_number=3,
+                    product_name="UNKNOWN ITEM",
+                    quantity=Decimal("1"),
+                    unit="carton",
+                    line_total=Decimal("0.00"),
+                ),
+            ],
+        )
+    )
+    settings = Settings(
+        app_env="test",
+        secret_key="ai-sku-proposal-test-secret-key-32-chars",
+        v2_database_url=migrated_db_url,
+        v2_storage_dir=str(tmp_path / "storage"),
+        rate_limit_enabled=False,
+    )
+    app = create_app(settings, custom_extractor=extractor)
+
+    with TestClient(app) as c:
+        csrf = _bootstrap_and_login(c)
+        sup_id = c.post(
+            "/api/v1/suppliers",
+            headers={"X-CSRF-Token": csrf},
+            json={"name": "Metro Wholesale"},
+        ).json()["id"]
+
+        up = c.post(
+            "/api/v1/invoices/upload",
+            headers={"X-CSRF-Token": csrf},
+            files={"file": ("ai_sku.png", _png_bytes((55, 66, 77)), "image/png")},
+        )
+        assert up.status_code == 201
+        inv_id = up.json()["id"]
+
+        detail = c.get(f"/api/v1/invoices/{inv_id}").json()
+        l1, l2, l3 = detail["lines"]
+        assert l1["match_status"] == "NEW_SKU_SUGGESTED"
+        assert l1["proposed_sku"]["pack_unit"] == "l"
+        assert Decimal(str(l1["proposed_sku"]["pack_value"])) == Decimal("2")
+
+        assert l2["match_status"] == "NEW_SKU_SUGGESTED"
+        assert l2["proposed_sku"]["pack_unit"] == "l"
+        assert Decimal(str(l2["proposed_sku"]["pack_value"])) == Decimal("6")
+
+        assert l3["match_status"] == "NEEDS_CLARIFICATION"
+        assert l3["proposed_sku"] is None
+
+        # Zero products created before approval (even after Save Draft)
+        assert c.get("/api/v1/products").json() == []
+
+        # Total mismatch rolls back proposed SKU creation atomically
+        bad_approve = c.post(
+            f"/api/v1/invoices/{inv_id}/approve",
+            headers={"X-CSRF-Token": csrf},
+            json={
+                "supplier_id": sup_id,
+                "invoice_number": "AI-SKU-101",
+                "invoice_date": "2026-12-02",
+                "total_paise": 999999,
+                "lines": [
+                    {
+                        "id": l1["id"],
+                        "line_number": 1,
+                        "product_id": None,
+                        "verified_quantity": "10",
+                        "verified_unit": "bottle",
+                        "verified_line_total_paise": 90000,
+                        "is_verified": True,
+                        "create_sku": l1["proposed_sku"],
+                    },
+                    {
+                        "id": l2["id"],
+                        "line_number": 2,
+                        "product_id": None,
+                        "verified_quantity": "1",
+                        "verified_unit": "jar",
+                        "verified_line_total_paise": 90000,
+                        "is_verified": True,
+                        "create_sku": l2["proposed_sku"],
+                    },
+                ],
+            },
+        )
+        assert bad_approve.status_code == 422
+        assert c.get("/api/v1/products").json() == []
+
+        # Valid approval creates both SKUs and posts purchases atomically
+        good_approve = c.post(
+            f"/api/v1/invoices/{inv_id}/approve",
+            headers={"X-CSRF-Token": csrf},
+            json={
+                "supplier_id": sup_id,
+                "invoice_number": "AI-SKU-101",
+                "invoice_date": "2026-12-02",
+                "total_paise": 180000,
+                "lines": [
+                    {
+                        "id": l1["id"],
+                        "line_number": 1,
+                        "product_id": None,
+                        "verified_quantity": "10",
+                        "verified_unit": "bottle",
+                        "verified_line_total_paise": 90000,
+                        "is_verified": True,
+                        "create_sku": l1["proposed_sku"],
+                    },
+                    {
+                        "id": l2["id"],
+                        "line_number": 2,
+                        "product_id": None,
+                        "verified_quantity": "1",
+                        "verified_unit": "jar",
+                        "verified_line_total_paise": 90000,
+                        "is_verified": True,
+                        "create_sku": l2["proposed_sku"],
+                    },
+                ],
+            },
+        )
+        assert good_approve.status_code == 200
+        assert good_approve.json()["status"] == "POSTED"
+        created_products = c.get("/api/v1/products").json()
+        assert len(created_products) == 2
+        assert {p["canonical_unit_key"] for p in created_products} == {"2000_ml", "6000_ml"}

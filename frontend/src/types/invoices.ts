@@ -7,6 +7,17 @@ export type InvoiceStatus =
   | "REJECTED"
   | "SCAN_FAILED";
 
+export type SkuMatchStatus = "EXISTING_MATCH" | "NEW_SKU_SUGGESTED" | "NEEDS_CLARIFICATION";
+
+export interface ProposedSku {
+  name: string;
+  brand: string | null;
+  sku_code: string;
+  pack_size_label: string;
+  pack_value: string;
+  pack_unit: string;
+}
+
 export interface InvoiceLine {
   id: number;
   line_number: number;
@@ -30,6 +41,8 @@ export interface InvoiceLine {
   historical_avg_rate_paise: number | null;
   rate_hike_pct: number | null;
   rate_hike_flag: boolean;
+  match_status?: SkuMatchStatus;
+  proposed_sku?: ProposedSku | null;
 }
 
 export interface InvoiceSummary {
@@ -84,6 +97,7 @@ export interface ReviewLinePayload {
   verified_unit: string | null;
   verified_line_total_paise: number | null;
   is_verified: boolean;
+  create_sku?: ProposedSku | null;
 }
 
 export interface ReviewUpdatePayload {

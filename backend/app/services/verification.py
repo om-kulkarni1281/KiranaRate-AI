@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+import uuid
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Dict, List, Optional
@@ -12,11 +14,14 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.models import Invoice, InvoiceLine, InvoiceStatus, Product, Purchase, Supplier
-from app.schemas.invoices import RejectInvoiceRequest, ReviewUpdateRequest
+from app.schemas.invoices import ProposedSkuCreateIn, RejectInvoiceRequest, ReviewUpdateRequest
 from app.services.sku_matcher import normalize_supplier_name
 from app.services.unit_normalization import (
     IncompatibleUnitError,
+    build_canonical_unit_key,
+    normalize_product_name,
     normalize_purchase_for_product,
+    normalize_unit_token,
 )
 
 
@@ -304,6 +309,15 @@ def approve_and_post_invoice(
             for p in db.scalars(select(Product).where(Product.id.in_(product_ids))).all()
         } if product_ids else {}
 
+        create_sku_by_id: Dict[int, ProposedSkuCreateIn] = {}
+        create_sku_by_num: Dict[int, ProposedSkuCreateIn] = {}
+        if payload is not None:
+            for p_ln in payload.lines:
+                if p_ln.create_sku is not None and p_ln.product_id is None:
+                    if p_ln.id is not None:
+                        create_sku_by_id[p_ln.id] = p_ln.create_sku
+                    create_sku_by_num[p_ln.line_number] = p_ln.create_sku
+
         line_totals_paise: List[int] = []
         validated_rows = []
 
@@ -313,6 +327,59 @@ def approve_and_post_invoice(
                     status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     detail=f"Line #{ln.line_number} must be marked verified before approval.",
                 )
+            if ln.product_id is None:
+                spec = create_sku_by_id.get(ln.id) or create_sku_by_num.get(ln.line_number)
+                if spec is not None:
+                    clean_name = spec.name.strip()
+                    norm_name = normalize_product_name(clean_name)
+                    try:
+                        canonical_key = build_canonical_unit_key(spec.pack_value, spec.pack_unit)
+                        norm_pack_unit = normalize_unit_token(spec.pack_unit)
+                    except IncompatibleUnitError as exc:
+                        raise HTTPException(
+                            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                            detail=f"Line #{ln.line_number}: {exc}",
+                        ) from exc
+
+                    dup_filters = [
+                        Product.normalized_name == norm_name,
+                        Product.canonical_unit_key == canonical_key,
+                    ]
+                    if invoice.store_id is not None:
+                        dup_filters.append(Product.store_id == invoice.store_id)
+                    existing_prod = db.scalar(select(Product).where(*dup_filters))
+                    if existing_prod is not None:
+                        product_obj = existing_prod
+                    else:
+                        raw_sku = (spec.sku_code or "").strip().upper()
+                        if not raw_sku:
+                            tokens = re.sub(r"[^A-Z0-9]+", "-", f"{clean_name} {spec.pack_size_label}".upper()).strip("-")
+                            prefix = "-".join([t for t in tokens.split("-") if t][:3])[:24] or "SKU"
+                            raw_sku = f"{prefix}-{uuid.uuid4().hex[:4].upper()}"
+                        sku_dup_filters = [Product.sku_code == raw_sku]
+                        if invoice.store_id is not None:
+                            sku_dup_filters.append(Product.store_id == invoice.store_id)
+                        if db.scalar(select(Product.id).where(*sku_dup_filters)) is not None:
+                            raw_sku = f"{raw_sku[:26]}-{uuid.uuid4().hex[:4].upper()}"
+
+                        product_obj = Product(
+                            store_id=invoice.store_id,
+                            sku_code=raw_sku,
+                            name=clean_name,
+                            normalized_name=norm_name,
+                            brand=(spec.brand or "").strip() or None,
+                            pack_size_label=spec.pack_size_label.strip(),
+                            pack_value=spec.pack_value,
+                            pack_unit=norm_pack_unit,
+                            canonical_unit_key=canonical_key,
+                            is_active=True,
+                        )
+                        db.add(product_obj)
+                        db.flush()
+
+                    ln.product_id = product_obj.id
+                    products_by_id[product_obj.id] = product_obj
+
             if ln.product_id is None or ln.product_id not in products_by_id:
                 raise HTTPException(
                     status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
