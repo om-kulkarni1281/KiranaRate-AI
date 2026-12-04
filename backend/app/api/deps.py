@@ -67,3 +67,14 @@ def require_current_user(
             detail="Authentication required.",
         )
     return user
+
+
+def require_owner_or_admin(
+    user: User = Depends(require_current_user),
+) -> User:
+    if (user.role or "").upper() not in ("ADMIN", "OWNER", "STORE_OWNER"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Owner or admin permissions required for this action.",
+        )
+    return user

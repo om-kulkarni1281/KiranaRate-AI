@@ -7,6 +7,9 @@ from app.schemas.auth import (
     LoginRequest,
     RegisterRequest,
     SetupRequest,
+    StaffCreateRequest,
+    StaffMemberOut,
+    StaffStatusUpdateRequest,
     UserOut,
 )
 from app.schemas.invoices import (

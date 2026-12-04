@@ -15,6 +15,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
+import { useAuth } from "@/app/AuthContext";
 import { cn } from "@/lib/utils";
 import { catalogApi, invoicesApi } from "@/lib/api";
 import { inputToPaise, paiseToInput } from "@/lib/format";
@@ -43,6 +44,8 @@ interface EditableLine {
 }
 
 export function InvoiceReviewPage() {
+  const { user } = useAuth();
+  const isStaff = (user?.role ?? "ADMIN").toUpperCase() === "STAFF";
   const { invoiceId } = useParams<{ invoiceId: string }>();
   const numericId = Number(invoiceId);
   const queryClient = useQueryClient();
@@ -344,25 +347,33 @@ export function InvoiceReviewPage() {
                 >
                   Save Draft
                 </Button>
-                <Button
-                  variant="outline"
-                  className="h-9 border-rose-200 px-3 text-xs text-rose-700 hover:bg-rose-50"
-                  onClick={() => {
-                    setActionError(null);
-                    setRejectOpen(true);
-                  }}
-                >
-                  <X className="h-3.5 w-3.5" />
-                  Reject Invoice
-                </Button>
-                <Button
-                  className="h-9 bg-[#14532D] px-3.5 text-xs hover:bg-[#166534]"
-                  disabled={approveMutation.isPending}
-                  onClick={() => approveMutation.mutate()}
-                >
-                  <Check className="h-3.5 w-3.5" />
-                  {approveMutation.isPending ? "Posting..." : "Approve & Post to Ledger"}
-                </Button>
+                {isStaff ? (
+                  <span className="rounded-md border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-800">
+                    Staff role: Owner/Admin approval required
+                  </span>
+                ) : (
+                  <>
+                    <Button
+                      variant="outline"
+                      className="h-9 border-rose-200 px-3 text-xs text-rose-700 hover:bg-rose-50"
+                      onClick={() => {
+                        setActionError(null);
+                        setRejectOpen(true);
+                      }}
+                    >
+                      <X className="h-3.5 w-3.5" />
+                      Reject Invoice
+                    </Button>
+                    <Button
+                      className="h-9 bg-[#14532D] px-3.5 text-xs hover:bg-[#166534]"
+                      disabled={approveMutation.isPending}
+                      onClick={() => approveMutation.mutate()}
+                    >
+                      <Check className="h-3.5 w-3.5" />
+                      {approveMutation.isPending ? "Posting..." : "Approve & Post to Ledger"}
+                    </Button>
+                  </>
+                )}
               </>
             )}
           </div>

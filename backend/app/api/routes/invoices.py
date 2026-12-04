@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from app.api.deps import get_app_settings, get_db, require_csrf, require_current_user
+from app.api.deps import get_app_settings, get_db, require_csrf, require_current_user, require_owner_or_admin
 from app.core.config import Settings
 from app.core.security import enforce_rate_limit
 from app.models import Invoice, InvoiceLine, InvoiceStatus, Product, Purchase, User
@@ -511,7 +511,7 @@ def approve_invoice(
     payload: Optional[ReviewUpdateRequest] = None,
     db: Session = Depends(get_db),
     cfg: Settings = Depends(get_app_settings),
-    user: User = Depends(require_current_user),
+    user: User = Depends(require_owner_or_admin),
 ) -> InvoiceDetailOut:
     _ensure_invoice_owned(db, invoice_id, user.store_id)
     posted = approve_and_post_invoice(
@@ -557,7 +557,7 @@ def reject_invoice_route(
     payload: RejectInvoiceRequest,
     request: Request,
     db: Session = Depends(get_db),
-    user: User = Depends(require_current_user),
+    user: User = Depends(require_owner_or_admin),
 ) -> InvoiceSummaryOut:
     _ensure_invoice_owned(db, invoice_id, user.store_id)
     rejected = reject_invoice(
@@ -593,7 +593,7 @@ def record_invoice_payment(
     payload: InvoicePaymentUpdateRequest,
     request: Request,
     db: Session = Depends(get_db),
-    user: User = Depends(require_current_user),
+    user: User = Depends(require_owner_or_admin),
 ) -> InvoiceSummaryOut:
     """Record or update Khata payment status (UNPAID / PARTIAL / PAID) for a posted invoice."""
     _ensure_invoice_owned(db, invoice_id, user.store_id)

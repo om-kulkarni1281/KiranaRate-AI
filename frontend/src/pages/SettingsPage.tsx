@@ -27,6 +27,51 @@ export function SettingsPage() {
   const { user, logout, refreshStatus } = useAuth();
   const queryClient = useQueryClient();
 
+  const isOwnerOrAdmin = (user?.role ?? "ADMIN").toUpperCase() !== "STAFF";
+  const [staffFullName, setStaffFullName] = useState("");
+  const [staffUsername, setStaffUsername] = useState("");
+  const [staffEmail, setStaffEmail] = useState("");
+  const [staffPassword, setStaffPassword] = useState("");
+
+  const staffQuery = useQuery({
+    queryKey: ["staff-members"],
+    queryFn: authApi.listStaff,
+    enabled: isOwnerOrAdmin,
+  });
+
+  const createStaffMutation = useMutation({
+    mutationFn: () =>
+      authApi.createStaff({
+        full_name: staffFullName,
+        username: staffUsername,
+        email: staffEmail,
+        password: staffPassword,
+        confirm_password: staffPassword,
+      }),
+    onSuccess: () => {
+      setStaffFullName("");
+      setStaffUsername("");
+      setStaffEmail("");
+      setStaffPassword("");
+      void queryClient.invalidateQueries({ queryKey: ["staff-members"] });
+      setFeedback({ tone: "ok", text: "Staff account created with draft-review & upload permissions." });
+    },
+    onError: (err) => {
+      setFeedback({
+        tone: "err",
+        text: err instanceof ApiError ? err.message : "Failed to create staff account.",
+      });
+    },
+  });
+
+  const toggleStaffMutation = useMutation({
+    mutationFn: ({ id, isActive }: { id: number; isActive: boolean }) =>
+      authApi.updateStaffStatus(id, isActive),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["staff-members"] });
+    },
+  });
+
   const healthQuery = useQuery({
     queryKey: ["health"],
     queryFn: authApi.getHealth,
@@ -783,6 +828,94 @@ export function SettingsPage() {
           )}
         </CardContent>
       </Card>
+
+      {isOwnerOrAdmin && (
+        <Card className="mt-6">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <ShieldCheck className="h-4 w-4 text-[#14532D]" />
+              Staff Accounts &amp; Role Access (RBAC)
+            </CardTitle>
+            <CardDescription>
+              Staff can upload bills and save review drafts; only Owner/Admin can approve, reject, or mark Khata paid.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
+              <Input
+                placeholder="Staff full name"
+                value={staffFullName}
+                onChange={(e) => setStaffFullName(e.target.value)}
+              />
+              <Input
+                placeholder="Username"
+                value={staffUsername}
+                onChange={(e) => setStaffUsername(e.target.value)}
+              />
+              <Input
+                type="email"
+                placeholder="Email"
+                value={staffEmail}
+                onChange={(e) => setStaffEmail(e.target.value)}
+              />
+              <Input
+                type="password"
+                placeholder="Temp password (8+ chars)"
+                value={staffPassword}
+                onChange={(e) => setStaffPassword(e.target.value)}
+              />
+              <Button
+                type="button"
+                size="sm"
+                className="bg-[#14532D] hover:bg-[#166534]"
+                disabled={
+                  !staffFullName.trim() ||
+                  !staffUsername.trim() ||
+                  !staffEmail.trim() ||
+                  staffPassword.length < 8 ||
+                  createStaffMutation.isPending
+                }
+                onClick={() => createStaffMutation.mutate()}
+              >
+                <Plus className="h-4 w-4" />
+                Add Staff
+              </Button>
+            </div>
+
+            {staffQuery.data && staffQuery.data.length > 0 ? (
+              <div className="divide-y divide-slate-100 rounded-lg border border-slate-200">
+                {staffQuery.data.map((member) => (
+                  <div key={member.id} className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs">
+                    <div>
+                      <span className="font-semibold text-slate-900">{member.owner_name || member.username}</span>{" "}
+                      <span className="font-mono text-slate-500">@{member.username}</span>
+                      <span className="ml-2 text-slate-400">{member.email}</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <StatusBadge tone={member.is_active ? "success" : "danger"}>
+                        {member.is_active ? "ACTIVE · STAFF" : "DISABLED"}
+                      </StatusBadge>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={toggleStaffMutation.isPending}
+                        onClick={() =>
+                          toggleStaffMutation.mutate({ id: member.id, isActive: !member.is_active })
+                        }
+                      >
+                        {member.is_active ? "Disable" : "Enable"}
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-slate-500">No staff accounts added yet.</p>
+            )}
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }

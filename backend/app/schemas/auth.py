@@ -57,6 +57,28 @@ class ChangePasswordRequest(BaseModel):
     confirm_new_password: str = Field(..., min_length=8, max_length=128)
 
 
+class StaffCreateRequest(BaseModel):
+    full_name: str = Field(..., min_length=2, max_length=120)
+    username: str = Field(..., min_length=3, max_length=32)
+    email: str = Field(..., min_length=5, max_length=254)
+    password: str = Field(..., min_length=8, max_length=128)
+    confirm_password: str = Field(..., min_length=8, max_length=128)
+
+
+class StaffStatusUpdateRequest(BaseModel):
+    is_active: bool
+
+
+class StaffMemberOut(BaseModel):
+    id: int
+    owner_name: Optional[str] = None
+    username: str
+    email: str
+    role: str
+    is_active: bool
+    created_at: datetime
+
+
 class HealthResponse(BaseModel):
     status: str
     app: str

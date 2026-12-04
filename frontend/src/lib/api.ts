@@ -1,4 +1,4 @@
-import type { AuthStatus, HealthResponse, SystemMetricsResponse, User } from "@/types/auth";
+import type { AuthStatus, HealthResponse, StaffMember, SystemMetricsResponse, User } from "@/types/auth";
 import type {
   InvoiceDetail,
   InvoiceListResponse,
@@ -144,6 +144,23 @@ export const authApi = {
     });
     setCsrfToken(res.csrf_token);
   },
+  listStaff: () => apiFetch<StaffMember[]>("/api/v1/auth/staff"),
+  createStaff: (payload: {
+    full_name: string;
+    username: string;
+    email: string;
+    password: string;
+    confirm_password: string;
+  }) =>
+    apiFetch<StaffMember>("/api/v1/auth/staff", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateStaffStatus: (staffId: number, is_active: boolean) =>
+    apiFetch<StaffMember>(`/api/v1/auth/staff/${staffId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ is_active }),
+    }),
 };
 
 export const invoicesApi = {

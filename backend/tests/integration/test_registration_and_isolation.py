@@ -338,3 +338,100 @@ def test_registration_disabled_blocks_new_signups(migrated_db_url: str, tmp_path
             },
         )
         assert res.status_code == 403
+
+
+def test_staff_accounts_and_rbac_restrictions(client: TestClient) -> None:
+    csrf = _csrf(client)
+    reg = client.post(
+        "/api/v1/auth/register",
+        headers={"X-CSRF-Token": csrf},
+        json={
+            "store_name": "RBAC Mart",
+            "owner_name": "Owner One",
+            "email": "owner1@rbac.in",
+            "username": "owner_rbac",
+            "password": "Password123",
+            "confirm_password": "Password123",
+        },
+    )
+    assert reg.status_code == 201
+    csrf = _csrf(client)
+    li = client.post(
+        "/api/v1/auth/login",
+        headers={"X-CSRF-Token": csrf},
+        json={"identifier": "owner_rbac", "password": "Password123"},
+    )
+    assert li.status_code == 200
+    csrf = li.json()["csrf_token"]
+
+    # Owner creates a STAFF account
+    staff_res = client.post(
+        "/api/v1/auth/staff",
+        headers={"X-CSRF-Token": csrf},
+        json={
+            "full_name": "Ramesh Clerk",
+            "username": "ramesh_staff",
+            "email": "ramesh@rbac.in",
+            "password": "Password123",
+            "confirm_password": "Password123",
+        },
+    )
+    assert staff_res.status_code == 201
+    staff_id = staff_res.json()["id"]
+    assert staff_res.json()["role"] == "STAFF"
+    assert len(client.get("/api/v1/auth/staff").json()) == 1
+
+    # Logout owner, login as STAFF
+    lo = client.post("/api/v1/auth/logout", headers={"X-CSRF-Token": csrf})
+    csrf_s = lo.json()["csrf_token"]
+    li_s = client.post(
+        "/api/v1/auth/login",
+        headers={"X-CSRF-Token": csrf_s},
+        json={"identifier": "ramesh_staff", "password": "Password123"},
+    )
+    assert li_s.status_code == 200
+    assert li_s.json()["user"]["role"] == "STAFF"
+    csrf_s = li_s.json()["csrf_token"]
+
+    # Staff can upload an invoice, but cannot approve, reject, or manage staff
+    up = client.post(
+        "/api/v1/invoices/upload",
+        headers={"X-CSRF-Token": csrf_s},
+        files={"file": ("staff_bill.png", _png_bytes((33, 66, 99)), "image/png")},
+    )
+    assert up.status_code == 201
+    inv_id = up.json()["id"]
+
+    assert client.get("/api/v1/auth/staff").status_code == 403
+    assert (
+        client.post(
+            f"/api/v1/invoices/{inv_id}/approve",
+            headers={"X-CSRF-Token": csrf_s},
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            f"/api/v1/invoices/{inv_id}/reject",
+            headers={"X-CSRF-Token": csrf_s},
+            json={"reason": "Not allowed"},
+        ).status_code
+        == 403
+    )
+
+    # Owner disables staff -> staff session is invalidated
+    lo_s = client.post("/api/v1/auth/logout", headers={"X-CSRF-Token": csrf_s})
+    csrf_o = lo_s.json()["csrf_token"]
+    li_o = client.post(
+        "/api/v1/auth/login",
+        headers={"X-CSRF-Token": csrf_o},
+        json={"identifier": "owner_rbac", "password": "Password123"},
+    )
+    csrf_o = li_o.json()["csrf_token"]
+    dis = client.patch(
+        f"/api/v1/auth/staff/{staff_id}",
+        headers={"X-CSRF-Token": csrf_o},
+        json={"is_active": False},
+    )
+    assert dis.status_code == 200
+    assert dis.json()["is_active"] is False

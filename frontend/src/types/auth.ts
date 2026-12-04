@@ -10,6 +10,16 @@ export interface User {
   created_at: string;
 }
 
+export interface StaffMember {
+  id: number;
+  owner_name?: string | null;
+  username: string;
+  email: string;
+  role: string;
+  is_active: boolean;
+  created_at: string;
+}
+
 export interface AuthStatus {
   needs_setup: boolean;
   authenticated: boolean;

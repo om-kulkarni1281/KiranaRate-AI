@@ -13,6 +13,7 @@ from app.api.deps import (
     get_or_create_csrf,
     require_csrf,
     require_current_user,
+    require_owner_or_admin,
 )
 from app.core.config import Settings
 from app.core.security import (
@@ -33,6 +34,9 @@ from app.schemas import (
     LoginRequest,
     RegisterRequest,
     SetupRequest,
+    StaffCreateRequest,
+    StaffMemberOut,
+    StaffStatusUpdateRequest,
     UserOut,
 )
 
@@ -393,3 +397,138 @@ def logout(request: Request) -> dict[str, str]:
 @router.get("/me", response_model=UserOut)
 def get_me(current_user: User = Depends(require_current_user)) -> UserOut:
     return _to_user_out(current_user)
+
+
+@router.get("/staff", response_model=list[StaffMemberOut])
+def list_staff_members(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_owner_or_admin),
+) -> list[StaffMemberOut]:
+    """List store-scoped staff accounts for the Store Owner / Admin."""
+    stmt = (
+        select(User)
+        .where(User.store_id == current_user.store_id, User.role == "STAFF")
+        .order_by(User.created_at.desc())
+    )
+    rows = db.scalars(stmt).all()
+    return [
+        StaffMemberOut(
+            id=u.id,
+            owner_name=u.owner_name,
+            username=u.username,
+            email=u.email,
+            role=u.role,
+            is_active=u.is_active,
+            created_at=u.created_at,
+        )
+        for u in rows
+    ]
+
+
+@router.post(
+    "/staff",
+    response_model=StaffMemberOut,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_csrf)],
+)
+def create_staff_member(
+    payload: StaffCreateRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_owner_or_admin),
+) -> StaffMemberOut:
+    """Create a store-scoped STAFF user who can upload and draft-review bills without approval rights."""
+    username_clean, email_clean = _validate_credentials(
+        payload.username, payload.email, payload.password, payload.confirm_password
+    )
+    existing = db.scalar(
+        select(User).where(
+            or_(
+                func.lower(User.username) == username_clean.lower(),
+                func.lower(User.email) == email_clean.lower(),
+            )
+        )
+    )
+    if existing is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An account with that username or email already exists.",
+        )
+
+    staff = User(
+        store_id=current_user.store_id,
+        owner_name=payload.full_name.strip(),
+        username=username_clean,
+        email=email_clean,
+        password_hash=hash_password(payload.password),
+        role="STAFF",
+        is_active=True,
+    )
+    db.add(staff)
+    db.flush()
+    record_audit_event(
+        db,
+        event_type="staff_created",
+        user_id=current_user.id,
+        store_id=current_user.store_id,
+        request=request,
+        details={"staff_user_id": staff.id, "staff_username": staff.username},
+    )
+    db.commit()
+    db.refresh(staff)
+    return StaffMemberOut(
+        id=staff.id,
+        owner_name=staff.owner_name,
+        username=staff.username,
+        email=staff.email,
+        role=staff.role,
+        is_active=staff.is_active,
+        created_at=staff.created_at,
+    )
+
+
+@router.patch(
+    "/staff/{staff_id}",
+    response_model=StaffMemberOut,
+    dependencies=[Depends(require_csrf)],
+)
+def update_staff_status(
+    staff_id: int,
+    payload: StaffStatusUpdateRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_owner_or_admin),
+) -> StaffMemberOut:
+    """Activate or deactivate a store-scoped STAFF account (revoking sessions on deactivation)."""
+    staff = db.scalar(
+        select(User).where(
+            User.id == staff_id,
+            User.store_id == current_user.store_id,
+            User.role == "STAFF",
+        )
+    )
+    if staff is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Staff member not found.")
+    staff.is_active = bool(payload.is_active)
+    if not staff.is_active:
+        staff.session_version = int(staff.session_version or 1) + 1
+    db.add(staff)
+    record_audit_event(
+        db,
+        event_type="staff_status_updated",
+        user_id=current_user.id,
+        store_id=current_user.store_id,
+        request=request,
+        details={"staff_user_id": staff.id, "is_active": staff.is_active},
+    )
+    db.commit()
+    db.refresh(staff)
+    return StaffMemberOut(
+        id=staff.id,
+        owner_name=staff.owner_name,
+        username=staff.username,
+        email=staff.email,
+        role=staff.role,
+        is_active=staff.is_active,
+        created_at=staff.created_at,
+    )
