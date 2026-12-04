@@ -66,6 +66,13 @@ export function PurchaseLedgerPage() {
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <a
+              href={ledgerApi.exportTallyXmlUrl(filterParams)}
+              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              <Download className="h-3.5 w-3.5 text-[#14532D]" />
+              Tally XML
+            </a>
+            <a
               href={ledgerApi.exportGstCsvUrl(filterParams)}
               className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50"
             >

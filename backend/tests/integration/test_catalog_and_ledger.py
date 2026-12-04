@@ -300,3 +300,15 @@ def test_supplier_credit_days_and_invoice_khata_payments(client: TestClient) -> 
     assert "CGST (INR)" in gst_csv.text
     assert "KHT-01" in gst_csv.text
     assert "Khata Traders" in gst_csv.text
+
+    # Tally XML export returns valid XML purchase vouchers
+    import xml.etree.ElementTree as ET
+
+    tally_xml = client.get("/api/v1/purchases/export/tally.xml")
+    assert tally_xml.status_code == 200
+    assert "application/xml" in tally_xml.headers["content-type"]
+    root = ET.fromstring(tally_xml.text)
+    vouchers = root.findall(".//VOUCHER")
+    assert len(vouchers) == 1
+    assert vouchers[0].findtext("VOUCHERNUMBER") == "KHT-01"
+    assert vouchers[0].findtext("PARTYLEDGERNAME") == "Khata Traders"

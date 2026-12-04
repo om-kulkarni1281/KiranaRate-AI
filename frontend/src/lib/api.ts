@@ -354,6 +354,20 @@ export const ledgerApi = {
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
     return `/api/v1/purchases/export/gst.csv${suffix}`;
   },
+  exportTallyXmlUrl: (params: {
+    supplierId?: number;
+    search?: string;
+    dateFrom?: string;
+    dateTo?: string;
+  } = {}) => {
+    const qs = new URLSearchParams();
+    if (params.supplierId !== undefined) qs.set("supplier_id", String(params.supplierId));
+    if (params.search?.trim()) qs.set("search", params.search.trim());
+    if (params.dateFrom) qs.set("date_from", params.dateFrom);
+    if (params.dateTo) qs.set("date_to", params.dateTo);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return `/api/v1/purchases/export/tally.xml${suffix}`;
+  },
 };
 
 export const intelligenceApi = {

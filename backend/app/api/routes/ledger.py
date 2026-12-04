@@ -8,6 +8,7 @@ import json
 import re
 from datetime import date
 from typing import Optional
+from xml.sax.saxutils import escape as xml_escape
 
 from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy import func, or_, select
@@ -337,6 +338,113 @@ def export_gst_register_csv(
         media_type="text/csv; charset=utf-8",
         headers={
             "Content-Disposition": 'attachment; filename="kiranaiq_gst_register.csv"',
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.get("/export/tally.xml")
+def export_tally_vouchers_xml(
+    supplier_id: Optional[int] = Query(default=None),
+    search: Optional[str] = Query(default=None, max_length=120),
+    date_from: Optional[date] = Query(default=None),
+    date_to: Optional[date] = Query(default=None),
+    db: Session = Depends(get_db),
+    _user: User = Depends(require_current_user),
+) -> Response:
+    """Export posted purchase invoices as TallyPrime / Tally.ERP9 XML Purchase Vouchers."""
+    stmt = (
+        select(Invoice)
+        .options(selectinload(Invoice.supplier))
+        .where(Invoice.status.in_([InvoiceStatus.POSTED, InvoiceStatus.APPROVED]))
+        .order_by(Invoice.invoice_date.desc(), Invoice.id.desc())
+    )
+    if _user.store_id is not None:
+        stmt = stmt.where(Invoice.store_id == _user.store_id)
+    if supplier_id is not None:
+        stmt = stmt.where(Invoice.supplier_id == supplier_id)
+    if date_from is not None:
+        stmt = stmt.where(Invoice.invoice_date >= date_from)
+    if date_to is not None:
+        stmt = stmt.where(Invoice.invoice_date <= date_to)
+    if search and search.strip():
+        term = f"%{search.strip()}%"
+        stmt = stmt.join(Supplier, Invoice.supplier_id == Supplier.id, isouter=True).where(
+            or_(
+                Invoice.invoice_uid.ilike(term),
+                Invoice.invoice_number.ilike(term),
+                Supplier.name.ilike(term),
+            )
+        )
+
+    invoices = list(db.scalars(stmt).all())
+    voucher_blocks: list[str] = []
+    for inv in invoices:
+        dt_str = inv.invoice_date.strftime("%Y%m%d") if inv.invoice_date else "20260101"
+        party_name = xml_escape(
+            (inv.supplier.name if inv.supplier else (inv.extracted_supplier_name or "Cash Supplier")).strip()
+        )
+        vch_no = xml_escape((inv.invoice_number or inv.invoice_uid).strip())
+        total_p = int(inv.total_paise or 0)
+        tax_p = int(inv.tax_paise or 0)
+        taxable_p = int(inv.subtotal_paise) if inv.subtotal_paise is not None else max(0, total_p - tax_p)
+
+        tax_entries = ""
+        if tax_p > 0:
+            tax_entries = (
+                f"          <ALLLEDGERENTRIES.LIST>\n"
+                f"            <LEDGERNAME>Input GST</LEDGERNAME>\n"
+                f"            <ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n"
+                f"            <AMOUNT>-{tax_p / 100:.2f}</AMOUNT>\n"
+                f"          </ALLLEDGERENTRIES.LIST>\n"
+            )
+
+        voucher_blocks.append(
+            "      <TALLYMESSAGE xmlns:UDF=\"TallyUDF\">\n"
+            "        <VOUCHER VCHTYPE=\"Purchase\" ACTION=\"Create\">\n"
+            f"          <DATE>{dt_str}</DATE>\n"
+            f"          <EFFECTIVEDATE>{dt_str}</EFFECTIVEDATE>\n"
+            f"          <VOUCHERTYPENAME>Purchase</VOUCHERTYPENAME>\n"
+            f"          <VOUCHERNUMBER>{vch_no}</VOUCHERNUMBER>\n"
+            f"          <PARTYLEDGERNAME>{party_name}</PARTYLEDGERNAME>\n"
+            "          <ALLLEDGERENTRIES.LIST>\n"
+            f"            <LEDGERNAME>{party_name}</LEDGERNAME>\n"
+            "            <ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>\n"
+            f"            <AMOUNT>{total_p / 100:.2f}</AMOUNT>\n"
+            "          </ALLLEDGERENTRIES.LIST>\n"
+            "          <ALLLEDGERENTRIES.LIST>\n"
+            "            <LEDGERNAME>Purchase Account</LEDGERNAME>\n"
+            "            <ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>\n"
+            f"            <AMOUNT>-{taxable_p / 100:.2f}</AMOUNT>\n"
+            "          </ALLLEDGERENTRIES.LIST>\n"
+            f"{tax_entries}"
+            "        </VOUCHER>\n"
+            "      </TALLYMESSAGE>"
+        )
+
+    xml_body = (
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+        "<ENVELOPE>\n"
+        "  <HEADER>\n"
+        "    <TALLYREQUEST>Import Data</TALLYREQUEST>\n"
+        "  </HEADER>\n"
+        "  <BODY>\n"
+        "    <IMPORTDATA>\n"
+        "      <REQUESTDESC>\n"
+        "        <REPORTNAME>Vouchers</REPORTNAME>\n"
+        "      </REQUESTDESC>\n"
+        "      <REQUESTDATA>\n"
+        + "\n".join(voucher_blocks)
+        + "\n      </REQUESTDATA>\n"
+        "    </IMPORTDATA>\n"
+        "  </BODY>\n"
+        "</ENVELOPE>\n"
+    )
+    return Response(
+        content=xml_body,
+        media_type="application/xml; charset=utf-8",
+        headers={
+            "Content-Disposition": 'attachment; filename="kiranaiq_tally_vouchers.xml"',
             "X-Content-Type-Options": "nosniff",
         },
     )
