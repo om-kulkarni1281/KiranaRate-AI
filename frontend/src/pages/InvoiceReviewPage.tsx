@@ -721,7 +721,7 @@ export function InvoiceReviewPage() {
               <table className="w-full text-left text-[12px]">
                 <thead>
                   <tr className="border-b border-slate-100 bg-slate-50/70 text-[11px] font-medium uppercase tracking-wider text-slate-500">
-                    <th className="px-4 py-2.5">Matched Product / Raw Description</th>
+                    <th className="px-4 py-2.5">Extracted Item &amp; SKU Match</th>
                     <th className="w-20 px-2 py-2.5 text-right">Qty</th>
                     <th className="w-20 px-2 py-2.5">Unit</th>
                     <th className="w-24 px-2 py-2.5 text-right">Line Total (₹)</th>
@@ -732,7 +732,12 @@ export function InvoiceReviewPage() {
                 <tbody className="divide-y divide-slate-100">
                   {lines.map((ln, idx) => {
                     const unmatched = ln.productId === null;
+                    const matchedProduct =
+                      (productsQuery.data ?? []).find((p) => p.id === ln.productId) ?? null;
                     const uncertainNumeric = !ln.quantity.trim() || !ln.lineTotalInr.trim();
+                    const showRawDiff =
+                      matchedProduct !== null &&
+                      matchedProduct.name.trim().toLowerCase() !== ln.rawProductName.trim().toLowerCase();
                     return (
                       <tr
                         key={ln.id ?? `new-${idx}`}
@@ -744,6 +749,28 @@ export function InvoiceReviewPage() {
                         )}
                       >
                         <td className="px-4 py-3">
+                          <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-[13px] font-semibold text-slate-900">
+                                {ln.rawProductName}
+                              </span>
+                              {ln.rawPackSize && (
+                                <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-medium text-slate-600">
+                                  {ln.rawPackSize}
+                                </span>
+                              )}
+                            </div>
+                            {unmatched ? (
+                              <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                                Unmatched
+                              </span>
+                            ) : (
+                              <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
+                                Matched{matchedProduct ? `: ${matchedProduct.name}` : ""}
+                              </span>
+                            )}
+                          </div>
+
                           <div className="flex items-center gap-1.5">
                             <select
                               aria-label={`Product SKU for line ${idx + 1}`}
@@ -756,13 +783,13 @@ export function InvoiceReviewPage() {
                               }
                               className={cn(
                                 "h-8 w-full rounded border bg-white px-2 text-xs font-medium text-slate-900 disabled:opacity-60",
-                                unmatched ? "border-amber-300 bg-amber-50" : "border-slate-200",
+                                unmatched ? "border-amber-300 bg-amber-50/60" : "border-slate-200",
                               )}
                             >
-                              <option value="">Unmatched SKU — Select product</option>
+                              <option value="">Select matching store product...</option>
                               {(productsQuery.data ?? []).map((p) => (
                                 <option key={p.id} value={p.id}>
-                                  {p.name} ({p.pack_size_label}) [{p.sku_code}]
+                                  {p.name} ({p.pack_size_label}) · {p.sku_code}
                                 </option>
                               ))}
                             </select>
@@ -770,35 +797,38 @@ export function InvoiceReviewPage() {
                               <button
                                 type="button"
                                 onClick={() => setSkuModalLineIndex(idx)}
-                                className="inline-flex h-8 shrink-0 items-center gap-1 rounded border border-slate-200 bg-white px-2 text-[11px] font-medium text-[#14532D] hover:bg-slate-50"
+                                className="inline-flex h-8 shrink-0 items-center gap-1 rounded border border-[#14532D]/30 bg-white px-2.5 text-[11px] font-medium text-[#14532D] hover:bg-[#F0FDF4]"
                               >
                                 <Plus className="h-3 w-3" />
-                                New
+                                Create Product
                               </button>
                             )}
                           </div>
-                          <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-[10px] text-slate-400">
-                            <span>
-                              Raw #{idx + 1}: &ldquo;{ln.rawProductName}&rdquo;
-                              {ln.rawPackSize ? ` · ${ln.rawPackSize}` : ""}
-                            </span>
-                            {ln.hasUncertainDiscount && (
-                              <span className="rounded bg-amber-50 px-1 text-amber-700">
-                                discount: null
-                              </span>
-                            )}
-                            {ln.rateHikeFlag && ln.rateHikePct !== null && (
-                              <span
-                                className="rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 font-sans font-medium text-amber-800"
-                                title="Current normalized rate exceeds 90-day average purchase rate"
-                              >
-                                Rate Hike +{ln.rateHikePct.toFixed(1)}% vs 90d avg
-                                {ln.historicalAvgRatePaise !== null
-                                  ? ` (₹${(ln.historicalAvgRatePaise / 100).toFixed(2)})`
-                                  : ""}
-                              </span>
-                            )}
-                          </div>
+                          {(showRawDiff || ln.hasUncertainDiscount || (ln.rateHikeFlag && ln.rateHikePct !== null)) && (
+                            <div className="mt-1.5 flex flex-wrap items-center gap-2 font-mono text-[10px] text-slate-400">
+                              {showRawDiff && (
+                                <span>
+                                  AI raw #{idx + 1}: &ldquo;{ln.rawProductName}&rdquo;
+                                </span>
+                              )}
+                              {ln.hasUncertainDiscount && (
+                                <span className="rounded bg-amber-50 px-1 text-amber-700">
+                                  discount: null
+                                </span>
+                              )}
+                              {ln.rateHikeFlag && ln.rateHikePct !== null && (
+                                <span
+                                  className="rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 font-sans font-medium text-amber-800"
+                                  title="Current normalized rate exceeds 90-day average purchase rate"
+                                >
+                                  Rate Hike +{ln.rateHikePct.toFixed(1)}% vs 90d avg
+                                  {ln.historicalAvgRatePaise !== null
+                                    ? ` (₹${(ln.historicalAvgRatePaise / 100).toFixed(2)})`
+                                    : ""}
+                                </span>
+                              )}
+                            </div>
+                          )}
                         </td>
 
                         <td className="px-2 py-3">

@@ -204,6 +204,9 @@ describe("Phase 3 Invoice Management & Two-Panel Review Workflow", () => {
 
     await waitFor(() => {
       expect(screen.getByText("Original Invoice Image")).toBeInTheDocument();
+      expect(screen.getByText("PARLE-G GOLD 100G PACK")).toBeInTheDocument();
+      expect(screen.getByText("Unmatched")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Create Product/i })).toBeInTheDocument();
       expect(screen.getByText("discount: null")).toBeInTheDocument();
       expect(screen.getByText("Total Balanced")).toBeInTheDocument();
     });
@@ -214,6 +217,8 @@ describe("Phase 3 Invoice Management & Two-Panel Review Workflow", () => {
 
     // Match SKU + verify line + Approve & Post
     await user.selectOptions(screen.getByLabelText("Product SKU for line 1"), "5");
+    expect(screen.getByText("Matched: Parle-G Gold Biscuits")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Create Product/i })).not.toBeInTheDocument();
     await user.click(screen.getByLabelText("Verify line 1"));
     await user.click(screen.getByRole("button", { name: /Approve & Post to Ledger/i }));
 
