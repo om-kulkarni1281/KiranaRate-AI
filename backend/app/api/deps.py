@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings
 from app.core.database import get_db_session
 from app.core.security import generate_csrf_token, validate_csrf_token
-from app.models import User
+from app.models import Store, User
 
 
 def get_app_settings(request: Request) -> Settings:
@@ -55,6 +55,12 @@ def get_optional_user(
         request.session.pop("user_id", None)
         request.session.pop("session_version", None)
         return None
+    if user.store_id is not None:
+        store_active = db.scalar(select(Store.is_active).where(Store.id == user.store_id))
+        if store_active is False:
+            request.session.pop("user_id", None)
+            request.session.pop("session_version", None)
+            return None
     return user
 
 
@@ -76,5 +82,16 @@ def require_owner_or_admin(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Owner or admin permissions required for this action.",
+        )
+    return user
+
+
+def require_super_admin(
+    user: User = Depends(require_current_user),
+) -> User:
+    if (user.role or "").upper() != "SUPER_ADMIN":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Super Admin privileges required.",
         )
     return user

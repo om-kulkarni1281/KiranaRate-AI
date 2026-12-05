@@ -5,6 +5,7 @@ import { AuthProvider, useAuth } from "@/app/AuthContext";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { ToastProvider } from "@/components/ui/toast";
 import { AppShell } from "@/components/layout/AppShell";
+import { SuperAdminLayout } from "@/components/layout/SuperAdminLayout";
 import { AuthSetupPage } from "@/pages/AuthSetupPage";
 import { LoginPage } from "@/pages/LoginPage";
 import { RegisterPage } from "@/pages/RegisterPage";
@@ -17,6 +18,12 @@ import { PurchaseLedgerPage } from "@/pages/PurchaseLedgerPage";
 import { PriceIntelligencePage } from "@/pages/PriceIntelligencePage";
 import { AlertsPage } from "@/pages/AlertsPage";
 import { SettingsPage } from "@/pages/SettingsPage";
+import { SuperAdminAccountsPage } from "@/pages/super-admin/SuperAdminAccountsPage";
+import { SuperAdminAuditLogsPage } from "@/pages/super-admin/SuperAdminAuditLogsPage";
+import { SuperAdminMonitoringPage } from "@/pages/super-admin/SuperAdminMonitoringPage";
+import { SuperAdminOverviewPage } from "@/pages/super-admin/SuperAdminOverviewPage";
+import { SuperAdminShopDetailPage } from "@/pages/super-admin/SuperAdminShopDetailPage";
+import { SuperAdminShopsPage } from "@/pages/super-admin/SuperAdminShopsPage";
 import { OverviewPreview } from "@/preview/OverviewPreview";
 import { InvoicesPreview } from "@/preview/InvoicesPreview";
 import { InvoiceReviewPreview } from "@/preview/InvoiceReviewPreview";
@@ -31,7 +38,7 @@ const queryClient = new QueryClient({
 });
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
-  const { loading, needsSetup, authenticated } = useAuth();
+  const { loading, needsSetup, authenticated, user } = useAuth();
 
   if (loading) {
     return (
@@ -42,6 +49,27 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
   }
   if (needsSetup) return <Navigate to="/setup" replace />;
   if (!authenticated) return <Navigate to="/login" replace />;
+  if ((user?.role ?? "").toUpperCase() === "SUPER_ADMIN") {
+    return <Navigate to="/super-admin" replace />;
+  }
+  return <>{children}</>;
+}
+
+function SuperAdminRoute({ children }: { children: React.ReactNode }) {
+  const { loading, needsSetup, authenticated, user } = useAuth();
+
+  if (loading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background text-sm text-muted-foreground">
+        Loading admin console...
+      </div>
+    );
+  }
+  if (needsSetup) return <Navigate to="/setup" replace />;
+  if (!authenticated) return <Navigate to="/login" replace />;
+  if ((user?.role ?? "").toUpperCase() !== "SUPER_ADMIN") {
+    return <Navigate to="/" replace />;
+  }
   return <>{children}</>;
 }
 
@@ -75,6 +103,23 @@ export function AppRoutes() {
         <Route path="/ledger" element={<PurchaseLedgerPage />} />
         <Route path="/alerts" element={<AlertsPage />} />
         <Route path="/settings" element={<SettingsPage />} />
+      </Route>
+
+      {/* Isolated Super Admin Portal */}
+      <Route
+        path="/super-admin"
+        element={
+          <SuperAdminRoute>
+            <SuperAdminLayout />
+          </SuperAdminRoute>
+        }
+      >
+        <Route index element={<SuperAdminOverviewPage />} />
+        <Route path="shops" element={<SuperAdminShopsPage />} />
+        <Route path="shops/:shopId" element={<SuperAdminShopDetailPage />} />
+        <Route path="accounts" element={<SuperAdminAccountsPage />} />
+        <Route path="monitoring" element={<SuperAdminMonitoringPage />} />
+        <Route path="audit-logs" element={<SuperAdminAuditLogsPage />} />
       </Route>
 
       <Route path="*" element={<Navigate to="/" replace />} />

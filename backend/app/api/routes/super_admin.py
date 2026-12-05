@@ -1,0 +1,625 @@
+"""Super Admin Portal API routes (strictly isolated, server-side SUPER_ADMIN RBAC)."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from typing import Dict, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from sqlalchemy import func, or_, select, text, update
+from sqlalchemy.orm import Session
+
+from app.api.deps import get_app_settings, get_db, require_csrf, require_super_admin
+from app.core.config import Settings
+from app.core.metrics import runtime_metrics
+from app.models import (
+    Invoice,
+    InvoiceStatus,
+    NotificationLog,
+    NotificationStatus,
+    Product,
+    SecurityAuditLog,
+    Store,
+    Supplier,
+    User,
+)
+from app.schemas.super_admin import (
+    AccountStatusUpdateRequest,
+    AuditLogListResponse,
+    FailedNotificationItem,
+    FailedScanItem,
+    PlatformAccountListResponse,
+    PlatformAccountOut,
+    PlatformAuditItem,
+    PlatformMonitoringResponse,
+    PlatformOverviewResponse,
+    ShopDetailOut,
+    ShopListResponse,
+    ShopStatusUpdateRequest,
+    ShopSummaryOut,
+)
+from app.services.audit_log import record_audit_event
+from app.services.telegram_linking import mask_chat_id
+
+router = APIRouter(
+    prefix="/super-admin",
+    tags=["super-admin"],
+    dependencies=[Depends(require_super_admin)],
+)
+
+
+def _format_audit_items(
+    db: Session,
+    rows: list[SecurityAuditLog],
+) -> list[PlatformAuditItem]:
+    user_ids = {r.user_id for r in rows if r.user_id is not None}
+    store_ids = {r.store_id for r in rows if r.store_id is not None}
+    users_by_id = (
+        {u.id: u.username for u in db.scalars(select(User).where(User.id.in_(user_ids))).all()}
+        if user_ids
+        else {}
+    )
+    stores_by_id = (
+        {s.id: s.name for s in db.scalars(select(Store).where(Store.id.in_(store_ids))).all()}
+        if store_ids
+        else {}
+    )
+    return [
+        PlatformAuditItem(
+            id=r.id,
+            event_type=r.event_type,
+            user_id=r.user_id,
+            actor_username=users_by_id.get(r.user_id) if r.user_id else None,
+            store_id=r.store_id,
+            shop_name=stores_by_id.get(r.store_id) if r.store_id else None,
+            ip_address=r.ip_address,
+            detail_json=r.detail_json,
+            created_at=r.created_at,
+        )
+        for r in rows
+    ]
+
+
+@router.get("/overview", response_model=PlatformOverviewResponse)
+def get_platform_overview(
+    db: Session = Depends(get_db),
+    cfg: Settings = Depends(get_app_settings),
+) -> PlatformOverviewResponse:
+    now = datetime.now(timezone.utc)
+    cutoff_7d = now - timedelta(days=7)
+    cutoff_30d = now - timedelta(days=30)
+
+    total_shops = int(db.scalar(select(func.count(Store.id))) or 0)
+    active_shops = int(db.scalar(select(func.count(Store.id)).where(Store.is_active.is_(True))) or 0)
+    inactive_shops = max(0, total_shops - active_shops)
+
+    total_shop_owners = int(
+        db.scalar(
+            select(func.count(User.id)).where(User.role.in_(["STORE_OWNER", "ADMIN", "OWNER"]))
+        )
+        or 0
+    )
+    total_staff = int(
+        db.scalar(select(func.count(User.id)).where(User.role == "STAFF")) or 0
+    )
+
+    status_rows = db.execute(
+        select(Invoice.status, func.count(Invoice.id)).group_by(Invoice.status)
+    ).all()
+    inv_counts: Dict[str, int] = {st.value: 0 for st in InvoiceStatus}
+    total_invoices = 0
+    for st, cnt in status_rows:
+        key = st.value if hasattr(st, "value") else str(st)
+        inv_counts[key] = int(cnt or 0)
+        total_invoices += int(cnt or 0)
+
+    total_products = int(db.scalar(select(func.count(Product.id))) or 0)
+    total_suppliers = int(db.scalar(select(func.count(Supplier.id))) or 0)
+    new_7d = int(
+        db.scalar(select(func.count(Store.id)).where(Store.created_at >= cutoff_7d)) or 0
+    )
+    new_30d = int(
+        db.scalar(select(func.count(Store.id)).where(Store.created_at >= cutoff_30d)) or 0
+    )
+
+    db_ok = True
+    try:
+        db.execute(text("SELECT 1"))
+    except Exception:
+        db_ok = False
+
+    snap = runtime_metrics.snapshot()
+    recent_logs = list(
+        db.scalars(
+            select(SecurityAuditLog).order_by(SecurityAuditLog.created_at.desc(), SecurityAuditLog.id.desc()).limit(12)
+        ).all()
+    )
+
+    return PlatformOverviewResponse(
+        total_shops=total_shops,
+        active_shops=active_shops,
+        inactive_shops=inactive_shops,
+        total_shop_owners=total_shop_owners,
+        total_staff=total_staff,
+        total_invoices=total_invoices,
+        invoice_status_counts=inv_counts,
+        total_products=total_products,
+        total_suppliers=total_suppliers,
+        new_registrations_7d=new_7d,
+        new_registrations_30d=new_30d,
+        system_health={
+            "database_connected": db_ok,
+            "ai_provider": cfg.ai_provider,
+            "notification_provider": cfg.notification_provider,
+            "telegram_polling_enabled": cfg.telegram_polling_enabled,
+            "last_sweep_at": snap["worker"]["last_sweep_at"],
+            "last_sweep_error": snap["worker"]["last_sweep_error"],
+        },
+        recent_activity=_format_audit_items(db, recent_logs),
+    )
+
+
+@router.get("/shops", response_model=ShopListResponse)
+def list_shops(
+    search: Optional[str] = Query(default=None, max_length=120),
+    status_filter: str = Query(default="ALL", alias="status"),
+    limit: int = Query(default=25, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+) -> ShopListResponse:
+    stmt = select(Store)
+    st_norm = (status_filter or "ALL").strip().upper()
+    if st_norm == "ACTIVE":
+        stmt = stmt.where(Store.is_active.is_(True))
+    elif st_norm == "INACTIVE":
+        stmt = stmt.where(Store.is_active.is_(False))
+
+    if search and search.strip():
+        q = f"%{search.strip()}%"
+        matching_store_ids = select(User.store_id).where(
+            User.store_id.is_not(None),
+            or_(User.username.ilike(q), User.email.ilike(q), User.owner_name.ilike(q)),
+        )
+        stmt = stmt.where(
+            or_(
+                Store.name.ilike(q),
+                Store.owner_name.ilike(q),
+                Store.id.in_(matching_store_ids),
+            )
+        )
+
+    total = int(db.scalar(select(func.count()).select_from(stmt.subquery())) or 0)
+    shops = list(
+        db.scalars(stmt.order_by(Store.created_at.desc(), Store.id.desc()).limit(limit).offset(offset)).all()
+    )
+    if not shops:
+        return ShopListResponse(items=[], total=total)
+
+    shop_ids = [s.id for s in shops]
+
+    # Grouped queries to avoid N+1
+    inv_rows = db.execute(
+        select(Invoice.store_id, Invoice.status, func.count(Invoice.id))
+        .where(Invoice.store_id.in_(shop_ids))
+        .group_by(Invoice.store_id, Invoice.status)
+    ).all()
+    inv_total_map: Dict[int, int] = {}
+    inv_posted_map: Dict[int, int] = {}
+    for sid, st, cnt in inv_rows:
+        if sid is None:
+            continue
+        inv_total_map[sid] = inv_total_map.get(sid, 0) + int(cnt or 0)
+        if st in (InvoiceStatus.POSTED, InvoiceStatus.APPROVED):
+            inv_posted_map[sid] = inv_posted_map.get(sid, 0) + int(cnt or 0)
+
+    prod_map = {
+        sid: int(cnt or 0)
+        for sid, cnt in db.execute(
+            select(Product.store_id, func.count(Product.id))
+            .where(Product.store_id.in_(shop_ids))
+            .group_by(Product.store_id)
+        ).all()
+        if sid is not None
+    }
+    sup_map = {
+        sid: int(cnt or 0)
+        for sid, cnt in db.execute(
+            select(Supplier.store_id, func.count(Supplier.id))
+            .where(Supplier.store_id.in_(shop_ids))
+            .group_by(Supplier.store_id)
+        ).all()
+        if sid is not None
+    }
+
+    owners = list(
+        db.scalars(
+            select(User)
+            .where(User.store_id.in_(shop_ids), User.role.in_(["STORE_OWNER", "ADMIN", "OWNER"]))
+            .order_by(User.id.asc())
+        ).all()
+    )
+    owner_by_store: Dict[int, User] = {}
+    for u in owners:
+        if u.store_id is not None and u.store_id not in owner_by_store:
+            owner_by_store[u.store_id] = u
+
+    items = []
+    for s in shops:
+        owner = owner_by_store.get(s.id)
+        items.append(
+            ShopSummaryOut(
+                id=s.id,
+                name=s.name,
+                owner_name=s.owner_name,
+                owner_username=owner.username if owner else None,
+                owner_email=owner.email if owner else None,
+                is_active=s.is_active,
+                invoice_count=inv_total_map.get(s.id, 0),
+                posted_invoice_count=inv_posted_map.get(s.id, 0),
+                product_count=prod_map.get(s.id, 0),
+                supplier_count=sup_map.get(s.id, 0),
+                telegram_connected=bool(owner and (owner.telegram_chat_id or "").strip()),
+                created_at=s.created_at,
+            )
+        )
+    return ShopListResponse(items=items, total=total)
+
+
+@router.get("/shops/{shop_id}", response_model=ShopDetailOut)
+def get_shop_detail(
+    shop_id: int,
+    db: Session = Depends(get_db),
+) -> ShopDetailOut:
+    shop = db.scalar(select(Store).where(Store.id == shop_id))
+    if shop is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Shop not found.")
+
+    owner = db.scalar(
+        select(User)
+        .where(User.store_id == shop_id, User.role.in_(["STORE_OWNER", "ADMIN", "OWNER"]))
+        .order_by(User.id.asc())
+    )
+    staff_count = int(
+        db.scalar(select(func.count(User.id)).where(User.store_id == shop_id, User.role == "STAFF")) or 0
+    )
+
+    inv_rows = db.execute(
+        select(Invoice.status, func.count(Invoice.id))
+        .where(Invoice.store_id == shop_id)
+        .group_by(Invoice.status)
+    ).all()
+    inv_counts: Dict[str, int] = {st.value: 0 for st in InvoiceStatus}
+    total_inv = 0
+    posted_inv = 0
+    for st, cnt in inv_rows:
+        key = st.value if hasattr(st, "value") else str(st)
+        c = int(cnt or 0)
+        inv_counts[key] = c
+        total_inv += c
+        if st in (InvoiceStatus.POSTED, InvoiceStatus.APPROVED):
+            posted_inv += c
+
+    product_count = int(db.scalar(select(func.count(Product.id)).where(Product.store_id == shop_id)) or 0)
+    supplier_count = int(db.scalar(select(func.count(Supplier.id)).where(Supplier.store_id == shop_id)) or 0)
+
+    recent_logs = list(
+        db.scalars(
+            select(SecurityAuditLog)
+            .where(SecurityAuditLog.store_id == shop_id)
+            .order_by(SecurityAuditLog.created_at.desc(), SecurityAuditLog.id.desc())
+            .limit(20)
+        ).all()
+    )
+
+    return ShopDetailOut(
+        id=shop.id,
+        name=shop.name,
+        owner_name=shop.owner_name,
+        owner_username=owner.username if owner else None,
+        owner_email=owner.email if owner else None,
+        is_active=shop.is_active,
+        invoice_count=total_inv,
+        posted_invoice_count=posted_inv,
+        product_count=product_count,
+        supplier_count=supplier_count,
+        telegram_connected=bool(owner and (owner.telegram_chat_id or "").strip()),
+        telegram_chat_masked=mask_chat_id(owner.telegram_chat_id) if owner else None,
+        staff_count=staff_count,
+        invoice_status_counts=inv_counts,
+        recent_events=_format_audit_items(db, recent_logs),
+        created_at=shop.created_at,
+    )
+
+
+@router.patch(
+    "/shops/{shop_id}/status",
+    response_model=ShopSummaryOut,
+    dependencies=[Depends(require_csrf)],
+)
+def update_shop_status(
+    shop_id: int,
+    payload: ShopStatusUpdateRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin_user: User = Depends(require_super_admin),
+) -> ShopSummaryOut:
+    shop = db.scalar(select(Store).where(Store.id == shop_id))
+    if shop is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Shop not found.")
+
+    shop.is_active = bool(payload.is_active)
+    if not shop.is_active:
+        db.execute(
+            update(User)
+            .where(User.store_id == shop_id)
+            .values(session_version=User.session_version + 1)
+        )
+
+    record_audit_event(
+        db,
+        event_type="super_admin_shop_status_updated",
+        user_id=admin_user.id,
+        store_id=shop.id,
+        request=request,
+        details={"shop_id": shop.id, "shop_name": shop.name, "is_active": shop.is_active},
+    )
+    db.commit()
+    db.refresh(shop)
+
+    owner = db.scalar(
+        select(User)
+        .where(User.store_id == shop_id, User.role.in_(["STORE_OWNER", "ADMIN", "OWNER"]))
+        .order_by(User.id.asc())
+    )
+    inv_count = int(db.scalar(select(func.count(Invoice.id)).where(Invoice.store_id == shop_id)) or 0)
+    posted_count = int(
+        db.scalar(
+            select(func.count(Invoice.id)).where(
+                Invoice.store_id == shop_id,
+                Invoice.status.in_([InvoiceStatus.POSTED, InvoiceStatus.APPROVED]),
+            )
+        )
+        or 0
+    )
+    prod_count = int(db.scalar(select(func.count(Product.id)).where(Product.store_id == shop_id)) or 0)
+    sup_count = int(db.scalar(select(func.count(Supplier.id)).where(Supplier.store_id == shop_id)) or 0)
+
+    return ShopSummaryOut(
+        id=shop.id,
+        name=shop.name,
+        owner_name=shop.owner_name,
+        owner_username=owner.username if owner else None,
+        owner_email=owner.email if owner else None,
+        is_active=shop.is_active,
+        invoice_count=inv_count,
+        posted_invoice_count=posted_count,
+        product_count=prod_count,
+        supplier_count=sup_count,
+        telegram_connected=bool(owner and (owner.telegram_chat_id or "").strip()),
+        created_at=shop.created_at,
+    )
+
+
+@router.get("/accounts", response_model=PlatformAccountListResponse)
+def list_platform_accounts(
+    search: Optional[str] = Query(default=None, max_length=120),
+    role: str = Query(default="ALL"),
+    status_filter: str = Query(default="ALL", alias="status"),
+    limit: int = Query(default=25, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+) -> PlatformAccountListResponse:
+    stmt = select(User)
+    role_norm = (role or "ALL").strip().upper()
+    if role_norm != "ALL":
+        stmt = stmt.where(func.upper(User.role) == role_norm)
+
+    st_norm = (status_filter or "ALL").strip().upper()
+    if st_norm == "ACTIVE":
+        stmt = stmt.where(User.is_active.is_(True))
+    elif st_norm == "SUSPENDED":
+        stmt = stmt.where(User.is_active.is_(False))
+
+    if search and search.strip():
+        q = f"%{search.strip()}%"
+        stmt = stmt.where(
+            or_(User.username.ilike(q), User.email.ilike(q), User.owner_name.ilike(q))
+        )
+
+    total = int(db.scalar(select(func.count()).select_from(stmt.subquery())) or 0)
+    users = list(
+        db.scalars(stmt.order_by(User.created_at.desc(), User.id.desc()).limit(limit).offset(offset)).all()
+    )
+    store_ids = {u.store_id for u in users if u.store_id is not None}
+    stores_by_id = (
+        {s.id: s.name for s in db.scalars(select(Store).where(Store.id.in_(store_ids))).all()}
+        if store_ids
+        else {}
+    )
+
+    items = [
+        PlatformAccountOut(
+            id=u.id,
+            username=u.username,
+            email=u.email,
+            owner_name=u.owner_name,
+            role=u.role,
+            is_active=u.is_active,
+            store_id=u.store_id,
+            shop_name=stores_by_id.get(u.store_id) if u.store_id else None,
+            telegram_connected=bool((u.telegram_chat_id or "").strip()),
+            created_at=u.created_at,
+        )
+        for u in users
+    ]
+    return PlatformAccountListResponse(items=items, total=total)
+
+
+@router.patch(
+    "/accounts/{user_id}/status",
+    response_model=PlatformAccountOut,
+    dependencies=[Depends(require_csrf)],
+)
+def update_account_status(
+    user_id: int,
+    payload: AccountStatusUpdateRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin_user: User = Depends(require_super_admin),
+) -> PlatformAccountOut:
+    target = db.scalar(select(User).where(User.id == user_id))
+    if target is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found.")
+    if target.id == admin_user.id and not payload.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cannot suspend your own active Super Admin session.",
+        )
+
+    target.is_active = bool(payload.is_active)
+    if not target.is_active:
+        target.session_version = int(target.session_version or 1) + 1
+    db.add(target)
+
+    record_audit_event(
+        db,
+        event_type="super_admin_account_status_updated",
+        user_id=admin_user.id,
+        store_id=target.store_id,
+        request=request,
+        details={
+            "target_user_id": target.id,
+            "target_username": target.username,
+            "is_active": target.is_active,
+        },
+    )
+    db.commit()
+    db.refresh(target)
+
+    shop_name = (
+        db.scalar(select(Store.name).where(Store.id == target.store_id))
+        if target.store_id is not None
+        else None
+    )
+    return PlatformAccountOut(
+        id=target.id,
+        username=target.username,
+        email=target.email,
+        owner_name=target.owner_name,
+        role=target.role,
+        is_active=target.is_active,
+        store_id=target.store_id,
+        shop_name=shop_name,
+        telegram_connected=bool((target.telegram_chat_id or "").strip()),
+        created_at=target.created_at,
+    )
+
+
+@router.get("/monitoring", response_model=PlatformMonitoringResponse)
+def get_platform_monitoring(
+    db: Session = Depends(get_db),
+    cfg: Settings = Depends(get_app_settings),
+) -> PlatformMonitoringResponse:
+    db_ok = True
+    try:
+        db.execute(text("SELECT 1"))
+    except Exception:
+        db_ok = False
+
+    snap = runtime_metrics.snapshot()
+    failed_scans = list(
+        db.scalars(
+            select(Invoice)
+            .where(Invoice.status == InvoiceStatus.SCAN_FAILED)
+            .order_by(Invoice.updated_at.desc(), Invoice.id.desc())
+            .limit(10)
+        ).all()
+    )
+    scan_store_ids = {inv.store_id for inv in failed_scans if inv.store_id is not None}
+    stores_by_id = (
+        {s.id: s.name for s in db.scalars(select(Store).where(Store.id.in_(scan_store_ids))).all()}
+        if scan_store_ids
+        else {}
+    )
+
+    failed_notifs = list(
+        db.scalars(
+            select(NotificationLog)
+            .where(NotificationLog.status == NotificationStatus.FAILED)
+            .order_by(NotificationLog.created_at.desc(), NotificationLog.id.desc())
+            .limit(10)
+        ).all()
+    )
+
+    return PlatformMonitoringResponse(
+        backend_status="ok" if db_ok else "degraded",
+        database_connected=db_ok,
+        ai_provider=cfg.ai_provider,
+        gemini_configured=bool((cfg.gemini_api_key or "").strip()),
+        gemini_model=cfg.gemini_model,
+        notification_provider=cfg.notification_provider,
+        telegram_configured=bool((cfg.telegram_bot_token or "").strip()),
+        telegram_polling_enabled=bool(cfg.telegram_polling_enabled),
+        sweep_enabled=bool(cfg.notification_sweep_enabled),
+        last_sweep_at=snap["worker"]["last_sweep_at"],
+        last_sweep_error=snap["worker"]["last_sweep_error"],
+        api_requests_total=int(snap["api"]["total_requests"]),
+        api_errors_total=int(snap["api"]["error_5xx_count"]),
+        ai_calls_total=int(snap["ai"]["calls_total"]),
+        ai_failures_total=int(snap["ai"]["calls_failed"]),
+        recent_failed_scans=[
+            FailedScanItem(
+                id=inv.id,
+                invoice_uid=inv.invoice_uid,
+                store_id=inv.store_id,
+                shop_name=stores_by_id.get(inv.store_id) if inv.store_id else None,
+                error_message=inv.error_message,
+                retry_count=inv.retry_count,
+                updated_at=inv.updated_at,
+            )
+            for inv in failed_scans
+        ],
+        recent_failed_notifications=[
+            FailedNotificationItem(
+                id=n.id,
+                store_id=n.store_id,
+                channel=n.channel,
+                error_message=n.error_message,
+                retry_count=n.retry_count,
+                created_at=n.created_at,
+            )
+            for n in failed_notifs
+        ],
+    )
+
+
+@router.get("/audit-logs", response_model=AuditLogListResponse)
+def list_platform_audit_logs(
+    event_type: str = Query(default="ALL", max_length=64),
+    search: Optional[str] = Query(default=None, max_length=120),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+) -> AuditLogListResponse:
+    stmt = select(SecurityAuditLog)
+    if event_type and event_type.strip().upper() != "ALL":
+        stmt = stmt.where(SecurityAuditLog.event_type == event_type.strip())
+    if search and search.strip():
+        q = f"%{search.strip()}%"
+        stmt = stmt.where(
+            or_(
+                SecurityAuditLog.event_type.ilike(q),
+                SecurityAuditLog.detail_json.ilike(q),
+                SecurityAuditLog.ip_address.ilike(q),
+            )
+        )
+
+    total = int(db.scalar(select(func.count()).select_from(stmt.subquery())) or 0)
+    rows = list(
+        db.scalars(
+            stmt.order_by(SecurityAuditLog.created_at.desc(), SecurityAuditLog.id.desc())
+            .limit(limit)
+            .offset(offset)
+        ).all()
+    )
+    return AuditLogListResponse(items=_format_audit_items(db, rows), total=total)

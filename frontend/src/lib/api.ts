@@ -20,6 +20,16 @@ import type {
   TestNotificationResponse,
 } from "@/types/notifications";
 import type {
+  AuditLogListResponse,
+  PlatformAccount,
+  PlatformAccountListResponse,
+  PlatformMonitoring,
+  PlatformOverview,
+  ShopDetail,
+  ShopListResponse,
+  ShopSummary,
+} from "@/types/superAdmin";
+import type {
   DashboardOverview,
   ProductManage,
   ProductPriceComparisonListResponse,
@@ -464,4 +474,52 @@ export const notificationsApi = {
     apiFetch<TestNotificationResponse>("/api/v1/notifications/test", {
       method: "POST",
     }),
+};
+
+export const superAdminApi = {
+  getOverview: () => apiFetch<PlatformOverview>("/api/v1/super-admin/overview"),
+  listShops: (params: { search?: string; status?: string; limit?: number; offset?: number } = {}) => {
+    const qs = new URLSearchParams();
+    if (params.search?.trim()) qs.set("search", params.search.trim());
+    if (params.status && params.status !== "ALL") qs.set("status", params.status);
+    if (params.limit !== undefined) qs.set("limit", String(params.limit));
+    if (params.offset !== undefined) qs.set("offset", String(params.offset));
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return apiFetch<ShopListResponse>(`/api/v1/super-admin/shops${suffix}`);
+  },
+  getShopDetail: (shopId: number) => apiFetch<ShopDetail>(`/api/v1/super-admin/shops/${shopId}`),
+  updateShopStatus: (shopId: number, is_active: boolean) =>
+    apiFetch<ShopSummary>(`/api/v1/super-admin/shops/${shopId}/status`, {
+      method: "PATCH",
+      body: JSON.stringify({ is_active }),
+    }),
+  listAccounts: (
+    params: { search?: string; role?: string; status?: string; limit?: number; offset?: number } = {},
+  ) => {
+    const qs = new URLSearchParams();
+    if (params.search?.trim()) qs.set("search", params.search.trim());
+    if (params.role && params.role !== "ALL") qs.set("role", params.role);
+    if (params.status && params.status !== "ALL") qs.set("status", params.status);
+    if (params.limit !== undefined) qs.set("limit", String(params.limit));
+    if (params.offset !== undefined) qs.set("offset", String(params.offset));
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return apiFetch<PlatformAccountListResponse>(`/api/v1/super-admin/accounts${suffix}`);
+  },
+  updateAccountStatus: (userId: number, is_active: boolean) =>
+    apiFetch<PlatformAccount>(`/api/v1/super-admin/accounts/${userId}/status`, {
+      method: "PATCH",
+      body: JSON.stringify({ is_active }),
+    }),
+  getMonitoring: () => apiFetch<PlatformMonitoring>("/api/v1/super-admin/monitoring"),
+  listAuditLogs: (
+    params: { event_type?: string; search?: string; limit?: number; offset?: number } = {},
+  ) => {
+    const qs = new URLSearchParams();
+    if (params.event_type && params.event_type !== "ALL") qs.set("event_type", params.event_type);
+    if (params.search?.trim()) qs.set("search", params.search.trim());
+    if (params.limit !== undefined) qs.set("limit", String(params.limit));
+    if (params.offset !== undefined) qs.set("offset", String(params.offset));
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return apiFetch<AuditLogListResponse>(`/api/v1/super-admin/audit-logs${suffix}`);
+  },
 };

@@ -28,9 +28,11 @@ export function LoginPage() {
     setError(null);
     setSubmitting(true);
     try {
-      await authApi.login({ identifier, password });
+      const authRes = await authApi.login({ identifier, password });
       await refreshStatus();
-      navigate("/", { replace: true });
+      const target =
+        (authRes.user?.role ?? "").toUpperCase() === "SUPER_ADMIN" ? "/super-admin" : "/";
+      navigate(target, { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Invalid username/email or password.");
     } finally {

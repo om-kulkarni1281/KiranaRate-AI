@@ -285,10 +285,26 @@ def login(
             detail="Invalid username/email or password.",
         )
 
+    if user.store_id is not None:
+        store_obj = db.scalar(select(Store).where(Store.id == user.store_id))
+        if store_obj is not None and not store_obj.is_active:
+            record_audit_event(
+                db,
+                event_type="login_blocked_inactive_store",
+                user_id=user.id,
+                store_id=user.store_id,
+                request=request,
+                commit=True,
+            )
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="This shop account is currently deactivated. Contact platform support.",
+            )
+
     login_lockout.record_success(ident)
     record_audit_event(
         db,
-        event_type="login_success",
+        event_type="super_admin_login_success" if (user.role or "").upper() == "SUPER_ADMIN" else "login_success",
         user_id=user.id,
         store_id=user.store_id,
         request=request,

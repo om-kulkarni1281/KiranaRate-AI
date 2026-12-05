@@ -1,0 +1,228 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import App from "@/App";
+
+describe("Super Admin Portal Routing & Views", () => {
+  let errorSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    expect(errorSpy).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+  });
+
+  it("redirects non-super-admin users away from /super-admin", async () => {
+    window.history.pushState({}, "", "/super-admin");
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/auth/status")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              needs_setup: false,
+              authenticated: true,
+              user: {
+                id: 1,
+                store_id: 1,
+                store_name: "Om Kirana",
+                username: "om_kirana",
+                email: "om@kirana.in",
+                role: "STORE_OWNER",
+                is_active: true,
+                created_at: "2026-12-01T00:00:00Z",
+              },
+              csrf_token: "csrf-1",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      if (url.includes("/api/v1/dashboard/overview")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              lookback_days: 30,
+              total_verified_purchases_paise: 0,
+              total_verified_purchases_count: 0,
+              total_invoices_processed: 0,
+              pending_review_invoices: 0,
+              active_suppliers_count: 0,
+              tracked_products_count: 0,
+              spend_trend: [],
+              supplier_insights: [],
+              meaningful_price_differences: [],
+              disclaimer: "Historical basis",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      if (url.includes("/api/v1/intelligence/forecast")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              lookback_days: 30,
+              horizon_days: 30,
+              historical_spend_paise: 0,
+              daily_avg_paise: 0,
+              weekly_run_rate_paise: 0,
+              projected_spend_paise: 0,
+              top_categories: [],
+              restock_candidates: [],
+              basis: "Historical",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      if (url.includes("/api/v1/invoices")) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ items: [], total: 0, status_counts: {} }), { status: 200 }),
+        );
+      }
+      return Promise.resolve(new Response("{}", { status: 200 }));
+    });
+
+    render(<App />);
+    await waitFor(() => {
+      expect(screen.queryByText("Super Admin Console")).not.toBeInTheDocument();
+      expect(screen.getAllByText("Om Kirana").length).toBeGreaterThan(0);
+    });
+  });
+
+  it("renders Super Admin Overview and Shops Management with status toggle", async () => {
+    window.history.pushState({}, "", "/super-admin");
+    let shopActive = true;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+
+      if (url.endsWith("/api/v1/auth/status")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              needs_setup: false,
+              authenticated: true,
+              user: {
+                id: 99,
+                store_id: null,
+                owner_name: "Platform Owner",
+                username: "platform_super",
+                email: "super@kiranaiq.in",
+                role: "SUPER_ADMIN",
+                is_active: true,
+                created_at: "2026-12-01T00:00:00Z",
+              },
+              csrf_token: "csrf-sa",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      if (url.endsWith("/api/v1/super-admin/overview")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              total_shops: 4,
+              active_shops: 3,
+              inactive_shops: 1,
+              total_shop_owners: 4,
+              total_staff: 2,
+              total_invoices: 42,
+              invoice_status_counts: { POSTED: 35, PENDING_REVIEW: 7 },
+              total_products: 55,
+              total_suppliers: 12,
+              new_registrations_7d: 2,
+              new_registrations_30d: 4,
+              system_health: {
+                database_connected: true,
+                ai_provider: "gemini",
+                notification_provider: "telegram",
+                telegram_polling_enabled: true,
+                last_sweep_at: null,
+                last_sweep_error: null,
+              },
+              recent_activity: [],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      if (url.includes("/api/v1/super-admin/shops/7/status") && method === "PATCH") {
+        shopActive = false;
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              id: 7,
+              name: "Om Kirana",
+              owner_name: "Om Kulkarni",
+              owner_username: "om_kirana",
+              owner_email: "om@kirana.in",
+              is_active: false,
+              invoice_count: 10,
+              posted_invoice_count: 8,
+              product_count: 15,
+              supplier_count: 3,
+              telegram_connected: true,
+              created_at: "2026-12-01T00:00:00Z",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      if (url.includes("/api/v1/super-admin/shops")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              items: [
+                {
+                  id: 7,
+                  name: "Om Kirana",
+                  owner_name: "Om Kulkarni",
+                  owner_username: "om_kirana",
+                  owner_email: "om@kirana.in",
+                  is_active: shopActive,
+                  invoice_count: 10,
+                  posted_invoice_count: 8,
+                  product_count: 15,
+                  supplier_count: 3,
+                  telegram_connected: true,
+                  created_at: "2026-12-01T00:00:00Z",
+                },
+              ],
+              total: 1,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      return Promise.resolve(new Response("{}", { status: 200 }));
+    });
+
+    render(<App />);
+    const user = userEvent.setup();
+
+    await waitFor(() => {
+      expect(screen.getByText("Platform Overview")).toBeInTheDocument();
+      expect(screen.getByText("42")).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("link", { name: "Shops" }));
+    await waitFor(() => {
+      expect(screen.getByText("Om Kirana")).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: "Deactivate" }));
+    await user.click(screen.getByRole("button", { name: "Confirm Deactivate" }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/deactivated/i)).toBeInTheDocument();
+    });
+  });
+});
