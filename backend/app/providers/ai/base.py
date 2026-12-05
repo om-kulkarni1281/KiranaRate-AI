@@ -11,9 +11,18 @@ from app.schemas.invoices import ExtractedInvoiceData
 class ExtractionError(Exception):
     """Raised when an AI provider fails to extract structured invoice data."""
 
-    def __init__(self, message: str, *, retryable: bool = True) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        retryable: bool = True,
+        retry_after_seconds: Optional[float] = None,
+        status_code: Optional[int] = None,
+    ) -> None:
         super().__init__(message)
         self.retryable = retryable
+        self.retry_after_seconds = retry_after_seconds
+        self.status_code = status_code
 
 
 class InvoiceExtractor(Protocol):

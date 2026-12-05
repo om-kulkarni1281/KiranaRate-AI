@@ -6,6 +6,7 @@ from datetime import date
 from decimal import Decimal
 from typing import List, Optional
 
+import httpx
 from google import genai
 from google.genai import errors, types
 from pydantic import BaseModel, Field
@@ -46,6 +47,21 @@ Strict rules:
 6. Monetary numbers (`printed_rate`, `discount`, `line_total`, `subtotal`, `tax_amount`, `total_amount`) must be plain decimals without currency symbols."""
 
 
+def _extract_retry_after_seconds(exc: errors.APIError) -> Optional[float]:
+    resp = getattr(exc, "response", None)
+    headers = getattr(resp, "headers", None)
+    if headers is None:
+        return None
+    raw = headers.get("retry-after") or headers.get("Retry-After")
+    if raw is None:
+        return None
+    try:
+        val = float(str(raw).strip())
+        return val if val >= 0 else None
+    except (TypeError, ValueError):
+        return None
+
+
 class GeminiInvoiceExtractor:
     """Live Gemini Flash extractor backed by the official google-genai SDK."""
 
@@ -82,17 +98,29 @@ class GeminiInvoiceExtractor:
             )
         except errors.APIError as exc:
             status_code = getattr(exc, "code", None)
-            retryable = status_code in (429, 500, 502, 503, 504) or status_code is None
+            retryable = status_code in (408, 429, 500, 502, 503, 504) or status_code is None
+            retry_after = _extract_retry_after_seconds(exc) if retryable else None
+            msg = (
+                f"Gemini upstream temporary error ({status_code or 'network'})."
+                if retryable
+                else f"Gemini API error ({status_code})."
+            )
             raise ExtractionError(
-                f"Gemini API error ({status_code or 'network'})",
+                msg,
                 retryable=retryable,
+                retry_after_seconds=retry_after,
+                status_code=status_code,
             ) from exc
+        except (TimeoutError, httpx.TimeoutException) as exc:
+            raise ExtractionError("Gemini API request timed out.", retryable=True) from exc
+        except (ConnectionError, httpx.HTTPError) as exc:
+            raise ExtractionError("Gemini API network error.", retryable=True) from exc
         except Exception as exc:
             raise ExtractionError("Unexpected error invoking Gemini extractor.", retryable=True) from exc
 
         raw_text = (getattr(response, "text", None) or "").strip()
         if not raw_text:
-            raise ExtractionError("Gemini returned an empty extraction response.", retryable=True)
+            raise ExtractionError("Gemini returned an empty extraction response.", retryable=False)
 
         try:
             parsed = _GeminiInvoiceSchema.model_validate_json(raw_text)

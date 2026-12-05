@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import random
 import re
 import time
 from pathlib import Path
@@ -56,6 +57,24 @@ def claim_invoice_for_scan(db: Session, invoice_id: int) -> bool:
     return (result.rowcount or 0) == 1
 
 
+def _compute_retry_sleep(
+    *,
+    attempt: int,
+    base_delay_seconds: float,
+    max_delay_seconds: float,
+    retry_after_seconds: Optional[float] = None,
+) -> float:
+    """Compute bounded exponential backoff with jitter, respecting Retry-After when provided."""
+    cap = max(0.0, float(max_delay_seconds))
+    if retry_after_seconds is not None and retry_after_seconds > 0:
+        return min(cap, float(retry_after_seconds))
+    if base_delay_seconds <= 0:
+        return 0.0
+    exp = float(base_delay_seconds) * (2 ** max(0, attempt - 1))
+    jitter = random.uniform(0.0, min(0.5, exp * 0.25))
+    return min(cap, exp + jitter)
+
+
 def scan_invoice_by_id(
     *,
     session_factory: sessionmaker[Session],
@@ -64,6 +83,7 @@ def scan_invoice_by_id(
     invoice_id: int,
     max_attempts: int = 3,
     retry_delay_seconds: float = 0.5,
+    max_retry_delay_seconds: float = 15.0,
 ) -> InvoiceStatus:
     """Execute AI extraction for one queued invoice with safe error recovery."""
     # Step 1: Atomic claim & read image metadata
@@ -115,9 +135,31 @@ def scan_invoice_by_id(
                 error_summary=last_error,
             )
             if not exc.retryable or attempt >= max_attempts:
+                logger.warning(
+                    "Invoice %s scan failed (attempt %s/%s, retryable=%s): %s",
+                    invoice_id,
+                    attempt,
+                    max_attempts,
+                    exc.retryable,
+                    last_error,
+                )
                 break
-            if retry_delay_seconds > 0:
-                time.sleep(retry_delay_seconds * attempt)
+            delay = _compute_retry_sleep(
+                attempt=attempt,
+                base_delay_seconds=retry_delay_seconds,
+                max_delay_seconds=max_retry_delay_seconds,
+                retry_after_seconds=exc.retry_after_seconds,
+            )
+            logger.info(
+                "Invoice %s temporary scan error on attempt %s/%s; retrying in %.2fs: %s",
+                invoice_id,
+                attempt,
+                max_attempts,
+                delay,
+                last_error,
+            )
+            if delay > 0:
+                time.sleep(delay)
         except Exception as exc:
             last_error = sanitize_scan_error(str(exc))
             runtime_metrics.record_ai_call(
@@ -127,8 +169,13 @@ def scan_invoice_by_id(
             )
             if attempt >= max_attempts:
                 break
-            if retry_delay_seconds > 0:
-                time.sleep(retry_delay_seconds * attempt)
+            delay = _compute_retry_sleep(
+                attempt=attempt,
+                base_delay_seconds=retry_delay_seconds,
+                max_delay_seconds=max_retry_delay_seconds,
+            )
+            if delay > 0:
+                time.sleep(delay)
 
     # Step 3: Commit extraction output (PENDING_REVIEW) or SCAN_FAILED atomically
     with session_factory() as db:
