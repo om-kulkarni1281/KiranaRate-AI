@@ -94,17 +94,84 @@ def provision_super_admin(
         engine.dispose()
 
 
+def promote_existing_to_super_admin(
+    *,
+    username: str,
+    email: Optional[str] = None,
+    database_url: Optional[str] = None,
+) -> Tuple[bool, str]:
+    """Upgrade an existing user account to SUPER_ADMIN without altering password or shop data."""
+    username_clean = (username or "").strip().lower()
+    email_clean = (email or "").strip().lower() if email else None
+    if not username_clean:
+        return False, "Validation error: username is required."
+
+    db_url = database_url or get_settings().v2_database_url
+    engine = build_engine(db_url)
+    SessionLocal = build_session_factory(engine)
+    try:
+        with SessionLocal() as db:
+            stmt = select(User).where(func.lower(User.username) == username_clean)
+            if email_clean:
+                stmt = stmt.where(func.lower(User.email) == email_clean)
+            user = db.scalar(stmt)
+            if user is None:
+                return False, f"Error: matching user '{username_clean}' not found."
+            prev_role = user.role
+            if (prev_role or "").upper() == "SUPER_ADMIN":
+                return True, f"Account '{user.username}' (id={user.id}) is already SUPER_ADMIN."
+
+            user.role = "SUPER_ADMIN"
+            user.is_active = True
+            user.session_version = int(user.session_version or 1) + 1
+            db.add(user)
+            record_audit_event(
+                db,
+                event_type="super_admin_promoted",
+                user_id=user.id,
+                store_id=user.store_id,
+                details={"username": user.username, "previous_role": prev_role},
+            )
+            db.commit()
+            return (
+                True,
+                f"Upgraded '{user.username}' (id={user.id}, store_id={user.store_id}) from {prev_role} to SUPER_ADMIN.",
+            )
+    finally:
+        engine.dispose()
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Provision a KiranaIQ Super Admin account.")
+    parser = argparse.ArgumentParser(description="Provision or promote a KiranaIQ Super Admin account.")
     parser.add_argument("--username", required=True, help="Unique Super Admin username (3-32 chars).")
-    parser.add_argument("--email", required=True, help="Super Admin email address.")
+    parser.add_argument("--email", default="", help="Super Admin email address (required for new accounts).")
     parser.add_argument("--name", default="Platform Super Admin", help="Display name.")
+    parser.add_argument(
+        "--promote-existing",
+        action="store_true",
+        help="Upgrade an existing account to SUPER_ADMIN while preserving password and shop data.",
+    )
     parser.add_argument(
         "--password-env",
         default="",
         help="Optional environment variable name holding the password (otherwise prompts securely).",
     )
     args = parser.parse_args()
+
+    if args.promote_existing:
+        ok, msg = promote_existing_to_super_admin(
+            username=args.username,
+            email=args.email or None,
+        )
+        if not ok:
+            print(msg, file=sys.stderr)
+            return 1
+        print(msg)
+        return 0
+
+    if not args.email:
+        print("Error: --email is required when creating a new Super Admin account.", file=sys.stderr)
+        return 1
 
     password = os.environ.get(args.password_env, "") if args.password_env else ""
     if not password:

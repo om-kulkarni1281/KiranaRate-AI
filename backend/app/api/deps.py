@@ -55,7 +55,7 @@ def get_optional_user(
         request.session.pop("user_id", None)
         request.session.pop("session_version", None)
         return None
-    if user.store_id is not None:
+    if user.store_id is not None and (user.role or "").upper() != "SUPER_ADMIN":
         store_active = db.scalar(select(Store.is_active).where(Store.id == user.store_id))
         if store_active is False:
             request.session.pop("user_id", None)

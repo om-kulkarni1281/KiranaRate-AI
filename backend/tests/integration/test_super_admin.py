@@ -265,3 +265,41 @@ def test_provision_super_admin_validation_and_creation(
     )
     assert li.status_code == 200
     assert li.json()["user"]["role"] == "SUPER_ADMIN"
+
+
+def test_promote_existing_store_owner_preserves_password_and_store_data(
+    client: TestClient,
+    migrated_db_url: str,
+) -> None:
+    from scripts.provision_super_admin import promote_existing_to_super_admin
+
+    _register_store(
+        client,
+        name="Om Kirana Test",
+        owner="Om Kulkarni",
+        username="om_promote",
+        email="om_promote@store.in",
+    )
+
+    ok, msg = promote_existing_to_super_admin(
+        username="om_promote",
+        email="om_promote@store.in",
+        database_url=migrated_db_url,
+    )
+    assert ok is True
+    assert "SUPER_ADMIN" in msg
+
+    # Existing password works & user accesses /api/v1/super-admin/overview
+    csrf = _csrf(client)
+    li = client.post(
+        "/api/v1/auth/login",
+        headers={"X-CSRF-Token": csrf},
+        json={"identifier": "om_promote", "password": "Password123"},
+    )
+    assert li.status_code == 200
+    assert li.json()["user"]["role"] == "SUPER_ADMIN"
+    assert li.json()["user"]["store_id"] is not None
+
+    ov = client.get("/api/v1/super-admin/overview")
+    assert ov.status_code == 200
+    assert ov.json()["total_shops"] == 1

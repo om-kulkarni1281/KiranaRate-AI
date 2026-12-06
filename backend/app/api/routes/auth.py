@@ -285,7 +285,7 @@ def login(
             detail="Invalid username/email or password.",
         )
 
-    if user.store_id is not None:
+    if user.store_id is not None and (user.role or "").upper() != "SUPER_ADMIN":
         store_obj = db.scalar(select(Store).where(Store.id == user.store_id))
         if store_obj is not None and not store_obj.is_active:
             record_audit_event(
