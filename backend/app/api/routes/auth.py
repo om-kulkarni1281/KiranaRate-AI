@@ -28,6 +28,7 @@ from app.core.security import (
 )
 from app.models import Store, User
 from app.services.audit_log import record_audit_event
+from app.services.platform_config import get_platform_config
 from app.schemas import (
     AuthStatusResponse,
     ChangePasswordRequest,
@@ -162,7 +163,7 @@ def register_store_owner(
     cfg: Settings = Depends(get_app_settings),
 ) -> UserOut:
     """Register a new store owner account with an isolated Store record."""
-    if not cfg.allow_self_registration:
+    if not bool(get_platform_config(db, cfg)["allow_self_registration"]):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Self-registration is disabled by the workspace administrator.",

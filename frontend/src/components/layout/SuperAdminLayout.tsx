@@ -2,11 +2,16 @@ import { useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
 import {
   Activity,
+  BarChart3,
+  Briefcase,
   FileSearch,
   LayoutDashboard,
   LogOut,
   Menu,
+  Settings2,
   Shield,
+  ShieldAlert,
+  SlidersHorizontal,
   Store,
   Users,
   X,
@@ -16,10 +21,15 @@ import { cn } from "@/lib/utils";
 
 const ADMIN_NAV = [
   { to: "/super-admin", label: "Overview", icon: LayoutDashboard, end: true },
+  { to: "/super-admin/analytics", label: "Analytics", icon: BarChart3, end: false },
+  { to: "/super-admin/business-intelligence", label: "Business Intel", icon: Briefcase, end: false },
   { to: "/super-admin/shops", label: "Shops", icon: Store, end: false },
   { to: "/super-admin/accounts", label: "Accounts", icon: Users, end: false },
-  { to: "/super-admin/monitoring", label: "Monitoring", icon: Activity, end: false },
+  { to: "/super-admin/monitoring", label: "Observability", icon: Activity, end: false },
+  { to: "/super-admin/security-forensics", label: "Security Forensics", icon: ShieldAlert, end: false },
   { to: "/super-admin/audit-logs", label: "Audit Logs", icon: FileSearch, end: false },
+  { to: "/super-admin/governance", label: "Governance", icon: SlidersHorizontal, end: false },
+  { to: "/super-admin/settings", label: "Settings", icon: Settings2, end: false },
 ];
 
 export function SuperAdminLayout() {

@@ -20,11 +20,19 @@ import type {
   TestNotificationResponse,
 } from "@/types/notifications";
 import type {
+  AccountSecurityActionResponse,
+  AccountSecurityHistoryResponse,
   AuditLogListResponse,
   PlatformAccount,
   PlatformAccountListResponse,
+  PlatformAnalytics,
+  PlatformBusinessIntelligence,
+  PlatformGovernanceConfig,
+  PlatformGovernanceConfigUpdate,
   PlatformMonitoring,
+  PlatformObservability,
   PlatformOverview,
+  SecurityForensicsResponse,
   ShopDetail,
   ShopListResponse,
   ShopSummary,
@@ -522,4 +530,61 @@ export const superAdminApi = {
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
     return apiFetch<AuditLogListResponse>(`/api/v1/super-admin/audit-logs${suffix}`);
   },
+  getAnalytics: (params: { range?: string; start_date?: string; end_date?: string } = {}) => {
+    const qs = new URLSearchParams();
+    if (params.range) qs.set("range", params.range);
+    if (params.start_date) qs.set("start_date", params.start_date);
+    if (params.end_date) qs.set("end_date", params.end_date);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return apiFetch<PlatformAnalytics>(`/api/v1/super-admin/analytics${suffix}`);
+  },
+  getBusinessIntelligence: () =>
+    apiFetch<PlatformBusinessIntelligence>("/api/v1/super-admin/business-intelligence"),
+  getObservability: () => apiFetch<PlatformObservability>("/api/v1/super-admin/observability"),
+  getSecurityForensics: (
+    params: {
+      date_from?: string;
+      date_to?: string;
+      user_id?: number;
+      store_id?: number;
+      event_type?: string;
+      severity?: string;
+      outcome?: string;
+      search?: string;
+      limit?: number;
+      offset?: number;
+    } = {},
+  ) => {
+    const qs = new URLSearchParams();
+    if (params.date_from) qs.set("date_from", params.date_from);
+    if (params.date_to) qs.set("date_to", params.date_to);
+    if (params.user_id !== undefined) qs.set("user_id", String(params.user_id));
+    if (params.store_id !== undefined) qs.set("store_id", String(params.store_id));
+    if (params.event_type && params.event_type !== "ALL") qs.set("event_type", params.event_type);
+    if (params.severity && params.severity !== "ALL") qs.set("severity", params.severity);
+    if (params.outcome && params.outcome !== "ALL") qs.set("outcome", params.outcome);
+    if (params.search?.trim()) qs.set("search", params.search.trim());
+    if (params.limit !== undefined) qs.set("limit", String(params.limit));
+    if (params.offset !== undefined) qs.set("offset", String(params.offset));
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return apiFetch<SecurityForensicsResponse>(`/api/v1/super-admin/security-forensics${suffix}`);
+  },
+  unlockAccount: (userId: number) =>
+    apiFetch<AccountSecurityActionResponse>(`/api/v1/super-admin/accounts/${userId}/unlock`, {
+      method: "POST",
+    }),
+  forceLogoutAccount: (userId: number) =>
+    apiFetch<AccountSecurityActionResponse>(`/api/v1/super-admin/accounts/${userId}/force-logout`, {
+      method: "POST",
+    }),
+  getAccountSecurityHistory: (userId: number) =>
+    apiFetch<AccountSecurityHistoryResponse>(
+      `/api/v1/super-admin/accounts/${userId}/security-history`,
+    ),
+  getGovernanceConfig: () => apiFetch<PlatformGovernanceConfig>("/api/v1/super-admin/governance/config"),
+  updateGovernanceConfig: (payload: PlatformGovernanceConfigUpdate) =>
+    apiFetch<PlatformGovernanceConfig>("/api/v1/super-admin/governance/config", {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
 };

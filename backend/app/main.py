@@ -10,6 +10,7 @@ from typing import Optional
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.middleware.sessions import SessionMiddleware
 
@@ -30,6 +31,7 @@ from app.services.notification_service import (
     deliver_pending_notifications,
     recover_interrupted_notifications,
 )
+from app.services.platform_config import is_maintenance_mode_active
 from app.services.scan_worker import recover_interrupted_scans
 from app.services.telegram_linking import process_telegram_updates_once
 
@@ -39,9 +41,35 @@ logger = logging.getLogger(__name__)
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next) -> Response:
         t0 = time.perf_counter()
+        path = request.url.path
+        if (
+            path.startswith("/api/v1/")
+            and not path.startswith("/api/v1/auth")
+            and not path.startswith("/api/v1/super-admin")
+            and not path.startswith("/api/v1/notifications/telegram/webhook")
+        ):
+            session_factory = getattr(request.app.state, "session_factory", None)
+            if session_factory is not None:
+                maint_on, maint_msg = is_maintenance_mode_active(session_factory)
+                if maint_on:
+                    response = JSONResponse(
+                        status_code=503,
+                        content={"detail": maint_msg or "Platform maintenance in progress."},
+                    )
+                    duration_ms = (time.perf_counter() - t0) * 1000.0
+                    runtime_metrics.record_http_request(
+                        duration_ms, response.status_code, method=request.method, path=path
+                    )
+                    return response
+
         response = await call_next(request)
         duration_ms = (time.perf_counter() - t0) * 1000.0
-        runtime_metrics.record_http_request(duration_ms, response.status_code)
+        runtime_metrics.record_http_request(
+            duration_ms,
+            response.status_code,
+            method=request.method,
+            path=path,
+        )
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
@@ -95,6 +123,7 @@ def create_app(
             async def _notification_sweep_loop() -> None:
                 while True:
                     await asyncio.sleep(interval)
+                    sweep_t0 = time.perf_counter()
                     try:
                         if cfg.telegram_polling_enabled and cfg.notification_provider.lower() == "telegram":
                             def _poll_updates() -> None:
@@ -108,16 +137,26 @@ def create_app(
                                         max_upload_bytes=cfg.max_upload_size_mb * 1024 * 1024,
                                     )
 
-                            await asyncio.to_thread(_poll_updates)
+                            try:
+                                await asyncio.to_thread(_poll_updates)
+                                runtime_metrics.record_telegram_poll()
+                            except Exception as poll_exc:
+                                runtime_metrics.record_telegram_poll(error=str(poll_exc))
+                                raise
                         await asyncio.to_thread(
                             deliver_pending_notifications,
                             session_factory=session_factory,
                             provider=notification_provider,
                             cfg=cfg,
                         )
-                        runtime_metrics.record_notification_sweep()
+                        runtime_metrics.record_notification_sweep(
+                            duration_ms=(time.perf_counter() - sweep_t0) * 1000.0
+                        )
                     except Exception as exc:
-                        runtime_metrics.record_notification_sweep(error=str(exc))
+                        runtime_metrics.record_notification_sweep(
+                            error=str(exc),
+                            duration_ms=(time.perf_counter() - sweep_t0) * 1000.0,
+                        )
                         logger.warning("Periodic notification sweep failed safely: %s", exc)
 
             sweep_task = asyncio.create_task(_notification_sweep_loop())

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_app_settings, get_db, require_csrf, require_super_admin
 from app.core.config import Settings
 from app.core.metrics import runtime_metrics
+from app.core.security import login_lockout
 from app.models import (
     Invoice,
     InvoiceStatus,
@@ -24,21 +25,38 @@ from app.models import (
     User,
 )
 from app.schemas.super_admin import (
+    AccountSecurityActionResponse,
+    AccountSecurityHistoryResponse,
     AccountStatusUpdateRequest,
     AuditLogListResponse,
     FailedNotificationItem,
     FailedScanItem,
+    ForensicsAuditItem,
     PlatformAccountListResponse,
     PlatformAccountOut,
+    PlatformAnalyticsResponse,
     PlatformAuditItem,
+    PlatformBusinessIntelligenceResponse,
+    PlatformGovernanceConfigOut,
+    PlatformGovernanceConfigUpdateRequest,
     PlatformMonitoringResponse,
+    PlatformObservabilityResponse,
     PlatformOverviewResponse,
+    SecurityForensicsResponse,
     ShopDetailOut,
     ShopListResponse,
     ShopStatusUpdateRequest,
     ShopSummaryOut,
 )
 from app.services.audit_log import record_audit_event
+from app.services.platform_config import get_platform_config, update_platform_config
+from app.services.super_admin_analytics import (
+    build_business_intelligence,
+    build_observability_report,
+    build_platform_analytics,
+    build_security_forensics,
+    classify_audit_event,
+)
 from app.services.telegram_linking import mask_chat_id
 
 router = APIRouter(
@@ -623,3 +641,294 @@ def list_platform_audit_logs(
         ).all()
     )
     return AuditLogListResponse(items=_format_audit_items(db, rows), total=total)
+
+
+# --- Module 1: Advanced Analytics ---
+
+
+@router.get("/analytics", response_model=PlatformAnalyticsResponse)
+def get_platform_analytics(
+    range_key: str = Query(default="30d", alias="range"),
+    start_date: Optional[date] = Query(default=None),
+    end_date: Optional[date] = Query(default=None),
+    db: Session = Depends(get_db),
+) -> PlatformAnalyticsResponse:
+    return build_platform_analytics(
+        db,
+        range_key=range_key,
+        start_date=start_date,
+        end_date=end_date,
+    )
+
+
+# --- Module 2: Business Intelligence & Operations ---
+
+
+@router.get("/business-intelligence", response_model=PlatformBusinessIntelligenceResponse)
+def get_platform_business_intelligence(
+    db: Session = Depends(get_db),
+) -> PlatformBusinessIntelligenceResponse:
+    return build_business_intelligence(db)
+
+
+# --- Module 3: Advanced Observability ---
+
+
+@router.get("/observability", response_model=PlatformObservabilityResponse)
+def get_platform_observability(
+    db: Session = Depends(get_db),
+    cfg: Settings = Depends(get_app_settings),
+) -> PlatformObservabilityResponse:
+    return build_observability_report(db, cfg)
+
+
+# --- Module 4: Security Forensics & Account Security Controls ---
+
+
+@router.get("/security-forensics", response_model=SecurityForensicsResponse)
+def get_security_forensics(
+    date_from: Optional[date] = Query(default=None),
+    date_to: Optional[date] = Query(default=None),
+    user_id: Optional[int] = Query(default=None, ge=1),
+    store_id: Optional[int] = Query(default=None, ge=1),
+    event_type: str = Query(default="ALL", max_length=64),
+    severity: str = Query(default="ALL", max_length=16),
+    outcome: str = Query(default="ALL", max_length=16),
+    search: Optional[str] = Query(default=None, max_length=120),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+) -> SecurityForensicsResponse:
+    return build_security_forensics(
+        db,
+        date_from=date_from,
+        date_to=date_to,
+        user_id=user_id,
+        store_id=store_id,
+        event_type=event_type,
+        severity=severity,
+        outcome=outcome,
+        search=search,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.post(
+    "/accounts/{user_id}/unlock",
+    response_model=AccountSecurityActionResponse,
+    dependencies=[Depends(require_csrf)],
+)
+def unlock_account_lockout(
+    user_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin_user: User = Depends(require_super_admin),
+) -> AccountSecurityActionResponse:
+    target = db.scalar(select(User).where(User.id == user_id))
+    if target is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found.")
+
+    cleared_user = login_lockout.unlock(target.username.lower())
+    cleared_email = login_lockout.unlock(target.email.lower())
+    cleared = bool(cleared_user or cleared_email)
+
+    record_audit_event(
+        db,
+        event_type="super_admin_account_unlocked",
+        user_id=admin_user.id,
+        store_id=target.store_id,
+        request=request,
+        details={
+            "target_user_id": target.id,
+            "target_username": target.username,
+            "lockout_cleared": cleared,
+        },
+    )
+    db.commit()
+
+    return AccountSecurityActionResponse(
+        user_id=target.id,
+        username=target.username,
+        is_active=target.is_active,
+        session_version=int(target.session_version or 1),
+        lockout_cleared=cleared,
+        message=(
+            "Account login lockout cleared."
+            if cleared
+            else "No active lockout found; security check recorded."
+        ),
+    )
+
+
+@router.post(
+    "/accounts/{user_id}/force-logout",
+    response_model=AccountSecurityActionResponse,
+    dependencies=[Depends(require_csrf)],
+)
+def force_logout_account(
+    user_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin_user: User = Depends(require_super_admin),
+) -> AccountSecurityActionResponse:
+    target = db.scalar(select(User).where(User.id == user_id))
+    if target is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found.")
+    if target.id == admin_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cannot force-logout your own active Super Admin session.",
+        )
+
+    target.session_version = int(target.session_version or 1) + 1
+    db.add(target)
+
+    record_audit_event(
+        db,
+        event_type="super_admin_force_logout",
+        user_id=admin_user.id,
+        store_id=target.store_id,
+        request=request,
+        details={
+            "target_user_id": target.id,
+            "target_username": target.username,
+            "new_session_version": target.session_version,
+        },
+    )
+    db.commit()
+    db.refresh(target)
+
+    return AccountSecurityActionResponse(
+        user_id=target.id,
+        username=target.username,
+        is_active=target.is_active,
+        session_version=int(target.session_version),
+        lockout_cleared=False,
+        message="All active sessions for this account have been revoked.",
+    )
+
+
+@router.get("/accounts/{user_id}/security-history", response_model=AccountSecurityHistoryResponse)
+def get_account_security_history(
+    user_id: int,
+    limit: int = Query(default=30, ge=1, le=100),
+    db: Session = Depends(get_db),
+) -> AccountSecurityHistoryResponse:
+    target = db.scalar(select(User).where(User.id == user_id))
+    if target is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found.")
+
+    shop_name = (
+        db.scalar(select(Store.name).where(Store.id == target.store_id))
+        if target.store_id is not None
+        else None
+    )
+    account_out = PlatformAccountOut(
+        id=target.id,
+        username=target.username,
+        email=target.email,
+        owner_name=target.owner_name,
+        role=target.role,
+        is_active=target.is_active,
+        store_id=target.store_id,
+        shop_name=shop_name,
+        telegram_connected=bool((target.telegram_chat_id or "").strip()),
+        created_at=target.created_at,
+    )
+
+    locked_u, retry_u = login_lockout.is_locked(target.username.lower())
+    locked_e, retry_e = login_lockout.is_locked(target.email.lower())
+    is_locked = bool(locked_u or locked_e)
+    retry_secs = max(retry_u if locked_u else 0, retry_e if locked_e else 0)
+
+    logs = list(
+        db.scalars(
+            select(SecurityAuditLog)
+            .where(
+                or_(
+                    SecurityAuditLog.user_id == target.id,
+                    SecurityAuditLog.detail_json.ilike(f'%"target_user_id": {target.id}%'),
+                )
+            )
+            .order_by(SecurityAuditLog.created_at.desc(), SecurityAuditLog.id.desc())
+            .limit(limit)
+        ).all()
+    )
+    formatted = _format_audit_items(db, logs)
+    events = [
+        ForensicsAuditItem(
+            **item.model_dump(),
+            severity=classify_audit_event(item.event_type)[0],
+            outcome=classify_audit_event(item.event_type)[1],
+        )
+        for item in formatted
+    ]
+    return AccountSecurityHistoryResponse(
+        account=account_out,
+        is_locked=is_locked,
+        lockout_retry_after_seconds=retry_secs,
+        events=events,
+    )
+
+
+# --- Module 5: Platform Governance & Settings ---
+
+
+def _subscription_readiness_metadata() -> Dict[str, object]:
+    return {
+        "billing_integrated": False,
+        "status": "ARCHITECTURE_READY",
+        "supported_future_plans": [
+            {"code": "FREE_STARTER", "label": "Starter", "monthly_invoice_cap": 50},
+            {"code": "GROWTH_PRO", "label": "Growth", "monthly_invoice_cap": 500},
+            {"code": "ENTERPRISE_MULTI", "label": "Enterprise", "monthly_invoice_cap": None},
+        ],
+        "note": "Payment gateway and billing history are intentionally deferred; Store.is_active and per-shop usage telemetry provide tenant gating readiness.",
+    }
+
+
+@router.get("/governance/config", response_model=PlatformGovernanceConfigOut)
+def get_governance_config(
+    db: Session = Depends(get_db),
+    cfg: Settings = Depends(get_app_settings),
+) -> PlatformGovernanceConfigOut:
+    data = get_platform_config(db, cfg)
+    return PlatformGovernanceConfigOut(
+        **data,
+        subscription_readiness=_subscription_readiness_metadata(),
+    )
+
+
+@router.patch(
+    "/governance/config",
+    response_model=PlatformGovernanceConfigOut,
+    dependencies=[Depends(require_csrf)],
+)
+def patch_governance_config(
+    payload: PlatformGovernanceConfigUpdateRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    cfg: Settings = Depends(get_app_settings),
+    admin_user: User = Depends(require_super_admin),
+) -> PlatformGovernanceConfigOut:
+    updates = payload.model_dump(exclude_none=True)
+    updated = update_platform_config(
+        db,
+        cfg,
+        updates=updates,
+        updated_by=admin_user.id,
+    )
+    record_audit_event(
+        db,
+        event_type="super_admin_governance_config_updated",
+        user_id=admin_user.id,
+        store_id=admin_user.store_id,
+        request=request,
+        details={"updated_keys": sorted(updates.keys())},
+    )
+    db.commit()
+    return PlatformGovernanceConfigOut(
+        **updated,
+        subscription_readiness=_subscription_readiness_metadata(),
+    )

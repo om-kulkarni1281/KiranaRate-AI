@@ -159,6 +159,28 @@ class LoginLockoutTracker:
             self._failures.pop(identifier, None)
             self._locked_until.pop(identifier, None)
 
+    def unlock(self, identifier: str) -> bool:
+        with self._lock:
+            had_state = identifier in self._locked_until or identifier in self._failures
+            self._failures.pop(identifier, None)
+            self._locked_until.pop(identifier, None)
+            return had_state
+
+    def active_lockouts(self) -> Dict[str, int]:
+        now = time.monotonic()
+        with self._lock:
+            active: Dict[str, int] = {}
+            expired = []
+            for k, until in self._locked_until.items():
+                if until > now:
+                    active[k] = max(1, int(until - now) + 1)
+                else:
+                    expired.append(k)
+            for k in expired:
+                del self._locked_until[k]
+                self._failures.pop(k, None)
+            return active
+
     def reset(self) -> None:
         with self._lock:
             self._failures.clear()

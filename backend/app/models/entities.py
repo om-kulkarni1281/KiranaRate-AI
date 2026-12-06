@@ -554,3 +554,22 @@ class SecurityAuditLog(Base):
         nullable=False,
         index=True,
     )
+
+
+class PlatformSetting(Base):
+    """Key-value operational configuration managed safely by Super Admin."""
+
+    __tablename__ = "platform_settings"
+
+    key: Mapped[str] = mapped_column(String(80), primary_key=True)
+    value_json: Mapped[str] = mapped_column(Text, nullable=False)
+    updated_by: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=_utc_now,
+        onupdate=_utc_now,
+        nullable=False,
+    )

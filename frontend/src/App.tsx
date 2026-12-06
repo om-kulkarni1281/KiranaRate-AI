@@ -1,4 +1,4 @@
-import React from "react";
+import React, { Suspense } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AuthProvider, useAuth } from "@/app/AuthContext";
@@ -24,6 +24,41 @@ import { SuperAdminMonitoringPage } from "@/pages/super-admin/SuperAdminMonitori
 import { SuperAdminOverviewPage } from "@/pages/super-admin/SuperAdminOverviewPage";
 import { SuperAdminShopDetailPage } from "@/pages/super-admin/SuperAdminShopDetailPage";
 import { SuperAdminShopsPage } from "@/pages/super-admin/SuperAdminShopsPage";
+
+const SuperAdminAnalyticsPage = React.lazy(() =>
+  import("@/pages/super-admin/SuperAdminAnalyticsPage").then((m) => ({
+    default: m.SuperAdminAnalyticsPage,
+  })),
+);
+const SuperAdminBusinessIntelPage = React.lazy(() =>
+  import("@/pages/super-admin/SuperAdminBusinessIntelPage").then((m) => ({
+    default: m.SuperAdminBusinessIntelPage,
+  })),
+);
+const SuperAdminSecurityForensicsPage = React.lazy(() =>
+  import("@/pages/super-admin/SuperAdminSecurityForensicsPage").then((m) => ({
+    default: m.SuperAdminSecurityForensicsPage,
+  })),
+);
+const SuperAdminGovernancePage = React.lazy(() =>
+  import("@/pages/super-admin/SuperAdminGovernancePage").then((m) => ({
+    default: m.SuperAdminGovernancePage,
+  })),
+);
+
+function LazyRoute({ children }: { children: React.ReactNode }) {
+  return (
+    <Suspense
+      fallback={
+        <div className="rounded-lg border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
+          Loading module...
+        </div>
+      }
+    >
+      {children}
+    </Suspense>
+  );
+}
 import { OverviewPreview } from "@/preview/OverviewPreview";
 import { InvoicesPreview } from "@/preview/InvoicesPreview";
 import { InvoiceReviewPreview } from "@/preview/InvoiceReviewPreview";
@@ -115,11 +150,51 @@ export function AppRoutes() {
         }
       >
         <Route index element={<SuperAdminOverviewPage />} />
+        <Route
+          path="analytics"
+          element={
+            <LazyRoute>
+              <SuperAdminAnalyticsPage />
+            </LazyRoute>
+          }
+        />
+        <Route
+          path="business-intelligence"
+          element={
+            <LazyRoute>
+              <SuperAdminBusinessIntelPage />
+            </LazyRoute>
+          }
+        />
         <Route path="shops" element={<SuperAdminShopsPage />} />
         <Route path="shops/:shopId" element={<SuperAdminShopDetailPage />} />
         <Route path="accounts" element={<SuperAdminAccountsPage />} />
         <Route path="monitoring" element={<SuperAdminMonitoringPage />} />
+        <Route
+          path="security-forensics"
+          element={
+            <LazyRoute>
+              <SuperAdminSecurityForensicsPage />
+            </LazyRoute>
+          }
+        />
         <Route path="audit-logs" element={<SuperAdminAuditLogsPage />} />
+        <Route
+          path="governance"
+          element={
+            <LazyRoute>
+              <SuperAdminGovernancePage />
+            </LazyRoute>
+          }
+        />
+        <Route
+          path="settings"
+          element={
+            <LazyRoute>
+              <SuperAdminGovernancePage />
+            </LazyRoute>
+          }
+        />
       </Route>
 
       <Route path="*" element={<Navigate to="/" replace />} />

@@ -1,35 +1,88 @@
 import { useQuery } from "@tanstack/react-query";
+import { AlertTriangle, RefreshCw } from "lucide-react";
 import { superAdminApi } from "@/lib/api";
 import { formatShortDate } from "@/lib/format";
 import { StatusBadge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page-header";
 
+function formatBytes(bytes: number): string {
+  if (!bytes || bytes <= 0) return "0 B";
+  const units = ["B", "KB", "MB", "GB"];
+  let val = bytes;
+  let idx = 0;
+  while (val >= 1024 && idx < units.length - 1) {
+    val /= 1024;
+    idx += 1;
+  }
+  return `${val.toFixed(idx === 0 ? 0 : 1)} ${units[idx]}`;
+}
+
 export function SuperAdminMonitoringPage() {
-  const monQuery = useQuery({
-    queryKey: ["super-admin", "monitoring"],
-    queryFn: superAdminApi.getMonitoring,
+  const obsQuery = useQuery({
+    queryKey: ["super-admin", "observability"],
+    queryFn: superAdminApi.getObservability,
+    refetchInterval: 30_000,
   });
 
-  const data = monQuery.data;
+  const data = obsQuery.data;
 
   return (
     <div>
       <PageHeader
-        title="Platform Monitoring"
-        subtitle="Service health, AI/Telegram integration status, and recent failed background jobs."
+        title="Advanced Observability"
+        subtitle="System health, API latency, Gemini AI error taxonomy, Telegram polling, and worker alerts."
+        actions={
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void obsQuery.refetch()}
+            disabled={obsQuery.isFetching}
+          >
+            <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${obsQuery.isFetching ? "animate-spin" : ""}`} />
+            Refresh
+          </Button>
+        }
       />
 
-      {monQuery.isLoading ? (
-        <div className="rounded-lg border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
-          Loading monitoring telemetry...
+      {obsQuery.isLoading ? (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="h-24 animate-pulse rounded-lg border border-slate-200 bg-white" />
+          ))}
         </div>
-      ) : !data ? (
+      ) : obsQuery.isError || !data ? (
         <div className="rounded-lg border border-rose-200 bg-rose-50 p-6 text-xs text-rose-700">
-          Failed to load platform monitoring.
+          Failed to load platform observability telemetry.
         </div>
       ) : (
         <div className="space-y-6">
+          {data.alerts.length > 0 && (
+            <div className="space-y-2" role="region" aria-label="Operational alerts">
+              {data.alerts.map((alert) => (
+                <div
+                  key={alert.id}
+                  className={`flex items-start gap-2.5 rounded-lg border p-3 text-xs ${
+                    alert.severity === "CRITICAL"
+                      ? "border-rose-200 bg-rose-50 text-rose-900"
+                      : "border-amber-200 bg-amber-50 text-amber-900"
+                  }`}
+                >
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <div>
+                    <div className="font-semibold">
+                      [{alert.component}] {alert.title}
+                    </div>
+                    <div className="mt-0.5 opacity-90">{alert.detail}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* System Health Row */}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <Card>
               <CardHeader className="pb-2">
@@ -40,50 +93,151 @@ export function SuperAdminMonitoringPage() {
                   </StatusBadge>
                 </CardTitle>
               </CardHeader>
-              <CardContent className="text-[11px] text-slate-500">
-                API: {data.api_requests_total} req · {data.api_errors_total} errors
+              <CardContent className="space-y-1 text-[11px] text-slate-500">
+                <div>
+                  DB: {formatBytes(data.database_size_bytes)} · WAL: {formatBytes(data.wal_size_bytes)}
+                </div>
+                <div>
+                  Backups: {data.backup_files_count} files ({formatBytes(data.backup_total_bytes)})
+                </div>
               </CardContent>
             </Card>
 
             <Card>
               <CardHeader className="pb-2">
-                <CardDescription className="text-xs">Gemini Extraction</CardDescription>
+                <CardDescription className="text-xs">API Latency &amp; Errors</CardDescription>
+                <CardTitle className="text-base font-semibold">
+                  {data.api_avg_ms} ms avg · {data.api_p95_ms} ms P95
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-1 text-[11px] text-slate-500">
+                <div>{data.api_requests_total} total requests</div>
+                <div>
+                  4xx: {data.api_4xx_total} · 5xx: {data.api_errors_total}
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader className="pb-2">
+                <CardDescription className="text-xs">Gemini AI Extraction</CardDescription>
                 <CardTitle className="text-base font-semibold">
                   <StatusBadge tone={data.gemini_configured ? "success" : "warning"} withDot>
-                    {data.ai_provider.toUpperCase()}
+                    {data.ai_provider.toUpperCase()} · {data.gemini_model}
                   </StatusBadge>
                 </CardTitle>
               </CardHeader>
-              <CardContent className="text-[11px] text-slate-500">
-                Model: {data.gemini_model} · {data.ai_calls_total} calls ({data.ai_failures_total} failed)
+              <CardContent className="space-y-1 text-[11px] text-slate-500">
+                <div>
+                  {data.ai_calls_total} calls ({data.ai_calls_succeeded} ok / {data.ai_failures_total} fail)
+                </div>
+                <div>
+                  Success:{" "}
+                  {data.ai_success_rate_pct !== null ? `${data.ai_success_rate_pct}%` : "No calls yet"} ·
+                  DB retries: {data.invoice_retry_total}
+                </div>
               </CardContent>
             </Card>
 
             <Card>
               <CardHeader className="pb-2">
-                <CardDescription className="text-xs">Telegram Integration</CardDescription>
-                <CardTitle className="text-base font-semibold">
-                  <StatusBadge tone={data.telegram_configured ? "success" : "neutral"} withDot>
-                    {data.notification_provider.toUpperCase()}
-                  </StatusBadge>
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="text-[11px] text-slate-500">
-                Polling: {data.telegram_polling_enabled ? "Enabled" : "Disabled"}
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader className="pb-2">
-                <CardDescription className="text-xs">Background Sweep</CardDescription>
+                <CardDescription className="text-xs">Telegram &amp; Worker</CardDescription>
                 <CardTitle className="text-base font-semibold">
                   <StatusBadge tone={data.last_sweep_error ? "warning" : "success"} withDot>
-                    {data.sweep_enabled ? "Running" : "Paused"}
+                    {data.sweep_enabled ? "Worker Active" : "Worker Paused"}
                   </StatusBadge>
                 </CardTitle>
               </CardHeader>
-              <CardContent className="text-[11px] text-slate-500">
-                {data.last_sweep_at ? `Last: ${formatShortDate(data.last_sweep_at)}` : "Pending first sweep"}
+              <CardContent className="space-y-1 text-[11px] text-slate-500">
+                <div>
+                  TG Polling: {data.telegram_polling_enabled ? "On" : "Off"} · Polls:{" "}
+                  {data.telegram_polls_total} ({data.telegram_poll_failures} err)
+                </div>
+                <div>
+                  Sweeps: {data.worker_runs_total} ·{" "}
+                  {data.worker_last_duration_ms !== null
+                    ? `${data.worker_last_duration_ms} ms`
+                    : "Pending"}
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+
+          <div className="grid gap-6 lg:grid-cols-2">
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-sm font-semibold">Slowest API Endpoints</CardTitle>
+                <CardDescription className="text-xs">
+                  Top normalized routes by average response time
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="overflow-x-auto">
+                {data.slow_endpoints.length === 0 ? (
+                  <p className="text-xs text-slate-500">No endpoint latency samples collected yet.</p>
+                ) : (
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-slate-200 text-[11px] uppercase text-slate-500">
+                      <tr>
+                        <th className="py-2 pr-3">Endpoint</th>
+                        <th className="py-2 pr-3 text-right">Count</th>
+                        <th className="py-2 pr-3 text-right">Avg (ms)</th>
+                        <th className="py-2 pr-3 text-right">Max (ms)</th>
+                        <th className="py-2 text-right">5xx</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {data.slow_endpoints.map((ep) => (
+                        <tr key={ep.endpoint}>
+                          <td className="py-2 pr-3 font-mono text-[11px] text-slate-800">{ep.endpoint}</td>
+                          <td className="py-2 pr-3 text-right font-mono">{ep.count}</td>
+                          <td className="py-2 pr-3 text-right font-mono">{ep.avg_ms}</td>
+                          <td className="py-2 pr-3 text-right font-mono">{ep.max_ms}</td>
+                          <td className="py-2 text-right font-mono text-rose-700">{ep.errors}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-sm font-semibold">AI Error Categories &amp; Telegram Delivery</CardTitle>
+                <CardDescription className="text-xs">
+                  Runtime classification and notification pipeline counts
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4 text-xs">
+                <div>
+                  <div className="mb-1.5 font-medium text-slate-700">Gemini Error Categories</div>
+                  {Object.keys(data.ai_error_categories).length === 0 ? (
+                    <p className="text-slate-500">No runtime AI errors recorded since startup.</p>
+                  ) : (
+                    <div className="flex flex-wrap gap-2">
+                      {Object.entries(data.ai_error_categories).map(([cat, cnt]) => (
+                        <StatusBadge key={cat} tone="warning">
+                          {cat}: {cnt}
+                        </StatusBadge>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="border-t border-slate-100 pt-3">
+                  <div className="mb-1.5 font-medium text-slate-700">Telegram &amp; Notification Pipeline</div>
+                  <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-600">
+                    <div>Telegram Invoices Ingested: {data.telegram_invoices_total}</div>
+                    <div>Notifications Sent: {data.notifications_sent_total}</div>
+                    <div>Notifications Pending: {data.notifications_pending_total}</div>
+                    <div>Notifications Failed: {data.notifications_failed_total}</div>
+                  </div>
+                  {data.telegram_last_poll_error && (
+                    <p className="mt-2 rounded bg-rose-50 p-2 text-[11px] text-rose-700">
+                      Last poll error: {data.telegram_last_poll_error}
+                    </p>
+                  )}
+                </div>
               </CardContent>
             </Card>
           </div>
@@ -93,25 +247,27 @@ export function SuperAdminMonitoringPage() {
               <CardHeader>
                 <CardTitle className="text-sm font-semibold">Recent Failed Invoice Scans</CardTitle>
                 <CardDescription className="text-xs">
-                  Sanitized OCR failures (no keys or image files exposed).
+                  Invoices that exhausted retry attempts (status: SCAN_FAILED)
                 </CardDescription>
               </CardHeader>
               <CardContent>
                 {data.recent_failed_scans.length === 0 ? (
                   <p className="text-xs text-slate-500">No failed scans recorded.</p>
                 ) : (
-                  <div className="divide-y divide-slate-100 text-xs">
+                  <div className="divide-y divide-slate-100">
                     {data.recent_failed_scans.map((scan) => (
-                      <div key={scan.id} className="py-2.5">
-                        <div className="flex items-center justify-between">
-                          <span className="font-mono font-medium text-slate-900">{scan.invoice_uid}</span>
+                      <div key={scan.id} className="py-2.5 text-xs">
+                        <div className="flex items-center justify-between font-medium text-slate-900">
+                          <span>
+                            #{scan.id} · {scan.shop_name || `Store ${scan.store_id ?? "—"}`}
+                          </span>
                           <span className="text-[11px] text-slate-400">
-                            {scan.shop_name ?? `Store #${scan.store_id ?? "?"}`} · retries: {scan.retry_count}
+                            retries: {scan.retry_count} · {formatShortDate(scan.updated_at)}
                           </span>
                         </div>
-                        <p className="mt-0.5 text-[11px] text-rose-700">
+                        <div className="mt-0.5 text-[11px] text-rose-700">
                           {scan.error_message || "Scan failed"}
-                        </p>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -123,27 +279,27 @@ export function SuperAdminMonitoringPage() {
               <CardHeader>
                 <CardTitle className="text-sm font-semibold">Recent Failed Notifications</CardTitle>
                 <CardDescription className="text-xs">
-                  Delivery errors across notification channels.
+                  Outbound alert deliveries with FAILED status
                 </CardDescription>
               </CardHeader>
               <CardContent>
                 {data.recent_failed_notifications.length === 0 ? (
                   <p className="text-xs text-slate-500">No failed notifications recorded.</p>
                 ) : (
-                  <div className="divide-y divide-slate-100 text-xs">
+                  <div className="divide-y divide-slate-100">
                     {data.recent_failed_notifications.map((n) => (
-                      <div key={n.id} className="py-2.5">
-                        <div className="flex items-center justify-between">
-                          <span className="font-mono font-medium uppercase text-slate-900">
-                            {n.channel}
+                      <div key={n.id} className="py-2.5 text-xs">
+                        <div className="flex items-center justify-between font-medium text-slate-900">
+                          <span>
+                            {n.channel} · Store #{n.store_id ?? "—"}
                           </span>
                           <span className="text-[11px] text-slate-400">
-                            {formatShortDate(n.created_at)}
+                            retries: {n.retry_count} · {formatShortDate(n.created_at)}
                           </span>
                         </div>
-                        <p className="mt-0.5 text-[11px] text-rose-700">
+                        <div className="mt-0.5 text-[11px] text-rose-700">
                           {n.error_message || "Delivery failed"}
-                        </p>
+                        </div>
                       </div>
                     ))}
                   </div>

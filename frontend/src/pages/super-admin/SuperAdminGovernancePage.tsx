@@ -1,0 +1,340 @@
+import { useEffect, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
+import { superAdminApi } from "@/lib/api";
+import { useToast } from "@/components/ui/toast";
+import { StatusBadge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { PageHeader } from "@/components/ui/page-header";
+import { ConfirmActionModal } from "@/components/super-admin/ConfirmActionModal";
+import type { PlatformFeatureFlags } from "@/types/superAdmin";
+
+const DEFAULT_FLAGS: PlatformFeatureFlags = {
+  telegram_intake_enabled: true,
+  price_intelligence_enabled: true,
+  gst_export_enabled: true,
+  tally_export_enabled: true,
+  ai_sku_suggestions_enabled: true,
+};
+
+export function SuperAdminGovernancePage() {
+  const qc = useQueryClient();
+  const toast = useToast();
+
+  const configQuery = useQuery({
+    queryKey: ["super-admin", "governance", "config"],
+    queryFn: superAdminApi.getGovernanceConfig,
+  });
+
+  const [maintenanceMode, setMaintenanceMode] = useState(false);
+  const [maintenanceMessage, setMaintenanceMessage] = useState("");
+  const [allowSelfReg, setAllowSelfReg] = useState(true);
+  const [maxUploadMb, setMaxUploadMb] = useState(5);
+  const [alertGapPct, setAlertGapPct] = useState(2.0);
+  const [apiErrThresh, setApiErrThresh] = useState(5.0);
+  const [geminiFailThresh, setGeminiFailThresh] = useState(3);
+  const [tgStaleMins, setTgStaleMins] = useState(15);
+  const [flags, setFlags] = useState<PlatformFeatureFlags>(DEFAULT_FLAGS);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+
+  useEffect(() => {
+    const d = configQuery.data;
+    if (!d) return;
+    setMaintenanceMode(d.maintenance_mode);
+    setMaintenanceMessage(d.maintenance_message);
+    setAllowSelfReg(d.allow_self_registration);
+    setMaxUploadMb(d.max_upload_size_mb);
+    setAlertGapPct(d.default_alert_min_gap_pct);
+    setApiErrThresh(d.observability_api_error_rate_pct);
+    setGeminiFailThresh(d.observability_gemini_failure_threshold);
+    setTgStaleMins(d.observability_telegram_stale_minutes);
+    setFlags(d.feature_flags);
+  }, [configQuery.data]);
+
+  const saveMut = useMutation({
+    mutationFn: () =>
+      superAdminApi.updateGovernanceConfig({
+        maintenance_mode: maintenanceMode,
+        maintenance_message: maintenanceMessage,
+        allow_self_registration: allowSelfReg,
+        max_upload_size_mb: maxUploadMb,
+        default_alert_min_gap_pct: alertGapPct,
+        observability_api_error_rate_pct: apiErrThresh,
+        observability_gemini_failure_threshold: geminiFailThresh,
+        observability_telegram_stale_minutes: tgStaleMins,
+        feature_flags: flags,
+      }),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ["super-admin", "governance", "config"] });
+      setConfirmOpen(false);
+      toast.success("Platform configuration updated and audited.", { title: "Governance settings saved" });
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "Could not update governance settings.", {
+        title: "Save failed",
+      });
+    },
+  });
+
+  const data = configQuery.data;
+
+  return (
+    <div>
+      <PageHeader
+        title="Platform Governance & Settings"
+        subtitle="Safe operational controls, feature flags, observability thresholds, and SaaS billing readiness."
+        actions={
+          <div className="flex gap-2">
+            <Link to="/super-admin/shops">
+              <Button type="button" variant="outline" size="sm">
+                Manage Shops
+              </Button>
+            </Link>
+            <Link to="/super-admin/accounts">
+              <Button type="button" variant="outline" size="sm">
+                Manage Accounts
+              </Button>
+            </Link>
+          </div>
+        }
+      />
+
+      {configQuery.isLoading ? (
+        <div className="h-40 animate-pulse rounded-lg border border-slate-200 bg-white" />
+      ) : configQuery.isError || !data ? (
+        <div className="rounded-lg border border-rose-200 bg-rose-50 p-6 text-xs text-rose-700">
+          Failed to load platform governance configuration.
+        </div>
+      ) : (
+        <div className="space-y-6">
+          <div className="grid gap-6 lg:grid-cols-2">
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-sm font-semibold">Platform Access &amp; Maintenance</CardTitle>
+                <CardDescription className="text-xs">
+                  Maintenance mode pauses tenant API routes while keeping Super Admin and Auth accessible
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4 text-xs">
+                <label className="flex items-center justify-between rounded-md border border-slate-200 p-3">
+                  <div>
+                    <div className="font-medium text-slate-900">Maintenance Mode</div>
+                    <div className="text-[11px] text-slate-500">
+                      Returns HTTP 503 to Shop Owner &amp; Staff API traffic during maintenance
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    aria-label="Maintenance Mode"
+                    checked={maintenanceMode}
+                    onChange={(e) => setMaintenanceMode(e.target.checked)}
+                    className="h-4 w-4 accent-slate-900"
+                  />
+                </label>
+
+                <div>
+                  <label htmlFor="maint-msg" className="mb-1 block font-medium text-slate-700">
+                    Maintenance Banner Message
+                  </label>
+                  <Input
+                    id="maint-msg"
+                    value={maintenanceMessage}
+                    onChange={(e) => setMaintenanceMessage(e.target.value)}
+                    className="text-xs"
+                  />
+                </div>
+
+                <label className="flex items-center justify-between rounded-md border border-slate-200 p-3">
+                  <div>
+                    <div className="font-medium text-slate-900">Allow Public Shop Registration</div>
+                    <div className="text-[11px] text-slate-500">
+                      Public signup always creates STORE_OWNER (never SUPER_ADMIN)
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    aria-label="Allow Public Shop Registration"
+                    checked={allowSelfReg}
+                    onChange={(e) => setAllowSelfReg(e.target.checked)}
+                    className="h-4 w-4 accent-slate-900"
+                  />
+                </label>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-sm font-semibold">Operational &amp; Alert Thresholds</CardTitle>
+                <CardDescription className="text-xs">
+                  Controls observability warning thresholds and default limits (secrets are never exposed)
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="grid gap-3 sm:grid-cols-2 text-xs">
+                <div>
+                  <label htmlFor="upload-mb" className="mb-1 block font-medium text-slate-700">
+                    Max Upload Size (MB)
+                  </label>
+                  <Input
+                    id="upload-mb"
+                    type="number"
+                    min={1}
+                    max={20}
+                    value={maxUploadMb}
+                    onChange={(e) => setMaxUploadMb(Number(e.target.value))}
+                    className="text-xs"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="alert-gap" className="mb-1 block font-medium text-slate-700">
+                    Default Price Gap Alert (%)
+                  </label>
+                  <Input
+                    id="alert-gap"
+                    type="number"
+                    step="0.5"
+                    min={0.5}
+                    max={50}
+                    value={alertGapPct}
+                    onChange={(e) => setAlertGapPct(Number(e.target.value))}
+                    className="text-xs"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="err-rate" className="mb-1 block font-medium text-slate-700">
+                    API 5xx Alert Threshold (%)
+                  </label>
+                  <Input
+                    id="err-rate"
+                    type="number"
+                    step="0.5"
+                    min={0.5}
+                    max={50}
+                    value={apiErrThresh}
+                    onChange={(e) => setApiErrThresh(Number(e.target.value))}
+                    className="text-xs"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="gem-fail" className="mb-1 block font-medium text-slate-700">
+                    Gemini Failure Alert Count
+                  </label>
+                  <Input
+                    id="gem-fail"
+                    type="number"
+                    min={1}
+                    max={100}
+                    value={geminiFailThresh}
+                    onChange={(e) => setGeminiFailThresh(Number(e.target.value))}
+                    className="text-xs"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="tg-stale" className="mb-1 block font-medium text-slate-700">
+                    Telegram Stale Window (min)
+                  </label>
+                  <Input
+                    id="tg-stale"
+                    type="number"
+                    min={2}
+                    max={1440}
+                    value={tgStaleMins}
+                    onChange={(e) => setTgStaleMins(Number(e.target.value))}
+                    className="text-xs"
+                  />
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-sm font-semibold">Platform Feature Flags</CardTitle>
+              <CardDescription className="text-xs">
+                Supported capability toggles stored safely in platform_settings
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 text-xs">
+              {(
+                [
+                  ["telegram_intake_enabled", "Telegram Bill Intake"],
+                  ["price_intelligence_enabled", "Price Intelligence"],
+                  ["gst_export_enabled", "GST Register Export"],
+                  ["tally_export_enabled", "Tally Voucher Export"],
+                  ["ai_sku_suggestions_enabled", "AI SKU Suggestions"],
+                ] as const
+              ).map(([key, label]) => (
+                <label
+                  key={key}
+                  className="flex items-center justify-between rounded-md border border-slate-200 p-3"
+                >
+                  <span className="font-medium text-slate-800">{label}</span>
+                  <input
+                    type="checkbox"
+                    checked={flags[key]}
+                    onChange={(e) => setFlags((prev) => ({ ...prev, [key]: e.target.checked }))}
+                    className="h-4 w-4 accent-slate-900"
+                  />
+                </label>
+              ))}
+            </CardContent>
+          </Card>
+
+          <div className="flex justify-end">
+            <Button type="button" size="sm" onClick={() => setConfirmOpen(true)}>
+              Save Governance Settings
+            </Button>
+          </div>
+
+          {/* Subscription & Billing Readiness */}
+          <Card>
+            <CardHeader>
+              <div className="flex items-center justify-between">
+                <div>
+                  <CardTitle className="text-sm font-semibold">Subscription &amp; Billing Readiness</CardTitle>
+                  <CardDescription className="text-xs">
+                    Architectural readiness for future SaaS plans (no payment gateway or fake billing active)
+                  </CardDescription>
+                </div>
+                <StatusBadge tone="neutral">{data.subscription_readiness.status}</StatusBadge>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-3 text-xs">
+              <p className="text-slate-600">{data.subscription_readiness.note}</p>
+              <div className="grid gap-3 sm:grid-cols-3">
+                {data.subscription_readiness.supported_future_plans.map((plan) => (
+                  <div key={plan.code} className="rounded-md border border-slate-200 bg-slate-50/70 p-3">
+                    <div className="font-semibold text-slate-900">{plan.label}</div>
+                    <div className="mt-0.5 font-mono text-[11px] text-slate-500">{plan.code}</div>
+                    <div className="mt-2 text-slate-600">
+                      Monthly cap:{" "}
+                      {plan.monthly_invoice_cap !== null
+                        ? `${plan.monthly_invoice_cap} invoices`
+                        : "Unlimited"}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      <ConfirmActionModal
+        open={confirmOpen}
+        title="Apply Platform Governance Changes?"
+        description={
+          maintenanceMode
+            ? "Maintenance Mode is ENABLED. Shop Owner and Staff API requests will receive HTTP 503 until disabled."
+            : "Updates platform configuration and records an audited event."
+        }
+        confirmLabel="Apply Settings"
+        confirmTone={maintenanceMode ? "danger" : "primary"}
+        pending={saveMut.isPending}
+        onCancel={() => setConfirmOpen(false)}
+        onConfirm={() => saveMut.mutate()}
+      />
+    </div>
+  );
+}

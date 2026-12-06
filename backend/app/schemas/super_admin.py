@@ -131,3 +131,238 @@ class PlatformMonitoringResponse(BaseModel):
 class AuditLogListResponse(BaseModel):
     items: List[PlatformAuditItem]
     total: int
+
+
+# --- Module 1: Advanced Analytics ---
+
+
+class AnalyticsDailyPoint(BaseModel):
+    date: str
+    new_shops: int
+    invoices_total: int
+    invoices_succeeded: int
+    invoices_failed: int
+    invoices_pending: int
+
+
+class AnalyticsShopUsageItem(BaseModel):
+    shop_id: int
+    shop_name: str
+    is_active: bool
+    invoice_count: int
+    posted_count: int
+    failed_count: int
+    product_count: int
+
+
+class PlatformAnalyticsResponse(BaseModel):
+    range_key: str
+    start_date: str
+    end_date: str
+    total_shops: int
+    active_shops: int
+    inactive_shops: int
+    total_shop_owners: int
+    total_staff: int
+    new_registrations_in_range: int
+    registrations_today: int
+    registrations_7d: int
+    registrations_30d: int
+    shop_growth_pct: Optional[float] = None
+    total_invoices: int
+    invoices_in_range: int
+    successful_invoices_in_range: int
+    pending_invoices_in_range: int
+    failed_invoices_in_range: int
+    invoice_growth_pct: Optional[float] = None
+    total_products: int
+    total_suppliers: int
+    invoice_status_distribution: Dict[str, int]
+    daily_trends: List[AnalyticsDailyPoint] = Field(default_factory=list)
+    shop_usage_comparison: List[AnalyticsShopUsageItem] = Field(default_factory=list)
+
+
+# --- Module 2: Business Intelligence & Operations (Aggregated & Anonymized) ---
+
+
+class BiProductInsightItem(BaseModel):
+    product_name: str
+    category: Optional[str] = None
+    canonical_unit_key: str
+    shop_count: int
+    purchase_count: int
+    total_quantity: float
+    min_historical_rate_paise: int
+    avg_historical_rate_paise: int
+    max_historical_rate_paise: int
+    price_movement_pct: Optional[float] = None
+
+
+class BiCategoryCountItem(BaseModel):
+    category: str
+    sku_count: int
+    purchase_count: int
+
+
+class BiSupplierInsightItem(BaseModel):
+    supplier_label: str
+    shop_count: int
+    purchase_count: int
+    invoice_count: int
+    avg_price_variation_pct: Optional[float] = None
+
+
+class BiShopEngagementItem(BaseModel):
+    shop_ref: str
+    is_active: bool
+    invoices_recent_14d: int
+    invoices_prev_14d: int
+    total_invoices: int
+    posted_rate_pct: float
+    telegram_connected: bool
+    trend: str  # "GROWING" | "STEADY" | "DECLINING" | "INACTIVE"
+
+
+class BiRecommendationItem(BaseModel):
+    id: str
+    category: str
+    severity: str  # "INFO" | "OPPORTUNITY" | "ATTENTION"
+    title: str
+    summary: str
+    metric_context: str
+
+
+class PlatformBusinessIntelligenceResponse(BaseModel):
+    privacy_note: str
+    price_disclaimer: str
+    top_products: List[BiProductInsightItem] = Field(default_factory=list)
+    category_distribution: List[BiCategoryCountItem] = Field(default_factory=list)
+    top_suppliers: List[BiSupplierInsightItem] = Field(default_factory=list)
+    shop_engagement: List[BiShopEngagementItem] = Field(default_factory=list)
+    onboarding_metrics: Dict[str, object]
+    recommendations: List[BiRecommendationItem] = Field(default_factory=list)
+
+
+# --- Module 3: Advanced Observability ---
+
+
+class EndpointMetricItem(BaseModel):
+    endpoint: str
+    count: int
+    errors: int
+    avg_ms: float
+    max_ms: float
+
+
+class ObservabilityAlertItem(BaseModel):
+    id: str
+    severity: str  # "WARNING" | "CRITICAL"
+    component: str
+    title: str
+    detail: str
+
+
+class PlatformObservabilityResponse(PlatformMonitoringResponse):
+    uptime_seconds: int
+    frontend_status: str
+    database_size_bytes: int
+    wal_size_bytes: int
+    backup_files_count: int
+    backup_total_bytes: int
+    latest_backup_at: Optional[str] = None
+    api_4xx_total: int
+    api_avg_ms: float
+    api_p95_ms: float
+    api_max_ms: float
+    slow_endpoints: List[EndpointMetricItem] = Field(default_factory=list)
+    ai_calls_succeeded: int
+    ai_success_rate_pct: Optional[float] = None
+    ai_avg_latency_ms: Optional[float] = None
+    ai_last_latency_ms: Optional[float] = None
+    ai_last_error: Optional[str] = None
+    ai_error_categories: Dict[str, int] = Field(default_factory=dict)
+    invoice_retry_total: int
+    telegram_polls_total: int
+    telegram_poll_failures: int
+    telegram_last_poll_at: Optional[str] = None
+    telegram_last_poll_error: Optional[str] = None
+    telegram_invoices_total: int
+    notifications_sent_total: int
+    notifications_failed_total: int
+    notifications_pending_total: int
+    worker_runs_total: int
+    worker_failures_total: int
+    worker_last_duration_ms: Optional[float] = None
+    alerts: List[ObservabilityAlertItem] = Field(default_factory=list)
+
+
+# --- Module 4: Security Forensics ---
+
+
+class ForensicsAuditItem(PlatformAuditItem):
+    severity: str  # "INFO" | "WARNING" | "CRITICAL"
+    outcome: str   # "SUCCESS" | "FAILURE" | "BLOCKED"
+
+
+class LockedIdentifierItem(BaseModel):
+    identifier: str
+    retry_after_seconds: int
+
+
+class SecurityForensicsResponse(BaseModel):
+    summary_counts: Dict[str, int]
+    active_lockouts: List[LockedIdentifierItem] = Field(default_factory=list)
+    items: List[ForensicsAuditItem] = Field(default_factory=list)
+    total: int
+
+
+class AccountSecurityActionResponse(BaseModel):
+    user_id: int
+    username: str
+    is_active: bool
+    session_version: int
+    lockout_cleared: bool
+    message: str
+
+
+class AccountSecurityHistoryResponse(BaseModel):
+    account: PlatformAccountOut
+    is_locked: bool
+    lockout_retry_after_seconds: int
+    events: List[ForensicsAuditItem] = Field(default_factory=list)
+
+
+# --- Module 5: Platform Governance ---
+
+
+class PlatformFeatureFlags(BaseModel):
+    telegram_intake_enabled: bool = True
+    price_intelligence_enabled: bool = True
+    gst_export_enabled: bool = True
+    tally_export_enabled: bool = True
+    ai_sku_suggestions_enabled: bool = True
+
+
+class PlatformGovernanceConfigOut(BaseModel):
+    maintenance_mode: bool
+    maintenance_message: str
+    allow_self_registration: bool
+    max_upload_size_mb: int
+    default_alert_min_gap_pct: float
+    observability_api_error_rate_pct: float
+    observability_gemini_failure_threshold: int
+    observability_telegram_stale_minutes: int
+    feature_flags: PlatformFeatureFlags
+    subscription_readiness: Dict[str, object]
+
+
+class PlatformGovernanceConfigUpdateRequest(BaseModel):
+    maintenance_mode: Optional[bool] = None
+    maintenance_message: Optional[str] = Field(default=None, max_length=240)
+    allow_self_registration: Optional[bool] = None
+    max_upload_size_mb: Optional[int] = Field(default=None, ge=1, le=20)
+    default_alert_min_gap_pct: Optional[float] = Field(default=None, ge=0.5, le=50.0)
+    observability_api_error_rate_pct: Optional[float] = Field(default=None, ge=0.5, le=50.0)
+    observability_gemini_failure_threshold: Optional[int] = Field(default=None, ge=1, le=100)
+    observability_telegram_stale_minutes: Optional[int] = Field(default=None, ge=2, le=1440)
+    feature_flags: Optional[PlatformFeatureFlags] = None

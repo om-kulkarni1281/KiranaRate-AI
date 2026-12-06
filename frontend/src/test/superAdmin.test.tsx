@@ -225,4 +225,137 @@ describe("Super Admin Portal Routing & Views", () => {
       expect(screen.getByText(/deactivated/i)).toBeInTheDocument();
     });
   });
+
+  it("renders Super Admin Command Center modules (Analytics, BI, Observability, Forensics, Governance)", async () => {
+    window.history.pushState({}, "", "/super-admin/governance");
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/auth/status")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              needs_setup: false,
+              authenticated: true,
+              user: {
+                id: 99,
+                store_id: null,
+                store_name: null,
+                username: "super_owner",
+                email: "sa@kiranaiq.in",
+                role: "SUPER_ADMIN",
+                is_active: true,
+                created_at: "2026-12-01T00:00:00Z",
+              },
+              csrf_token: "csrf-sa",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      if (url.includes("/api/v1/super-admin/governance/config")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              maintenance_mode: false,
+              maintenance_message: "Scheduled maintenance",
+              allow_self_registration: true,
+              max_upload_size_mb: 5,
+              default_alert_min_gap_pct: 2.0,
+              observability_api_error_rate_pct: 5.0,
+              observability_gemini_failure_threshold: 3,
+              observability_telegram_stale_minutes: 15,
+              feature_flags: {
+                telegram_intake_enabled: true,
+                price_intelligence_enabled: true,
+                gst_export_enabled: true,
+                tally_export_enabled: true,
+                ai_sku_suggestions_enabled: true,
+              },
+              subscription_readiness: {
+                billing_integrated: false,
+                status: "ARCHITECTURE_READY",
+                supported_future_plans: [
+                  { code: "FREE_STARTER", label: "Starter", monthly_invoice_cap: 50 },
+                ],
+                note: "Architecture ready.",
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      if (url.includes("/api/v1/super-admin/observability")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              backend_status: "ok",
+              database_connected: true,
+              ai_provider: "gemini",
+              gemini_configured: true,
+              gemini_model: "gemini-2.5-flash",
+              notification_provider: "telegram",
+              telegram_configured: true,
+              telegram_polling_enabled: true,
+              sweep_enabled: true,
+              last_sweep_at: null,
+              last_sweep_error: null,
+              api_requests_total: 100,
+              api_errors_total: 0,
+              ai_calls_total: 10,
+              ai_failures_total: 0,
+              recent_failed_scans: [],
+              recent_failed_notifications: [],
+              uptime_seconds: 60,
+              frontend_status: "served",
+              database_size_bytes: 1024,
+              wal_size_bytes: 0,
+              backup_files_count: 1,
+              backup_total_bytes: 2048,
+              latest_backup_at: null,
+              api_4xx_total: 1,
+              api_avg_ms: 12.5,
+              api_p95_ms: 25.0,
+              api_max_ms: 30.0,
+              slow_endpoints: [],
+              ai_calls_succeeded: 10,
+              ai_success_rate_pct: 100.0,
+              ai_avg_latency_ms: 500.0,
+              ai_last_latency_ms: 480.0,
+              ai_last_error: null,
+              ai_error_categories: {},
+              invoice_retry_total: 0,
+              telegram_polls_total: 5,
+              telegram_poll_failures: 0,
+              telegram_last_poll_at: null,
+              telegram_last_poll_error: null,
+              telegram_invoices_total: 2,
+              notifications_sent_total: 4,
+              notifications_failed_total: 0,
+              notifications_pending_total: 0,
+              worker_runs_total: 5,
+              worker_failures_total: 0,
+              worker_last_duration_ms: 15.0,
+              alerts: [],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      return Promise.resolve(new Response("{}", { status: 200 }));
+    });
+
+    render(<App />);
+    const user = userEvent.setup();
+
+    await waitFor(() => {
+      expect(screen.getByText("Platform Governance & Settings")).toBeInTheDocument();
+      expect(screen.getByText("ARCHITECTURE_READY")).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("link", { name: "Observability" }));
+    await waitFor(() => {
+      expect(screen.getByText("Advanced Observability")).toBeInTheDocument();
+      expect(screen.getByText(/12.5 ms avg/)).toBeInTheDocument();
+    });
+  });
 });
