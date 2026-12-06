@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import logging
+import re
+import traceback
 from datetime import date
 from decimal import Decimal
 from typing import List, Optional
@@ -13,6 +16,13 @@ from pydantic import BaseModel, Field
 
 from app.providers.ai.base import ExtractionError
 from app.schemas.invoices import ExtractedInvoiceData, ExtractedLineItemData
+
+logger = logging.getLogger(__name__)
+_SECRET_RE = re.compile(r"(AIza[0-9A-Za-z_-]{20,}|[?&]key=[^&\s]+)")
+
+
+def _safe_exc_summary(exc: BaseException) -> str:
+    return _SECRET_RE.sub("[redacted-key]", f"{type(exc).__name__}: {exc}")[:300]
 
 
 class _GeminiTaxBreakdown(BaseModel):
@@ -78,7 +88,10 @@ class GeminiInvoiceExtractor:
         self._timeout_seconds = timeout_seconds
         self._client = genai.Client(
             api_key=api_key.strip(),
-            http_options=types.HttpOptions(timeout=timeout_seconds * 1000),
+            http_options=types.HttpOptions(
+                timeout=timeout_seconds * 1000,
+                retry_options=types.HttpRetryOptions(attempts=1),
+            ),
         )
 
     def extract(self, image_bytes: bytes, mime_type: str) -> ExtractedInvoiceData:
@@ -105,20 +118,45 @@ class GeminiInvoiceExtractor:
                 if retryable
                 else f"Gemini API error ({status_code})."
             )
+            logger.warning("Gemini APIError (status=%s, retryable=%s): %s", status_code, retryable, _safe_exc_summary(exc))
             raise ExtractionError(
                 msg,
                 retryable=retryable,
                 retry_after_seconds=retry_after,
                 status_code=status_code,
             ) from exc
+        except errors.UnknownApiResponseError as exc:
+            logger.warning("Gemini returned unreadable upstream response: %s", _safe_exc_summary(exc))
+            raise ExtractionError(
+                "Gemini upstream returned an unreadable response.",
+                retryable=True,
+            ) from exc
         except (TimeoutError, httpx.TimeoutException) as exc:
+            logger.warning("Gemini API request timed out: %s", _safe_exc_summary(exc))
             raise ExtractionError("Gemini API request timed out.", retryable=True) from exc
-        except (ConnectionError, httpx.HTTPError) as exc:
-            raise ExtractionError("Gemini API network error.", retryable=True) from exc
+        except (ConnectionError, httpx.HTTPError, OSError) as exc:
+            logger.warning("Gemini API network error: %s", _safe_exc_summary(exc))
+            raise ExtractionError(
+                f"Gemini API network error ({type(exc).__name__}).",
+                retryable=True,
+            ) from exc
         except Exception as exc:
-            raise ExtractionError("Unexpected error invoking Gemini extractor.", retryable=True) from exc
+            scrubbed_tb = _SECRET_RE.sub("[redacted-key]", traceback.format_exc())
+            logger.error(
+                "Unexpected error invoking Gemini extractor: %s\n%s",
+                _safe_exc_summary(exc),
+                scrubbed_tb,
+            )
+            raise ExtractionError(
+                f"Unexpected error invoking Gemini extractor ({type(exc).__name__}).",
+                retryable=True,
+            ) from exc
 
-        raw_text = (getattr(response, "text", None) or "").strip()
+        try:
+            raw_text = (getattr(response, "text", None) or "").strip()
+        except ValueError as exc:
+            logger.warning("Gemini response had no readable text: %s", _safe_exc_summary(exc))
+            raise ExtractionError("Gemini returned an unreadable extraction response.", retryable=False) from exc
         if not raw_text:
             raise ExtractionError("Gemini returned an empty extraction response.", retryable=False)
 

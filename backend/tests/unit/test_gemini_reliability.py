@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import ssl
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -107,6 +108,65 @@ def test_gemini_extractor_error_classification_and_retry_after() -> None:
     with pytest.raises(ExtractionError) as exc_bad:
         ext.extract(b"img", "image/png")
     assert exc_bad.value.retryable is False
+
+
+def test_gemini_extractor_handles_unknown_api_response_ssl_and_unexpected_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ext = GeminiInvoiceExtractor(api_key="test-fake-key-for-unit-test", model="gemini-2.5-flash")
+
+    # 1. UnknownApiResponseError (inherits from ValueError, not APIError) -> retryable=True
+    err_unknown = errors.UnknownApiResponseError("<html>502 Bad Gateway</html>")
+    ext._client = SimpleNamespace(
+        models=SimpleNamespace(generate_content=lambda **kw: (_ for _ in ()).throw(err_unknown))
+    )
+    with pytest.raises(ExtractionError) as exc_unknown:
+        ext.extract(b"img", "image/png")
+    assert exc_unknown.value.retryable is True
+    assert "unreadable response" in str(exc_unknown.value).lower()
+
+    # 2. SSL / OSError network failure -> retryable=True with exception type
+    ext._client = SimpleNamespace(
+        models=SimpleNamespace(generate_content=lambda **kw: (_ for _ in ()).throw(ssl.SSLError("TLS handshake failed")))
+    )
+    with pytest.raises(ExtractionError) as exc_ssl:
+        ext.extract(b"img", "image/png")
+    assert exc_ssl.value.retryable is True
+    assert "SSLError" in str(exc_ssl.value)
+
+    # 3. Unexpected RuntimeError -> retryable=True, includes type name, logs stack trace, redacts secrets
+    logged_errors: list[str] = []
+    monkeypatch.setattr(
+        "app.providers.ai.gemini.logger.error",
+        lambda msg, *args: logged_errors.append(msg % args if args else msg),
+    )
+    ext._client = SimpleNamespace(
+        models=SimpleNamespace(
+            generate_content=lambda **kw: (_ for _ in ()).throw(
+                RuntimeError("boom ?key=AIzaSyDummySecretKey123456789012345")
+            )
+        )
+    )
+    with pytest.raises(ExtractionError) as exc_unexpected:
+        ext.extract(b"img", "image/png")
+    assert exc_unexpected.value.retryable is True
+    assert "RuntimeError" in str(exc_unexpected.value)
+    assert len(logged_errors) == 1
+    assert "AIzaSyDummySecretKey" not in logged_errors[0]
+    assert "[redacted-key]" in logged_errors[0]
+
+    # 4. response.text raising ValueError (blocked/empty candidates) -> retryable=False
+    class _BlockedResponse:
+        @property
+        def text(self) -> str:
+            raise ValueError("No text candidates returned")
+
+    ext._client = SimpleNamespace(
+        models=SimpleNamespace(generate_content=lambda **kw: _BlockedResponse())
+    )
+    with pytest.raises(ExtractionError) as exc_blocked:
+        ext.extract(b"img", "image/png")
+    assert exc_blocked.value.retryable is False
 
 
 def test_backoff_and_secret_redaction() -> None:

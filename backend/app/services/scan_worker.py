@@ -162,6 +162,14 @@ def scan_invoice_by_id(
                 time.sleep(delay)
         except Exception as exc:
             last_error = sanitize_scan_error(str(exc))
+            logger.warning(
+                "Invoice %s unexpected scan error (attempt %s/%s, %s): %s",
+                invoice_id,
+                attempt,
+                max_attempts,
+                type(exc).__name__,
+                last_error,
+            )
             runtime_metrics.record_ai_call(
                 duration_ms=(time.perf_counter() - t0) * 1000.0,
                 success=False,
