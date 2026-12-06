@@ -200,3 +200,68 @@ def test_super_admin_rbac_isolation_shop_control_and_audit(
         json={"identifier": "beta_owner", "password": "Password123"},
     )
     assert ok_beta.status_code == 200
+
+
+def test_provision_super_admin_validation_and_creation(
+    client: TestClient,
+    migrated_db_url: str,
+) -> None:
+    from scripts.provision_super_admin import provision_super_admin
+
+    # Invalid username, email, and weak password are rejected cleanly (never AttributeError)
+    ok_u, msg_u = provision_super_admin(
+        username="x",
+        email="admin@kiranaiq.in",
+        password="StrongPassword123!",
+        database_url=migrated_db_url,
+    )
+    assert ok_u is False
+    assert "Username" in msg_u
+
+    ok_e, msg_e = provision_super_admin(
+        username="platform_cli_admin",
+        email="not-an-email",
+        password="StrongPassword123!",
+        database_url=migrated_db_url,
+    )
+    assert ok_e is False
+    assert "email" in msg_e.lower()
+
+    ok_p, msg_p = provision_super_admin(
+        username="platform_cli_admin",
+        email="admin@kiranaiq.in",
+        password="weak",
+        database_url=migrated_db_url,
+    )
+    assert ok_p is False
+    assert "Password" in msg_p
+
+    # Valid provisioning succeeds and can log in via /api/v1/auth/login
+    ok, msg = provision_super_admin(
+        username="Platform_CLI_Admin",
+        email="Admin@KiranaIQ.in",
+        password="StrongPassword123!",
+        name="Platform CLI Owner",
+        database_url=migrated_db_url,
+    )
+    assert ok is True
+    assert "platform_cli_admin" in msg
+
+    # Duplicate provisioning is rejected cleanly
+    ok_dup, msg_dup = provision_super_admin(
+        username="platform_cli_admin",
+        email="other@kiranaiq.in",
+        password="StrongPassword123!",
+        database_url=migrated_db_url,
+    )
+    assert ok_dup is False
+    assert "already exists" in msg_dup
+
+    csrf = _csrf(client)
+    li = client.post(
+        "/api/v1/auth/login",
+        headers={"X-CSRF-Token": csrf},
+        json={"identifier": "platform_cli_admin", "password": "StrongPassword123!"},
+    )
+    assert li.status_code == 200
+    assert li.json()["user"]["role"] == "SUPER_ADMIN"
