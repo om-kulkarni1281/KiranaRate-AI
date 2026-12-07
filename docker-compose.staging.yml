@@ -1,0 +1,102 @@
+# Isolated Staging Environment for KiranaIQ V2 (PostgreSQL 16 + Dedicated Worker + Encrypted Backups)
+# Usage:
+#   docker compose -f docker-compose.staging.yml --env-file .env.staging up -d
+# Completely isolated from localhost dev (127.0.0.1:8080) via distinct project name, volumes, network, and port 8081.
+
+name: kiranaiq-staging
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: kiranaiq-staging-postgres
+    env_file:
+      - .env.staging
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-kiranaiq_staging}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env.staging}
+      POSTGRES_DB: ${POSTGRES_DB:-kiranaiq_v2_staging}
+    volumes:
+      - kiranaiq_staging_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    image: aibillscanner-backend:latest
+    container_name: kiranaiq-staging-backend
+    env_file:
+      - .env.staging
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - kiranaiq_staging_storage:/app/storage/invoices
+      - kiranaiq_staging_backups:/app/backups
+      - ./backups_offsite_staging:/app/offsite_backups
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+
+  worker:
+    image: aibillscanner-backend:latest
+    container_name: kiranaiq-staging-worker
+    env_file:
+      - .env.staging
+    environment:
+      NOTIFICATION_SWEEP_ENABLED: "true"
+    depends_on:
+      backend:
+        condition: service_healthy
+    volumes:
+      - kiranaiq_staging_storage:/app/storage/invoices
+    entrypoint: ["python", "-m", "scripts.worker", "--interval", "15"]
+    restart: unless-stopped
+
+  backup:
+    image: aibillscanner-backend:latest
+    container_name: kiranaiq-staging-backup
+    env_file:
+      - .env.staging
+    depends_on:
+      backend:
+        condition: service_healthy
+    volumes:
+      - kiranaiq_staging_storage:/app/storage/invoices
+      - kiranaiq_staging_backups:/app/backups
+      - ./backups_offsite_staging:/app/offsite_backups
+    entrypoint: ["sh", "-c", "while true; do sleep 3600; done"]
+    healthcheck:
+      test: ["CMD-SHELL", "test -d /app/backups && test -d /app/offsite_backups"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    image: aibillscanner-frontend:latest
+    container_name: kiranaiq-staging-frontend
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      # Bound strictly to 127.0.0.1:8081 so staging is never exposed publicly and never collides with 8080
+      - "127.0.0.1:8081:80"
+    restart: unless-stopped
+
+volumes:
+  kiranaiq_staging_pgdata:
+  kiranaiq_staging_storage:
+  kiranaiq_staging_backups:
