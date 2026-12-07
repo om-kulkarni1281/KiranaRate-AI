@@ -190,3 +190,23 @@ def test_hsts_header_only_emitted_when_https_enabled(tmp_path: Path) -> None:
     with TestClient(create_app(custom_settings=cfg_https)) as c_https:
         r_https = c_https.get("/health")
         assert "max-age=31536000" in r_https.headers.get("Strict-Transport-Security", "")
+
+
+def test_production_rejects_unreplaced_placeholders(tmp_path: Path) -> None:
+    import pytest
+
+    cfg_secret = Settings(
+        app_env="development",
+        secret_key="REPLACE_WITH_64_CHAR_RANDOM_SECRET",
+        v2_database_url=f"sqlite:///{(tmp_path / 'sec.db').as_posix()}",
+        v2_storage_dir=str(tmp_path / "storage_sec"),
+    )
+    assert cfg_secret.secret_key != "REPLACE_WITH_64_CHAR_RANDOM_SECRET"
+    assert len(cfg_secret.secret_key) >= 48
+
+    with pytest.raises(ValueError, match="unreplaced placeholder"):
+        Settings(
+            app_env="production",
+            v2_database_url="postgresql+psycopg://u:REPLACE_WITH_STRONG_DB_PASSWORD@postgres:5432/db",
+            v2_storage_dir=str(tmp_path / "storage_bad"),
+        )

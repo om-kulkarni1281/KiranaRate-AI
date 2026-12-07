@@ -8,7 +8,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, List, Optional
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 logger = logging.getLogger(__name__)
@@ -96,12 +96,32 @@ class Settings(BaseSettings):
     @classmethod
     def _ensure_non_empty_secret(cls, value: object) -> str:
         text = str(value or "").strip()
-        if not text or text == "change-this-to-a-long-random-secret-in-production":
+        if (
+            not text
+            or text == "change-this-to-a-long-random-secret-in-production"
+            or text.startswith("REPLACE_WITH_")
+        ):
             logger.warning(
                 "SECRET_KEY is unset or using placeholder; generating ephemeral key (set SECRET_KEY in .env for persistent sessions)."
             )
             return secrets.token_urlsafe(48)
         return text
+
+    @model_validator(mode="after")
+    def _reject_unreplaced_production_placeholders(self) -> "Settings":
+        if self.is_production:
+            for field_name in (
+                "v2_database_url",
+                "gemini_api_key",
+                "telegram_bot_token",
+                "telegram_webhook_secret",
+            ):
+                val = str(getattr(self, field_name, "") or "")
+                if "REPLACE_WITH_" in val:
+                    raise ValueError(
+                        f"Production configuration error: {field_name} still contains an unreplaced placeholder."
+                    )
+        return self
 
     @property
     def storage_path(self) -> Path:
