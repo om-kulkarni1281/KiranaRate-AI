@@ -47,6 +47,9 @@ from app.schemas.super_admin import (
     PlatformObservabilityResponse,
     PlatformOnboardingResponse,
     PlatformOverviewResponse,
+    CentralTelegramManagementResponse,
+    CentralTelegramShopItem,
+    ShopTelegramToggleRequest,
     RescanTriggerResponse,
     SecurityForensicsResponse,
     ShopDetailOut,
@@ -77,7 +80,7 @@ from app.services.super_admin_analytics import (
     build_security_forensics,
     classify_audit_event,
 )
-from app.services.telegram_linking import mask_chat_id
+from app.services.telegram_linking import mask_chat_id, unlink_telegram_account
 
 router = APIRouter(
     prefix="/super-admin",
@@ -1261,3 +1264,173 @@ def get_platform_onboarding(
     db: Session = Depends(get_db),
 ) -> PlatformOnboardingResponse:
     return build_onboarding_intelligence(db)
+
+
+@router.get("/telegram", response_model=CentralTelegramManagementResponse)
+def get_central_telegram_status(
+    db: Session = Depends(get_db),
+    cfg: Settings = Depends(get_app_settings),
+) -> CentralTelegramManagementResponse:
+    from app.core.metrics import runtime_metrics
+    from app.models import NotificationLog, NotificationStatus
+
+    snap = runtime_metrics.snapshot()
+    tg_snap = snap["telegram"]
+    worker_snap = snap["worker"]
+
+    stores = list(db.scalars(select(Store).order_by(Store.id.asc())).all())
+    owners_by_store: dict[int, User] = {}
+    for u in db.scalars(
+        select(User)
+        .where(User.store_id.is_not(None), User.role.in_(["STORE_OWNER", "ADMIN"]))
+        .order_by(User.id.asc())
+    ).all():
+        if u.store_id is not None and u.store_id not in owners_by_store:
+            owners_by_store[u.store_id] = u
+
+    items: List[CentralTelegramShopItem] = []
+    linked_count = 0
+    disabled_count = 0
+    for st in stores:
+        owner = owners_by_store.get(st.id)
+        connected = bool(owner and (owner.telegram_chat_id or "").strip())
+        enabled = bool(getattr(st, "telegram_enabled", True))
+        if connected:
+            linked_count += 1
+        if not enabled:
+            disabled_count += 1
+        items.append(
+            CentralTelegramShopItem(
+                store_id=st.id,
+                shop_name=st.name,
+                owner_username=owner.username if owner else None,
+                telegram_enabled=enabled,
+                telegram_connected=connected,
+                telegram_username=owner.telegram_username if owner else None,
+                telegram_chat_masked=mask_chat_id(owner.telegram_chat_id) if owner and connected else None,
+                telegram_linked_at=owner.telegram_linked_at if owner else None,
+            )
+        )
+
+    last_sent_at = db.scalar(
+        select(func.max(NotificationLog.sent_at)).where(
+            NotificationLog.channel == "telegram",
+            NotificationLog.status == NotificationStatus.SENT,
+        )
+    )
+    tg_invoices = int(
+        db.scalar(select(func.count(Invoice.id)).where(Invoice.source == "TELEGRAM")) or 0
+    )
+
+    return CentralTelegramManagementResponse(
+        bot_configured=bool((cfg.telegram_bot_token or "").strip()),
+        bot_username=(cfg.telegram_bot_username or "").strip() or None,
+        polling_enabled=bool(cfg.telegram_polling_enabled),
+        webhook_secret_configured=bool((cfg.telegram_webhook_secret or "").strip()),
+        polls_total=int(tg_snap["polls_total"]),
+        poll_failures=int(tg_snap["poll_failures"]),
+        last_poll_at=tg_snap["last_poll_at"],
+        last_poll_error=tg_snap["last_poll_error"],
+        last_message_sent_at=last_sent_at,
+        worker_last_run_at=worker_snap.get("last_sweep_at"),
+        total_linked_shops=linked_count,
+        disabled_shops_count=disabled_count,
+        telegram_invoices_total=tg_invoices,
+        shops=items,
+    )
+
+
+@router.patch(
+    "/telegram/shops/{store_id}",
+    response_model=CentralTelegramShopItem,
+    dependencies=[Depends(require_csrf)],
+)
+def toggle_shop_telegram_integration(
+    store_id: int,
+    payload: ShopTelegramToggleRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin_user: User = Depends(require_super_admin),
+) -> CentralTelegramShopItem:
+    store = db.scalar(select(Store).where(Store.id == store_id))
+    if store is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Shop not found.")
+    store.telegram_enabled = bool(payload.telegram_enabled)
+    db.add(store)
+    record_audit_event(
+        db,
+        event_type="super_admin_telegram_toggled",
+        user_id=admin_user.id,
+        store_id=store.id,
+        request=request,
+        details={"telegram_enabled": store.telegram_enabled},
+    )
+    db.commit()
+    db.refresh(store)
+
+    owner = db.scalar(
+        select(User)
+        .where(User.store_id == store.id, User.role.in_(["STORE_OWNER", "ADMIN"]))
+        .order_by(User.id.asc())
+    )
+    connected = bool(owner and (owner.telegram_chat_id or "").strip())
+    return CentralTelegramShopItem(
+        store_id=store.id,
+        shop_name=store.name,
+        owner_username=owner.username if owner else None,
+        telegram_enabled=store.telegram_enabled,
+        telegram_connected=connected,
+        telegram_username=owner.telegram_username if owner else None,
+        telegram_chat_masked=mask_chat_id(owner.telegram_chat_id) if owner and connected else None,
+        telegram_linked_at=owner.telegram_linked_at if owner else None,
+    )
+
+
+@router.post(
+    "/telegram/shops/{store_id}/disconnect",
+    response_model=CentralTelegramShopItem,
+    dependencies=[Depends(require_csrf)],
+)
+def disconnect_shop_telegram_integration(
+    store_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin_user: User = Depends(require_super_admin),
+) -> CentralTelegramShopItem:
+    store = db.scalar(select(Store).where(Store.id == store_id))
+    if store is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Shop not found.")
+    owners = list(
+        db.scalars(
+            select(User)
+            .where(User.store_id == store.id, User.telegram_chat_id.is_not(None))
+            .order_by(User.id.asc())
+        ).all()
+    )
+    for owner in owners:
+        unlink_telegram_account(db, user=owner)
+
+    record_audit_event(
+        db,
+        event_type="super_admin_telegram_disconnected",
+        user_id=admin_user.id,
+        store_id=store.id,
+        request=request,
+        details={"disconnected_accounts": len(owners)},
+    )
+    db.commit()
+    primary_owner = db.scalar(
+        select(User)
+        .where(User.store_id == store.id, User.role.in_(["STORE_OWNER", "ADMIN"]))
+        .order_by(User.id.asc())
+    )
+    return CentralTelegramShopItem(
+        store_id=store.id,
+        shop_name=store.name,
+        owner_username=primary_owner.username if primary_owner else None,
+        telegram_enabled=bool(getattr(store, "telegram_enabled", True)),
+        telegram_connected=False,
+        telegram_username=None,
+        telegram_chat_masked=None,
+        telegram_linked_at=None,
+    )

@@ -501,6 +501,34 @@ export interface ShopOnboardingHealthOut {
   score_breakdown: string[];
 }
 
+export interface CentralTelegramShopItem {
+  store_id: number;
+  shop_name: string;
+  owner_username: string | null;
+  telegram_enabled: boolean;
+  telegram_connected: boolean;
+  telegram_username: string | null;
+  telegram_chat_masked: string | null;
+  telegram_linked_at: string | null;
+}
+
+export interface CentralTelegramManagementResponse {
+  bot_configured: boolean;
+  bot_username: string | null;
+  polling_enabled: boolean;
+  webhook_secret_configured: boolean;
+  polls_total: number;
+  poll_failures: number;
+  last_poll_at: string | null;
+  last_poll_error: string | null;
+  last_message_sent_at: string | null;
+  worker_last_run_at: string | null;
+  total_linked_shops: number;
+  disabled_shops_count: number;
+  telegram_invoices_total: number;
+  shops: CentralTelegramShopItem[];
+}
+
 export interface PlatformOnboardingResponse {
   items: ShopOnboardingHealthOut[];
 }

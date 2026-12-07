@@ -24,6 +24,8 @@ import type {
   AccountSecurityHistoryResponse,
   AuditLogListResponse,
   BackupIntelligenceResponse,
+  CentralTelegramManagementResponse,
+  CentralTelegramShopItem,
   ObservabilityHistoryResponse,
   PlatformAccount,
   PlatformAccountListResponse,
@@ -685,4 +687,15 @@ export const superAdminApi = {
       body: JSON.stringify(payload),
     }),
   getOnboarding: () => apiFetch<PlatformOnboardingResponse>("/api/v1/super-admin/onboarding"),
+  getTelegramStatus: () =>
+    apiFetch<CentralTelegramManagementResponse>("/api/v1/super-admin/telegram"),
+  toggleShopTelegram: (storeId: number, telegramEnabled: boolean) =>
+    apiFetch<CentralTelegramShopItem>(`/api/v1/super-admin/telegram/shops/${storeId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ telegram_enabled: telegramEnabled }),
+    }),
+  disconnectShopTelegram: (storeId: number) =>
+    apiFetch<CentralTelegramShopItem>(`/api/v1/super-admin/telegram/shops/${storeId}/disconnect`, {
+      method: "POST",
+    }),
 };

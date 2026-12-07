@@ -50,6 +50,39 @@ export function SuperAdminMonitoringPage() {
     queryKey: ["super-admin", "backups", "status"],
     queryFn: superAdminApi.getBackupStatus,
   });
+  const telegramQuery = useQuery({
+    queryKey: ["super-admin", "telegram"],
+    queryFn: superAdminApi.getTelegramStatus,
+  });
+  const [tgFilter, setTgFilter] = useState<"ALL" | "LINKED" | "UNLINKED" | "DISABLED">("ALL");
+
+  const toggleTgMut = useMutation({
+    mutationFn: ({ storeId, enabled }: { storeId: number; enabled: boolean }) =>
+      superAdminApi.toggleShopTelegram(storeId, enabled),
+    onSuccess: async (res) => {
+      await qc.invalidateQueries({ queryKey: ["super-admin", "telegram"] });
+      toast.success(
+        `${res.shop_name} Telegram ${res.telegram_enabled ? "enabled" : "disabled"}.`,
+        { title: "Telegram integration updated" },
+      );
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "Could not update Telegram status.");
+    },
+  });
+
+  const disconnectTgMut = useMutation({
+    mutationFn: (storeId: number) => superAdminApi.disconnectShopTelegram(storeId),
+    onSuccess: async (res) => {
+      await qc.invalidateQueries({ queryKey: ["super-admin", "telegram"] });
+      toast.success(`Disconnected Telegram for ${res.shop_name}.`, {
+        title: "Telegram disconnected",
+      });
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "Could not disconnect Telegram.");
+    },
+  });
 
   const runBackupMut = useMutation({
     mutationFn: () => superAdminApi.runBackupNow(),
@@ -439,6 +472,123 @@ export function SuperAdminMonitoringPage() {
               </CardContent>
             </Card>
           </div>
+
+          {/* Central Telegram Bot Management */}
+          {telegramQuery.data && (
+            <Card>
+              <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
+                <div>
+                  <CardTitle className="text-sm font-semibold">
+                    Central Telegram Bot &amp; Shop Integrations
+                  </CardTitle>
+                  <CardDescription className="text-xs">
+                    Bot:{" "}
+                    {telegramQuery.data.bot_username
+                      ? `@${telegramQuery.data.bot_username}`
+                      : "Unconfigured"}{" "}
+                    · Linked shops: {telegramQuery.data.total_linked_shops} · Disabled:{" "}
+                    {telegramQuery.data.disabled_shops_count} · Polls:{" "}
+                    {telegramQuery.data.polls_total} ({telegramQuery.data.poll_failures} err)
+                  </CardDescription>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(["ALL", "LINKED", "UNLINKED", "DISABLED"] as const).map((f) => (
+                    <button
+                      key={f}
+                      type="button"
+                      onClick={() => setTgFilter(f)}
+                      className={`rounded border px-2 py-1 text-[11px] font-medium ${
+                        tgFilter === f
+                          ? "border-[#14532D]/30 bg-[#F0FDF4] text-[#14532D]"
+                          : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                      }`}
+                    >
+                      {f}
+                    </button>
+                  ))}
+                </div>
+              </CardHeader>
+              <CardContent>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                        <th className="py-2 pr-3">Shop</th>
+                        <th className="py-2 pr-3">Owner</th>
+                        <th className="py-2 pr-3">Status</th>
+                        <th className="py-2 pr-3">Linked Handle</th>
+                        <th className="py-2 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {telegramQuery.data.shops
+                        .filter((s) => {
+                          if (tgFilter === "LINKED") return s.telegram_connected;
+                          if (tgFilter === "UNLINKED") return !s.telegram_connected;
+                          if (tgFilter === "DISABLED") return !s.telegram_enabled;
+                          return true;
+                        })
+                        .map((s) => (
+                          <tr key={s.store_id}>
+                            <td className="py-2 pr-3 font-medium text-slate-900">{s.shop_name}</td>
+                            <td className="py-2 pr-3 text-slate-600">{s.owner_username ?? "—"}</td>
+                            <td className="py-2 pr-3">
+                              <StatusBadge
+                                tone={
+                                  !s.telegram_enabled
+                                    ? "danger"
+                                    : s.telegram_connected
+                                      ? "success"
+                                      : "neutral"
+                                }
+                              >
+                                {!s.telegram_enabled
+                                  ? "DISABLED"
+                                  : s.telegram_connected
+                                    ? "LINKED"
+                                    : "NOT LINKED"}
+                              </StatusBadge>
+                            </td>
+                            <td className="py-2 pr-3 font-mono text-[11px] text-slate-600">
+                              {s.telegram_username ? `@${s.telegram_username}` : s.telegram_chat_masked ?? "—"}
+                            </td>
+                            <td className="py-2 text-right">
+                              <div className="inline-flex items-center gap-1.5">
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={toggleTgMut.isPending}
+                                  onClick={() =>
+                                    toggleTgMut.mutate({
+                                      storeId: s.store_id,
+                                      enabled: !s.telegram_enabled,
+                                    })
+                                  }
+                                >
+                                  {s.telegram_enabled ? "Disable" : "Enable"}
+                                </Button>
+                                {s.telegram_connected && (
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    disabled={disconnectTgMut.isPending}
+                                    onClick={() => disconnectTgMut.mutate(s.store_id)}
+                                  >
+                                    Disconnect
+                                  </Button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                </div>
+              </CardContent>
+            </Card>
+          )}
 
           <div className="grid gap-6 lg:grid-cols-2">
             <Card>

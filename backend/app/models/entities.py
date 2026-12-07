@@ -91,6 +91,9 @@ class Store(TimestampMixin, Base):
     is_active: Mapped[bool] = mapped_column(
         Boolean, default=True, server_default="1", nullable=False
     )
+    telegram_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default="1", nullable=False
+    )
 
     users: Mapped[List["User"]] = relationship(back_populates="store")
 

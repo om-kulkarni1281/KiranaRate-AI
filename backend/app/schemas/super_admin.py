@@ -515,3 +515,35 @@ class ShopOnboardingHealthOut(BaseModel):
 
 class PlatformOnboardingResponse(BaseModel):
     items: List[ShopOnboardingHealthOut] = Field(default_factory=list)
+
+
+class CentralTelegramShopItem(BaseModel):
+    store_id: int
+    shop_name: str
+    owner_username: Optional[str] = None
+    telegram_enabled: bool
+    telegram_connected: bool
+    telegram_username: Optional[str] = None
+    telegram_chat_masked: Optional[str] = None
+    telegram_linked_at: Optional[datetime] = None
+
+
+class CentralTelegramManagementResponse(BaseModel):
+    bot_configured: bool
+    bot_username: Optional[str] = None
+    polling_enabled: bool
+    webhook_secret_configured: bool
+    polls_total: int
+    poll_failures: int
+    last_poll_at: Optional[str] = None
+    last_poll_error: Optional[str] = None
+    last_message_sent_at: Optional[datetime] = None
+    worker_last_run_at: Optional[str] = None
+    total_linked_shops: int
+    disabled_shops_count: int
+    telegram_invoices_total: int
+    shops: List[CentralTelegramShopItem] = Field(default_factory=list)
+
+
+class ShopTelegramToggleRequest(BaseModel):
+    telegram_enabled: bool

@@ -522,7 +522,7 @@ export function SettingsPage() {
                 onClick={() => issueTokenMut.mutate()}
               >
                 <Link2 className="h-3.5 w-3.5" />
-                {pref?.telegram_connected ? "Relink Telegram" : "Generate Linking Token"}
+                {pref?.telegram_connected ? "Relink Telegram" : "Connect Telegram"}
               </Button>
 
               {issuedToken && (

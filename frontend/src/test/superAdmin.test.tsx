@@ -313,6 +313,40 @@ describe("Super Admin Portal Routing & Views", () => {
           ),
         );
       }
+      if (url.includes("/api/v1/super-admin/telegram")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              bot_configured: true,
+              bot_username: "KiranaIQ_Omkulkarni_bot",
+              polling_enabled: true,
+              webhook_secret_configured: true,
+              polls_total: 12,
+              poll_failures: 0,
+              last_poll_at: "2026-12-07T08:00:00Z",
+              last_poll_error: null,
+              last_message_sent_at: "2026-12-07T08:00:00Z",
+              worker_last_run_at: "2026-12-07T08:00:00Z",
+              total_linked_shops: 1,
+              disabled_shops_count: 0,
+              telegram_invoices_total: 3,
+              shops: [
+                {
+                  store_id: 1,
+                  shop_name: "Alpha Kirana",
+                  owner_username: "alpha_owner",
+                  telegram_enabled: true,
+                  telegram_connected: true,
+                  telegram_username: "alpha_tg",
+                  telegram_chat_masked: "****1001",
+                  telegram_linked_at: "2026-12-07T08:00:00Z",
+                },
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
       if (url.includes("/api/v1/super-admin/backups/status")) {
         return Promise.resolve(
           new Response(
@@ -429,6 +463,8 @@ describe("Super Admin Portal Routing & Views", () => {
       expect(screen.getByText("Advanced Observability")).toBeInTheDocument();
       expect(screen.getByText(/12.5 ms P50/)).toBeInTheDocument();
       expect(screen.getByText("Backup Intelligence")).toBeInTheDocument();
+      expect(screen.getByText(/Central Telegram Bot/)).toBeInTheDocument();
+      expect(screen.getByText(/@KiranaIQ_Omkulkarni_bot/)).toBeInTheDocument();
     });
   });
 });

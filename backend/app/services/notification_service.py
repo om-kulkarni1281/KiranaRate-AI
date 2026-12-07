@@ -21,6 +21,7 @@ from app.models import (
     NotificationPreference,
     NotificationStatus,
     PriceAlert,
+    Store,
     User,
 )
 from app.providers.notifications import (
@@ -229,6 +230,10 @@ def enqueue_notifications_for_alerts(
         owner, pref = owner_bundle
         if not pref.telegram_enabled or not (owner.telegram_chat_id or "").strip():
             continue
+        if owner.store_id is not None:
+            st = db.scalar(select(Store).where(Store.id == owner.store_id))
+            if st is not None and not getattr(st, "telegram_enabled", True):
+                continue
 
         preferred_cats = parse_categories_json(pref.preferred_categories_json)
         recipient = owner.telegram_chat_id.strip()

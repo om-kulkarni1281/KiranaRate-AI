@@ -20,9 +20,11 @@ from app.core.config import Settings
 from app.models import (
     NotificationFrequency,
     NotificationPreference,
+    Store,
     TelegramLinkToken,
     User,
 )
+from app.services.audit_log import record_audit_event
 
 
 def _utc_now() -> datetime:
@@ -214,9 +216,56 @@ def consume_telegram_link_token(
         db.rollback()
         return False, "Associated owner account is inactive or missing.", None
 
+    if user.store_id is not None:
+        store = db.scalar(select(Store).where(Store.id == user.store_id))
+        if store is not None and not getattr(store, "telegram_enabled", True):
+            db.rollback()
+            record_audit_event(
+                db,
+                event_type="telegram_link_failed",
+                user_id=user.id,
+                store_id=user.store_id,
+                details={"reason": "store_telegram_disabled"},
+            )
+            db.commit()
+            return False, "Telegram integration is disabled for this store.", None
+
+    conflict_user = db.scalar(
+        select(User).where(
+            User.telegram_chat_id == cleaned_chat,
+            User.id != user.id,
+            User.is_active.is_(True),
+        )
+    )
+    if conflict_user is not None:
+        db.rollback()
+        record_audit_event(
+            db,
+            event_type="telegram_link_failed",
+            user_id=user.id,
+            store_id=user.store_id,
+            details={
+                "reason": "telegram_chat_already_linked",
+                "chat_masked": mask_chat_id(cleaned_chat),
+            },
+        )
+        db.commit()
+        return (
+            False,
+            "This Telegram account is already linked to another KiranaIQ store. Disconnect it from that account first.",
+            None,
+        )
+
     user.telegram_chat_id = cleaned_chat
     user.telegram_username = username.strip()[:128] if username else None
     user.telegram_linked_at = now
+    record_audit_event(
+        db,
+        event_type="telegram_linked",
+        user_id=user.id,
+        store_id=user.store_id,
+        details={"chat_masked": mask_chat_id(cleaned_chat)},
+    )
     db.commit()
     db.refresh(user)
     return True, "Telegram account linked successfully.", user
@@ -333,6 +382,16 @@ def process_telegram_updates_once(
                     f"tg_unlinked:{evt.update_id}",
                 )
                 continue
+
+            if linked_user.store_id is not None:
+                store_obj = db.scalar(select(Store).where(Store.id == linked_user.store_id))
+                if store_obj is not None and not getattr(store_obj, "telegram_enabled", True):
+                    _safe_reply(
+                        chat_id,
+                        "Telegram integration is currently disabled for your store. Contact platform support or check Settings.",
+                        f"tg_disabled:{evt.update_id}",
+                    )
+                    continue
 
             source_ref = f"tg:{chat_id}:{evt.update_id}"
             already_ingested = db.scalar(

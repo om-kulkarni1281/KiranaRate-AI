@@ -41,6 +41,7 @@ from app.schemas import (
     StaffStatusUpdateRequest,
     UserOut,
 )
+from app.services.telegram_linking import get_or_create_preferences
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -145,6 +146,7 @@ def setup_initial_admin(
     db.add(user)
     db.commit()
     db.refresh(user)
+    get_or_create_preferences(db, user_id=user.id, cfg=cfg)
 
     # Rotate CSRF token on privilege boundary change
     request.session["csrf_token"] = generate_csrf_token()
@@ -233,6 +235,7 @@ def register_store_owner(
     )
     db.commit()
     db.refresh(user)
+    get_or_create_preferences(db, user_id=user.id, cfg=cfg)
 
     request.session["csrf_token"] = generate_csrf_token()
     return _to_user_out(user)
