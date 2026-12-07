@@ -434,13 +434,23 @@ export interface BackupIntelligenceResponse {
   latest_backup_name: string | null;
   latest_backup_at: string | null;
   latest_backup_sha256: string | null;
+  latest_backup_size_bytes?: number;
   integrity_status: string;
   integrity_detail: string;
+  encryption_configured?: boolean;
+  checksum_status?: string;
   offsite_status: string;
   offsite_encrypted: boolean;
   offsite_last_sync_at: string | null;
   offsite_latest_file: string | null;
   offsite_detail: string;
+  worker_status?: string;
+  worker_heartbeat_at?: string | null;
+  last_failure_at?: string | null;
+  last_failure_message?: string | null;
+  last_restore_test_at?: string | null;
+  last_restore_test_status?: string;
+  last_restore_test_detail?: string | null;
 }
 
 // --- P3: SaaS Subscriptions, Quotas & Onboarding Intelligence ---

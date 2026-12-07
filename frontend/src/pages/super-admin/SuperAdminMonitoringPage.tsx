@@ -323,6 +323,39 @@ export function SuperAdminMonitoringPage() {
                       </StatusBadge>
                     </div>
                     <div className="flex items-center justify-between">
+                      <span className="text-slate-500">Checksum (SHA-256)</span>
+                      <StatusBadge
+                        tone={
+                          backupQuery.data.checksum_status === "VERIFIED"
+                            ? "success"
+                            : backupQuery.data.checksum_status === "MISMATCH" ||
+                                backupQuery.data.checksum_status === "FAILED"
+                              ? "danger"
+                              : "neutral"
+                        }
+                      >
+                        {backupQuery.data.checksum_status ?? "UNAVAILABLE"}
+                      </StatusBadge>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500">Encryption (AES-256-GCM)</span>
+                      <StatusBadge
+                        tone={
+                          backupQuery.data.offsite_encrypted
+                            ? "success"
+                            : backupQuery.data.encryption_configured
+                              ? "warning"
+                              : "neutral"
+                        }
+                      >
+                        {backupQuery.data.offsite_encrypted
+                          ? "ENCRYPTED"
+                          : backupQuery.data.encryption_configured
+                            ? "READY"
+                            : "NOT_CONFIGURED"}
+                      </StatusBadge>
+                    </div>
+                    <div className="flex items-center justify-between">
                       <span className="text-slate-500">Offsite Sync</span>
                       <StatusBadge
                         tone={
@@ -334,16 +367,58 @@ export function SuperAdminMonitoringPage() {
                         }
                       >
                         {backupQuery.data.offsite_status}
-                        {backupQuery.data.offsite_encrypted ? " (AES-GCM)" : ""}
                       </StatusBadge>
                     </div>
-                    <div className="border-t border-slate-100 pt-2 text-[11px] text-slate-600 space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500">Backup Worker</span>
+                      <StatusBadge
+                        tone={
+                          backupQuery.data.worker_status === "HEALTHY"
+                            ? "success"
+                            : backupQuery.data.worker_status === "FAILED"
+                              ? "danger"
+                              : backupQuery.data.worker_status === "STALE"
+                                ? "warning"
+                                : "neutral"
+                        }
+                      >
+                        {backupQuery.data.worker_status ?? "UNAVAILABLE"}
+                      </StatusBadge>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500">Restore Verification</span>
+                      <StatusBadge
+                        tone={
+                          backupQuery.data.last_restore_test_status === "PASSED"
+                            ? "success"
+                            : backupQuery.data.last_restore_test_status === "FAILED"
+                              ? "danger"
+                              : "neutral"
+                        }
+                      >
+                        {backupQuery.data.last_restore_test_status ?? "NOT_RUN"}
+                      </StatusBadge>
+                    </div>
+                    <div className="space-y-1 border-t border-slate-100 pt-2 text-[11px] text-slate-600">
                       <div>
-                        Latest:{" "}
+                        Last Backup:{" "}
                         {backupQuery.data.latest_backup_at
                           ? formatShortDate(backupQuery.data.latest_backup_at)
                           : "None yet"}
+                        {backupQuery.data.latest_backup_size_bytes
+                          ? ` (${formatBytes(backupQuery.data.latest_backup_size_bytes)})`
+                          : ""}
                       </div>
+                      {backupQuery.data.worker_heartbeat_at && (
+                        <div>
+                          Worker Heartbeat: {formatShortDate(backupQuery.data.worker_heartbeat_at)}
+                        </div>
+                      )}
+                      {backupQuery.data.last_restore_test_at && (
+                        <div>
+                          Last Restore Test: {formatShortDate(backupQuery.data.last_restore_test_at)}
+                        </div>
+                      )}
                       <div>
                         Invoice Storage: {backupQuery.data.invoice_storage_files} files (
                         {formatBytes(backupQuery.data.invoice_storage_bytes)})
@@ -352,6 +427,12 @@ export function SuperAdminMonitoringPage() {
                         Backups: {backupQuery.data.backup_files_count} files (
                         {formatBytes(backupQuery.data.backup_total_bytes)})
                       </div>
+                      {backupQuery.data.last_failure_message && (
+                        <div className="rounded bg-rose-50 px-2 py-1 text-rose-700">
+                          Last failure ({backupQuery.data.last_failure_at ? formatShortDate(backupQuery.data.last_failure_at) : "recent"}):{" "}
+                          {backupQuery.data.last_failure_message}
+                        </div>
+                      )}
                     </div>
                   </>
                 )}

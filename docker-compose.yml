@@ -13,6 +13,7 @@ services:
       - kiranaiq_v2_data:/app/data
       - kiranaiq_v2_storage:/app/storage/invoices
       - kiranaiq_v2_backups:/app/backups
+      - ${KIRANAIQ_HOST_OFFSITE_DIR:-./backups_offsite}:/app/offsite_backups
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready')"]
@@ -49,6 +50,7 @@ services:
       - kiranaiq_v2_storage:/app/storage/invoices
       - kiranaiq_v2_backups:/app/backups
       - ${KIRANAIQ_HOST_OFFSITE_DIR:-./backups_offsite}:/app/offsite_backups
+      - ${KIRANAIQ_HOST_OFFSITE_DIR:-./backups_offsite}:/app/offsite_backups
     entrypoint:
       - python
       - -m
@@ -60,6 +62,8 @@ services:
       - /app/backups
       - --storage-dir
       - /app/storage/invoices
+      - --mirror-dir
+      - /app/offsite_backups
       - --keep
       - "14"
       - --interval

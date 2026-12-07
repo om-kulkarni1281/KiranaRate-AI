@@ -437,13 +437,23 @@ class BackupIntelligenceResponse(BaseModel):
     latest_backup_name: Optional[str] = None
     latest_backup_at: Optional[str] = None
     latest_backup_sha256: Optional[str] = None
+    latest_backup_size_bytes: int = 0
     integrity_status: str
     integrity_detail: str
+    encryption_configured: bool = False
+    checksum_status: str = "UNAVAILABLE"
     offsite_status: str
     offsite_encrypted: bool
     offsite_last_sync_at: Optional[str] = None
     offsite_latest_file: Optional[str] = None
     offsite_detail: str
+    worker_status: str = "UNAVAILABLE"
+    worker_heartbeat_at: Optional[str] = None
+    last_failure_at: Optional[str] = None
+    last_failure_message: Optional[str] = None
+    last_restore_test_at: Optional[str] = None
+    last_restore_test_status: str = "NOT_RUN"
+    last_restore_test_detail: Optional[str] = None
 
 
 # --- P3: SaaS Subscriptions, Quotas & Onboarding Intelligence ---

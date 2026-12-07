@@ -230,3 +230,122 @@ def test_disaster_recovery_atomic_interrupted_sync_and_storage_restore(
     conn = sqlite3.connect(rec_db)
     assert conn.execute("PRAGMA integrity_check;").fetchone()[0] == "ok"
     conn.close()
+
+
+def test_backup_failure_modes_and_intelligence_status(
+    migrated_db_url: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import errno
+    import scripts.backup_db as bkp_mod
+    from cryptography.exceptions import InvalidTag
+    from app.core.config import Settings
+    from app.services.backup_intel import get_backup_intelligence
+    from scripts.backup_db import (
+        _record_worker_status,
+        backup_sqlite_database,
+        main as backup_main,
+        mirror_backup_file,
+        restore_sqlite_database,
+        restore_storage_archive,
+        verify_backup_manifest,
+        verify_backup_restore,
+    )
+
+    db_file = Path(migrated_db_url.removeprefix("sqlite:///"))
+    data_dir = tmp_path / "data"
+    storage_dir = data_dir / "invoices"
+    storage_dir.mkdir(parents=True, exist_ok=True)
+    (storage_dir / "sample.jpg").write_bytes(b"FAKEJPEG")
+    backup_dir = tmp_path / "backups"
+    offsite_dir = tmp_path / "backups_offsite"
+
+    # Configure KIRANAIQ_BACKUP_PASSPHRASE (preferred env var)
+    passphrase = "ProdGradePassphrase!2026"
+    monkeypatch.setenv("KIRANAIQ_BACKUP_PASSPHRASE", passphrase)
+    monkeypatch.setenv("KIRANAIQ_OFFSITE_BACKUP_DIR", str(offsite_dir))
+
+    assert backup_main(["backup", "--source", str(db_file), "--out-dir", str(backup_dir)]) == 0
+    manifest = verify_backup_manifest(offsite_dir)
+    enc_file = offsite_dir / str(manifest["latest_file"])
+    assert enc_file.suffix == ".enc"
+
+    # 1. Missing encryption passphrase
+    with pytest.raises(ValueError, match="Passphrase is required"):
+        restore_sqlite_database(enc_file, tmp_path / "r_missing.db", passphrase=None)
+    with pytest.raises(ValueError, match="Passphrase is required"):
+        restore_storage_archive(enc_file, tmp_path / "r_missing_dir", passphrase=None)
+
+    # 2. Invalid passphrase
+    with pytest.raises(InvalidTag):
+        restore_sqlite_database(enc_file, tmp_path / "r_wrong.db", passphrase="WrongPassphrase!999")
+
+    # 3. Corrupted encrypted backup (tampered header & tampered ciphertext)
+    bad_hdr = tmp_path / "bad_header.db.enc"
+    bad_hdr.write_bytes(b"BADHDR01" + enc_file.read_bytes()[8:])
+    with pytest.raises(ValueError, match="Invalid encrypted backup file header"):
+        restore_sqlite_database(bad_hdr, tmp_path / "r_bad_hdr.db", passphrase=passphrase)
+
+    bad_ct = tmp_path / "bad_cipher.db.enc"
+    raw = bytearray(enc_file.read_bytes())
+    raw[-1] ^= 0xFF
+    bad_ct.write_bytes(bytes(raw))
+    with pytest.raises(InvalidTag):
+        restore_sqlite_database(bad_ct, tmp_path / "r_bad_ct.db", passphrase=passphrase)
+
+    # 4. Isolated restore verification succeeds & records metadata
+    res = verify_backup_restore(enc_file, passphrase=passphrase, record_dir=backup_dir)
+    assert res["status"] == "PASSED"
+    assert res["sqlite_integrity"] == "ok"
+    assert res["encrypted"] is True
+
+    # 5. Backup intelligence reports healthy when worker status recorded, UNAVAILABLE when missing
+    cfg = Settings(
+        v2_database_url=migrated_db_url,
+        v2_storage_dir=str(storage_dir),
+    )
+    intel_unavail = get_backup_intelligence(cfg)
+    assert intel_unavail["worker_status"] == "UNAVAILABLE"
+    assert intel_unavail["encryption_configured"] is True
+    assert intel_unavail["checksum_status"] == "VERIFIED"
+    assert intel_unavail["last_restore_test_status"] == "PASSED"
+
+    _record_worker_status(
+        backup_dir,
+        success_at="2099-01-01T00:00:00+00:00",
+        heartbeat_at="2099-01-01T00:00:00+00:00",
+        encrypted=True,
+        offsite_sync_ok=True,
+    )
+    assert get_backup_intelligence(cfg)["worker_status"] == "HEALTHY"
+
+    _record_worker_status(
+        backup_dir,
+        failure_at="2099-01-02T00:00:00+00:00",
+        failure_message="Offsite sync failed token=SECRET123",
+        offsite_sync_ok=False,
+    )
+    intel_fail = get_backup_intelligence(cfg)
+    assert intel_fail["worker_status"] == "FAILED"
+    assert "SECRET123" not in (intel_fail["last_failure_message"] or "")
+    assert "[redacted]" in (intel_fail["last_failure_message"] or "")
+
+    # 6. Checksum mismatch detected in offsite manifest
+    (offsite_dir / "latest_manifest.json").write_text(
+        json.dumps({**manifest, "sha256": "0" * 64}), encoding="utf-8"
+    )
+    intel_mismatch = get_backup_intelligence(cfg)
+    assert intel_mismatch["offsite_status"] == "FAILED"
+    assert intel_mismatch["checksum_status"] == "MISMATCH"
+
+    # 7. Insufficient storage (ENOSPC) leaves previous valid encrypted artifact untouched
+    snap = backup_sqlite_database(db_file, backup_dir, keep_last=5)
+    def _enospc(*_a, **_kw):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(bkp_mod, "encrypt_backup_file", _enospc)
+    with pytest.raises(OSError):
+        mirror_backup_file(snap, offsite_dir, keep_last=5, encryption_passphrase=passphrase)
+    assert enc_file.is_file()
+    assert not list(offsite_dir.glob(".*.tmp"))

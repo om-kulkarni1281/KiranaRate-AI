@@ -323,6 +323,98 @@ def restore_sqlite_database(
     _verify_sqlite_integrity(target)
 
 
+def _write_json_atomic(target: Path, payload: dict[str, object]) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = target.parent / f".{target.name}.tmp"
+    tmp_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    os.replace(tmp_path, target)
+
+
+def _record_worker_status(
+    out_dir: Path,
+    *,
+    heartbeat_at: Optional[str] = None,
+    success_at: Optional[str] = None,
+    failure_at: Optional[str] = None,
+    failure_message: Optional[str] = None,
+    encrypted: Optional[bool] = None,
+    offsite_sync_ok: Optional[bool] = None,
+) -> None:
+    status_path = out_dir.resolve() / ".backup_worker_status.json"
+    existing: dict[str, object] = {}
+    if status_path.is_file():
+        try:
+            existing = json.loads(status_path.read_text(encoding="utf-8"))
+        except Exception:
+            existing = {}
+    now_iso = datetime.now(timezone.utc).isoformat()
+    existing["last_heartbeat_at"] = heartbeat_at or now_iso
+    if success_at is not None:
+        existing["last_success_at"] = success_at
+    if failure_at is not None:
+        existing["last_failure_at"] = failure_at
+    if failure_message is not None:
+        existing["last_failure_message"] = _redact_sync_output(failure_message)
+    if encrypted is not None:
+        existing["encrypted"] = encrypted
+    if offsite_sync_ok is not None:
+        existing["offsite_sync_ok"] = offsite_sync_ok
+    _write_json_atomic(status_path, existing)
+
+
+def verify_backup_restore(
+    backup_file: Path,
+    *,
+    passphrase: Optional[str] = None,
+    storage_archive: Optional[Path] = None,
+    record_dir: Optional[Path] = None,
+) -> dict[str, object]:
+    """Restore a backup into an isolated temp dir, verify integrity, and optionally record result."""
+    with tempfile.TemporaryDirectory(prefix="kiq_restore_verify_") as td:
+        td_path = Path(td)
+        restored_db = td_path / "restored_verify.db"
+        restore_sqlite_database(backup_file, restored_db, passphrase=passphrase)
+
+        conn = sqlite3.connect(str(restored_db), timeout=10.0)
+        try:
+            integrity = conn.execute("PRAGMA integrity_check;").fetchone()
+            if not integrity or integrity[0] != "ok":
+                raise RuntimeError(f"Restored SQLite integrity check failed: {integrity}")
+            tables = [
+                row[0]
+                for row in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%';"
+                ).fetchall()
+            ]
+            row_counts: dict[str, int] = {}
+            for tbl in tables:
+                safe_tbl = tbl.replace('"', '""')
+                row_counts[tbl] = int(conn.execute(f'SELECT COUNT(*) FROM "{safe_tbl}"').fetchone()[0])
+        finally:
+            conn.close()
+
+        restored_files = 0
+        if storage_archive is not None:
+            restored_storage = td_path / "restored_storage"
+            restored_files = restore_storage_archive(
+                storage_archive, restored_storage, passphrase=passphrase
+            )
+
+        result: dict[str, object] = {
+            "status": "PASSED",
+            "verified_at": datetime.now(timezone.utc).isoformat(),
+            "backup_file": backup_file.name,
+            "encrypted": backup_file.suffix == ".enc",
+            "sqlite_integrity": "ok",
+            "tables_count": len(tables),
+            "row_counts": row_counts,
+            "restored_storage_files": restored_files,
+        }
+        if record_dir is not None:
+            _write_json_atomic(record_dir.resolve() / ".restore_verification.json", result)
+        return result
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="KiranaIQ V2 SQLite backup and restore CLI")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -350,7 +442,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     env_mirror = os.environ.get("KIRANAIQ_OFFSITE_BACKUP_DIR", "").strip()
     env_sync_cmd = os.environ.get("KIRANAIQ_OFFSITE_SYNC_CMD", "").strip()
-    env_enc_key = os.environ.get("KIRANAIQ_BACKUP_ENCRYPTION_KEY", "").strip() or None
+    env_enc_key = (
+        os.environ.get("KIRANAIQ_BACKUP_PASSPHRASE", "").strip()
+        or os.environ.get("KIRANAIQ_BACKUP_ENCRYPTION_KEY", "").strip()
+        or None
+    )
 
     if args.command == "backup":
         with _backup_lock(args.out_dir):
@@ -396,10 +492,25 @@ def main(argv: list[str] | None = None) -> int:
                                 )
                                 for old in archives[args.keep :]:
                                     old.unlink(missing_ok=True)
+                        sync_ok: Optional[bool] = None
                         if env_sync_cmd:
-                            run_offsite_sync_command(env_sync_cmd)
+                            sync_ok = run_offsite_sync_command(env_sync_cmd)
+                            if not sync_ok:
+                                raise RuntimeError("Off-site sync command failed after retries.")
+                        _record_worker_status(
+                            args.out_dir,
+                            success_at=datetime.now(timezone.utc).isoformat(),
+                            encrypted=bool(env_enc_key and mirror_dir is not None),
+                            offsite_sync_ok=sync_ok if env_sync_cmd else bool(mirror_dir is not None),
+                        )
                         print(f"Backup cycle complete: {out}", flush=True)
                 except Exception as exc:
+                    _record_worker_status(
+                        args.out_dir,
+                        failure_at=datetime.now(timezone.utc).isoformat(),
+                        failure_message=str(exc),
+                        offsite_sync_ok=False,
+                    )
                     print(f"Backup cycle warning: {_redact_sync_output(str(exc))}", flush=True)
             time.sleep(max(60, int(args.interval)))
         return 0
