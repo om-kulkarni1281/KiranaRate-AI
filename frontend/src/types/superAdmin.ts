@@ -440,3 +440,55 @@ export interface BackupIntelligenceResponse {
   offsite_latest_file: string | null;
   offsite_detail: string;
 }
+
+// --- P3: SaaS Subscriptions, Quotas & Onboarding Intelligence ---
+
+export interface SubscriptionPlanOut {
+  code: string;
+  name: string;
+  monthly_invoice_limit: number | null;
+  max_staff_users: number | null;
+  storage_limit_mb: number | null;
+  advanced_features_enabled: boolean;
+}
+
+export interface ShopSubscriptionOut {
+  store_id: number;
+  shop_name: string;
+  is_shop_active: boolean;
+  plan_code: string;
+  plan_name: string;
+  status: string;
+  period_start_ym: string;
+  invoices_used: number;
+  monthly_invoice_limit: number | null;
+  invoice_usage_pct: number | null;
+  staff_used: number;
+  max_staff_users: number | null;
+  storage_used_mb: number;
+  storage_limit_mb: number | null;
+  warning_80_pct: boolean;
+}
+
+export interface ShopSubscriptionListResponse {
+  plans: SubscriptionPlanOut[];
+  items: ShopSubscriptionOut[];
+}
+
+export interface ShopOnboardingHealthOut {
+  store_id: number;
+  shop_name: string;
+  registered_at: string;
+  hours_to_first_upload: number | null;
+  hours_to_first_posted: number | null;
+  telegram_connected: boolean;
+  product_count: number;
+  invoice_count: number;
+  last_activity_at: string | null;
+  health_score: number;
+  score_breakdown: string[];
+}
+
+export interface PlatformOnboardingResponse {
+  items: ShopOnboardingHealthOut[];
+}

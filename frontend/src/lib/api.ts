@@ -34,11 +34,14 @@ import type {
   PlatformGovernanceConfigUpdate,
   PlatformMonitoring,
   PlatformObservability,
+  PlatformOnboardingResponse,
   PlatformOverview,
   RescanTriggerResponse,
   SecurityForensicsResponse,
   ShopDetail,
   ShopListResponse,
+  ShopSubscriptionListResponse,
+  ShopSubscriptionOut,
   ShopSummary,
 } from "@/types/superAdmin";
 import type {
@@ -407,6 +410,22 @@ export const intelligenceApi = {
     ),
   getOverview: (lookbackDays = 30) =>
     apiFetch<DashboardOverview>(`/api/v1/dashboard/overview?lookback_days=${lookbackDays}`),
+  getUsage: () =>
+    apiFetch<{
+      store_id: number | null;
+      plan_code: string;
+      plan_name: string;
+      status: string;
+      invoices_used: number;
+      monthly_invoice_limit: number | null;
+      invoice_usage_pct: number | null;
+      staff_used: number;
+      max_staff_users: number | null;
+      storage_used_mb: number;
+      storage_limit_mb: number | null;
+      warning_80_pct: boolean;
+      warnings: string[];
+    }>("/api/v1/dashboard/usage"),
   getForecast: (lookbackDays = 30, horizonDays = 30) =>
     apiFetch<{
       lookback_days: number;
@@ -607,4 +626,21 @@ export const superAdminApi = {
     apiFetch<BackupIntelligenceResponse>("/api/v1/super-admin/backups/run", {
       method: "POST",
     }),
+  listSubscriptions: () =>
+    apiFetch<ShopSubscriptionListResponse>("/api/v1/super-admin/subscriptions"),
+  updateSubscription: (
+    storeId: number,
+    payload: {
+      plan_code?: string;
+      status?: string;
+      custom_invoice_limit?: number;
+      custom_staff_limit?: number;
+      custom_storage_limit_mb?: number;
+    },
+  ) =>
+    apiFetch<ShopSubscriptionOut>(`/api/v1/super-admin/subscriptions/${storeId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  getOnboarding: () => apiFetch<PlatformOnboardingResponse>("/api/v1/super-admin/onboarding"),
 };

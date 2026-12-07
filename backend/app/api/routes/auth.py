@@ -29,6 +29,7 @@ from app.core.security import (
 from app.models import Store, User
 from app.services.audit_log import record_audit_event
 from app.services.platform_config import get_platform_config
+from app.services.subscription_service import enforce_staff_quota
 from app.schemas import (
     AuthStatusResponse,
     ChangePasswordRequest,
@@ -455,6 +456,7 @@ def create_staff_member(
     current_user: User = Depends(require_owner_or_admin),
 ) -> StaffMemberOut:
     """Create a store-scoped STAFF user who can upload and draft-review bills without approval rights."""
+    enforce_staff_quota(db, current_user.store_id)
     username_clean, email_clean = _validate_credentials(
         payload.username, payload.email, payload.password, payload.confirm_password
     )

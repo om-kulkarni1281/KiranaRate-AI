@@ -442,3 +442,64 @@ class BackupIntelligenceResponse(BaseModel):
     offsite_last_sync_at: Optional[str] = None
     offsite_latest_file: Optional[str] = None
     offsite_detail: str
+
+
+# --- P3: SaaS Subscriptions, Quotas & Onboarding Intelligence ---
+
+
+class SubscriptionPlanOut(BaseModel):
+    code: str
+    name: str
+    monthly_invoice_limit: Optional[int] = None
+    max_staff_users: Optional[int] = None
+    storage_limit_mb: Optional[int] = None
+    advanced_features_enabled: bool
+
+
+class ShopSubscriptionOut(BaseModel):
+    store_id: int
+    shop_name: str
+    is_shop_active: bool
+    plan_code: str
+    plan_name: str
+    status: str
+    period_start_ym: str
+    invoices_used: int
+    monthly_invoice_limit: Optional[int] = None
+    invoice_usage_pct: Optional[float] = None
+    staff_used: int
+    max_staff_users: Optional[int] = None
+    storage_used_mb: float
+    storage_limit_mb: Optional[int] = None
+    warning_80_pct: bool
+
+
+class ShopSubscriptionListResponse(BaseModel):
+    plans: List[SubscriptionPlanOut] = Field(default_factory=list)
+    items: List[ShopSubscriptionOut] = Field(default_factory=list)
+
+
+class ShopSubscriptionUpdateRequest(BaseModel):
+    plan_code: Optional[str] = Field(default=None, max_length=32)
+    status: Optional[str] = Field(default=None, max_length=24)
+    custom_invoice_limit: Optional[int] = Field(default=None, ge=1)
+    custom_staff_limit: Optional[int] = Field(default=None, ge=0)
+    custom_storage_limit_mb: Optional[int] = Field(default=None, ge=10)
+
+
+class ShopOnboardingHealthOut(BaseModel):
+    store_id: int
+    shop_name: str
+    registered_at: datetime
+    hours_to_first_upload: Optional[float] = None
+    hours_to_first_posted: Optional[float] = None
+    telegram_connected: bool
+    product_count: int
+    invoice_count: int
+    last_activity_at: Optional[datetime] = None
+    health_score: int
+    score_breakdown: List[str] = Field(default_factory=list)
+
+
+class PlatformOnboardingResponse(BaseModel):
+    items: List[ShopOnboardingHealthOut] = Field(default_factory=list)

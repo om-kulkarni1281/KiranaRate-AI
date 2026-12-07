@@ -637,3 +637,45 @@ class ObservabilityRollup(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utc_now, nullable=False
     )
+
+
+class SubscriptionPlan(Base):
+    """Configurable SaaS subscription tiers (Free, Starter, Pro, Enterprise)."""
+
+    __tablename__ = "subscription_plans"
+
+    code: Mapped[str] = mapped_column(String(32), primary_key=True)
+    name: Mapped[str] = mapped_column(String(64), nullable=False)
+    monthly_invoice_limit: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    max_staff_users: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    storage_limit_mb: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    advanced_features_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+
+class StoreSubscription(Base):
+    """Per-shop subscription assignment, custom overrides, and monthly usage tracking."""
+
+    __tablename__ = "store_subscriptions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    store_id: Mapped[int] = mapped_column(
+        ForeignKey("stores.id", ondelete="CASCADE"), unique=True, nullable=False, index=True
+    )
+    plan_code: Mapped[str] = mapped_column(
+        ForeignKey("subscription_plans.code", ondelete="RESTRICT"),
+        default="FREE",
+        nullable=False,
+    )
+    status: Mapped[str] = mapped_column(String(24), default="ACTIVE", nullable=False)
+    custom_invoice_limit: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    custom_staff_limit: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    custom_storage_limit_mb: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    period_start_ym: Mapped[str] = mapped_column(String(7), nullable=False)
+    invoices_used_in_period: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    updated_by: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utc_now, onupdate=_utc_now, nullable=False
+    )

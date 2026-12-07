@@ -25,6 +25,7 @@ from app.services.procurement_intel import (
     build_price_comparison_list,
     build_product_intelligence_detail,
 )
+from app.services.subscription_service import get_store_usage_summary
 
 router = APIRouter(tags=["intelligence"])
 
@@ -85,6 +86,30 @@ def get_dashboard_overview(
         min_gap_paise=cfg.price_alert_min_gap_paise,
         store_id=_user.store_id,
     )
+
+
+@router.get("/dashboard/usage")
+def get_dashboard_usage(
+    db: Session = Depends(get_db),
+    user: User = Depends(require_current_user),
+) -> dict[str, object]:
+    """Return current shop subscription plan, usage meters, and 80% quota warnings."""
+    if user.store_id is None:
+        return {
+            "store_id": None,
+            "plan_code": "PLATFORM",
+            "plan_name": "Platform",
+            "status": "ACTIVE",
+            "invoices_used": 0,
+            "monthly_invoice_limit": None,
+            "staff_used": 0,
+            "max_staff_users": None,
+            "storage_used_mb": 0.0,
+            "storage_limit_mb": None,
+            "warning_80_pct": False,
+            "warnings": [],
+        }
+    return get_store_usage_summary(db, user.store_id)
 
 
 @router.get("/intelligence/reorder-sheet.csv")

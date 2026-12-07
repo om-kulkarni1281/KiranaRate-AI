@@ -42,7 +42,13 @@ export function OverviewPage() {
     queryFn: () => intelligenceApi.getForecast(30, 30),
   });
 
+  const usageQuery = useQuery({
+    queryKey: ["dashboard-usage"],
+    queryFn: () => intelligenceApi.getUsage(),
+  });
+
   const ov = overviewQuery.data;
+  const usage = usageQuery.data;
   const fc = forecastQuery.data;
   const recentItems = invoicesQuery.data?.items ?? [];
 
@@ -142,6 +148,52 @@ export function OverviewPage() {
                     </span>
                   </div>
                 ))}
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {usage && usage.store_id !== null && (
+        <Card className="mt-5">
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-3">
+            <div>
+              <CardTitle className="text-sm font-semibold">
+                Plan &amp; Monthly Quota ({usage.plan_name})
+              </CardTitle>
+              <CardDescription className="text-xs">
+                Monthly invoice scans, active staff seats, and invoice storage usage
+              </CardDescription>
+            </div>
+            <StatusBadge tone={usage.status === "ACTIVE" ? "success" : "danger"}>
+              {usage.status}
+            </StatusBadge>
+          </CardHeader>
+          <CardContent className="space-y-3 text-xs">
+            {usage.warning_80_pct && usage.warnings.length > 0 && (
+              <div className="rounded-md border border-amber-200 bg-amber-50 p-2.5 text-amber-900">
+                {usage.warnings.join(" ")}
+              </div>
+            )}
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="rounded-md border border-slate-200 p-2.5">
+                <div className="text-slate-500">Monthly Invoices</div>
+                <div className="mt-1 font-mono font-semibold text-slate-900">
+                  {usage.invoices_used} / {usage.monthly_invoice_limit ?? "Unlimited"}
+                </div>
+              </div>
+              <div className="rounded-md border border-slate-200 p-2.5">
+                <div className="text-slate-500">Staff Seats</div>
+                <div className="mt-1 font-mono font-semibold text-slate-900">
+                  {usage.staff_used} / {usage.max_staff_users ?? "Unlimited"}
+                </div>
+              </div>
+              <div className="rounded-md border border-slate-200 p-2.5">
+                <div className="text-slate-500">Invoice Storage</div>
+                <div className="mt-1 font-mono font-semibold text-slate-900">
+                  {usage.storage_used_mb} MB /{" "}
+                  {usage.storage_limit_mb !== null ? `${usage.storage_limit_mb} MB` : "Unlimited"}
+                </div>
               </div>
             </div>
           </CardContent>

@@ -46,7 +46,9 @@ from app.schemas.super_admin import (
     PlatformAnalyticsResponse,
     PlatformBusinessIntelligenceResponse,
     PlatformObservabilityResponse,
+    PlatformOnboardingResponse,
     SecurityForensicsResponse,
+    ShopOnboardingHealthOut,
     SupplierExtractionAccuracyOut,
 )
 from app.services.platform_config import get_platform_config
@@ -991,3 +993,114 @@ def build_ai_intelligence(db: Session) -> PlatformAiIntelligenceResponse:
         field_accuracy=field_accuracy,
         supplier_accuracy=supplier_accuracy[:15],
     )
+
+
+def build_onboarding_intelligence(db: Session) -> PlatformOnboardingResponse:
+    stores = list(db.scalars(select(Store).order_by(Store.created_at.desc(), Store.id.desc())).all())
+    if not stores:
+        return PlatformOnboardingResponse(items=[])
+
+    first_upload_map = {
+        sid: dt
+        for sid, dt in db.execute(
+            select(Invoice.store_id, func.min(Invoice.created_at))
+            .where(Invoice.store_id.is_not(None))
+            .group_by(Invoice.store_id)
+        ).all()
+        if sid is not None
+    }
+    first_posted_map = {
+        sid: dt
+        for sid, dt in db.execute(
+            select(Invoice.store_id, func.min(Invoice.updated_at))
+            .where(
+                Invoice.store_id.is_not(None),
+                Invoice.status.in_([InvoiceStatus.POSTED, InvoiceStatus.APPROVED]),
+            )
+            .group_by(Invoice.store_id)
+        ).all()
+        if sid is not None
+    }
+    last_inv_map = {
+        sid: (cnt, last_dt)
+        for sid, cnt, last_dt in db.execute(
+            select(Invoice.store_id, func.count(Invoice.id), func.max(Invoice.updated_at))
+            .where(Invoice.store_id.is_not(None))
+            .group_by(Invoice.store_id)
+        ).all()
+        if sid is not None
+    }
+    prod_map = {
+        sid: int(cnt or 0)
+        for sid, cnt in db.execute(
+            select(Product.store_id, func.count(Product.id))
+            .where(Product.store_id.is_not(None))
+            .group_by(Product.store_id)
+        ).all()
+        if sid is not None
+    }
+    tg_owners = {
+        u.store_id
+        for u in db.scalars(
+            select(User).where(
+                User.store_id.is_not(None),
+                User.role.in_(["STORE_OWNER", "ADMIN", "OWNER"]),
+                User.telegram_chat_id.is_not(None),
+                User.telegram_chat_id != "",
+            )
+        ).all()
+        if u.store_id is not None
+    }
+
+    def _hours_diff(start_dt: Optional[datetime], end_dt: Optional[datetime]) -> Optional[float]:
+        if start_dt is None or end_dt is None:
+            return None
+        s_utc = start_dt if start_dt.tzinfo else start_dt.replace(tzinfo=timezone.utc)
+        e_utc = end_dt if end_dt.tzinfo else end_dt.replace(tzinfo=timezone.utc)
+        return round(max(0.0, (e_utc - s_utc).total_seconds() / 3600.0), 1)
+
+    items: List[ShopOnboardingHealthOut] = []
+    for s in stores:
+        up_dt = first_upload_map.get(s.id)
+        post_dt = first_posted_map.get(s.id)
+        inv_cnt, last_dt = last_inv_map.get(s.id, (0, None))
+        prod_cnt = prod_map.get(s.id, 0)
+        tg_ok = s.id in tg_owners
+
+        score = 0
+        breakdown: List[str] = []
+        if s.is_active:
+            score += 20
+            breakdown.append("+20 active shop")
+        if up_dt is not None:
+            score += 20
+            breakdown.append("+20 first invoice uploaded")
+        if post_dt is not None:
+            score += 25
+            breakdown.append("+25 first invoice posted")
+        if prod_cnt >= 5:
+            score += 15
+            breakdown.append("+15 >=5 SKUs catalogued")
+        elif prod_cnt > 0:
+            score += 8
+            breakdown.append("+8 starter SKUs")
+        if tg_ok:
+            score += 20
+            breakdown.append("+20 Telegram connected")
+
+        items.append(
+            ShopOnboardingHealthOut(
+                store_id=s.id,
+                shop_name=s.name,
+                registered_at=s.created_at,
+                hours_to_first_upload=_hours_diff(s.created_at, up_dt),
+                hours_to_first_posted=_hours_diff(s.created_at, post_dt),
+                telegram_connected=tg_ok,
+                product_count=prod_cnt,
+                invoice_count=int(inv_cnt or 0),
+                last_activity_at=last_dt,
+                health_score=min(100, score),
+                score_breakdown=breakdown,
+            )
+        )
+    return PlatformOnboardingResponse(items=items)

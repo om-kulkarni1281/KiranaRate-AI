@@ -27,6 +27,37 @@ export function SuperAdminGovernancePage() {
     queryKey: ["super-admin", "governance", "config"],
     queryFn: superAdminApi.getGovernanceConfig,
   });
+  const subsQuery = useQuery({
+    queryKey: ["super-admin", "subscriptions"],
+    queryFn: superAdminApi.listSubscriptions,
+  });
+  const onboardingQuery = useQuery({
+    queryKey: ["super-admin", "onboarding"],
+    queryFn: superAdminApi.getOnboarding,
+  });
+
+  const subMut = useMutation({
+    mutationFn: ({
+      storeId,
+      planCode,
+      status,
+    }: {
+      storeId: number;
+      planCode?: string;
+      status?: string;
+    }) => superAdminApi.updateSubscription(storeId, { plan_code: planCode, status }),
+    onSuccess: async (res) => {
+      await qc.invalidateQueries({ queryKey: ["super-admin", "subscriptions"] });
+      toast.success(`${res.shop_name} updated (${res.plan_name}, ${res.status}).`, {
+        title: "Subscription updated",
+      });
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "Could not update subscription.", {
+        title: "Subscription update failed",
+      });
+    },
+  });
 
   const [maintenanceMode, setMaintenanceMode] = useState(false);
   const [maintenanceMessage, setMaintenanceMessage] = useState("");
@@ -316,6 +347,153 @@ export function SuperAdminGovernancePage() {
                   </div>
                 ))}
               </div>
+            </CardContent>
+          </Card>
+
+          {/* P3: Shop Subscriptions & Quotas */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-sm font-semibold">Shop Subscriptions &amp; Quotas</CardTitle>
+              <CardDescription className="text-xs">
+                Assign Free / Starter / Pro / Enterprise plans, inspect monthly usage, and suspend/reactivate
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="overflow-x-auto">
+              {!subsQuery.data || subsQuery.data.items.length === 0 ? (
+                <p className="text-xs text-slate-500">No shops found.</p>
+              ) : (
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-slate-200 text-[11px] uppercase text-slate-500">
+                    <tr>
+                      <th className="py-2 pr-3">Shop</th>
+                      <th className="py-2 pr-3">Plan</th>
+                      <th className="py-2 pr-3">Status</th>
+                      <th className="py-2 pr-3 text-right">Invoices</th>
+                      <th className="py-2 pr-3 text-right">Staff</th>
+                      <th className="py-2 pr-3 text-right">Storage</th>
+                      <th className="py-2 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {subsQuery.data.items.map((s) => (
+                      <tr key={s.store_id}>
+                        <td className="py-2 pr-3 font-medium text-slate-900">{s.shop_name}</td>
+                        <td className="py-2 pr-3">
+                          <select
+                            aria-label={`Plan for ${s.shop_name}`}
+                            value={s.plan_code}
+                            disabled={subMut.isPending}
+                            onChange={(e) =>
+                              subMut.mutate({ storeId: s.store_id, planCode: e.target.value })
+                            }
+                            className="h-7 rounded border border-slate-200 bg-white px-2 text-xs"
+                          >
+                            {(subsQuery.data?.plans ?? []).map((p) => (
+                              <option key={p.code} value={p.code}>
+                                {p.name}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="py-2 pr-3">
+                          <StatusBadge tone={s.status === "ACTIVE" ? "success" : "danger"}>
+                            {s.status}
+                          </StatusBadge>
+                        </td>
+                        <td className="py-2 pr-3 text-right font-mono">
+                          {s.invoices_used} / {s.monthly_invoice_limit ?? "∞"}
+                        </td>
+                        <td className="py-2 pr-3 text-right font-mono">
+                          {s.staff_used} / {s.max_staff_users ?? "∞"}
+                        </td>
+                        <td className="py-2 pr-3 text-right font-mono">
+                          {s.storage_used_mb} / {s.storage_limit_mb ?? "∞"} MB
+                        </td>
+                        <td className="py-2 text-right">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={subMut.isPending}
+                            onClick={() =>
+                              subMut.mutate({
+                                storeId: s.store_id,
+                                status: s.status === "ACTIVE" ? "SUSPENDED" : "ACTIVE",
+                              })
+                            }
+                          >
+                            {s.status === "ACTIVE" ? "Suspend" : "Reactivate"}
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* P3: Onboarding Health Score */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-sm font-semibold">Shop Onboarding Health Score</CardTitle>
+              <CardDescription className="text-xs">
+                Explainable 0–100 score: active shop (+20), first upload (+20), first posted (+25), &gt;=5 SKUs (+15), Telegram (+20)
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="overflow-x-auto">
+              {!onboardingQuery.data || onboardingQuery.data.items.length === 0 ? (
+                <p className="text-xs text-slate-500">No onboarding records yet.</p>
+              ) : (
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-slate-200 text-[11px] uppercase text-slate-500">
+                    <tr>
+                      <th className="py-2 pr-3">Shop</th>
+                      <th className="py-2 pr-3 text-right">Score</th>
+                      <th className="py-2 pr-3 text-right">1st Upload (h)</th>
+                      <th className="py-2 pr-3 text-right">1st Posted (h)</th>
+                      <th className="py-2 pr-3 text-right">SKUs</th>
+                      <th className="py-2 pr-3">Telegram</th>
+                      <th className="py-2">Breakdown</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {onboardingQuery.data.items.map((ob) => (
+                      <tr key={ob.store_id}>
+                        <td className="py-2 pr-3 font-medium text-slate-900">{ob.shop_name}</td>
+                        <td className="py-2 pr-3 text-right font-mono font-semibold">
+                          <StatusBadge
+                            tone={
+                              ob.health_score >= 80
+                                ? "success"
+                                : ob.health_score >= 40
+                                  ? "warning"
+                                  : "danger"
+                            }
+                          >
+                            {ob.health_score}/100
+                          </StatusBadge>
+                        </td>
+                        <td className="py-2 pr-3 text-right font-mono">
+                          {ob.hours_to_first_upload ?? "—"}
+                        </td>
+                        <td className="py-2 pr-3 text-right font-mono">
+                          {ob.hours_to_first_posted ?? "—"}
+                        </td>
+                        <td className="py-2 pr-3 text-right font-mono">{ob.product_count}</td>
+                        <td className="py-2 pr-3">
+                          <StatusBadge tone={ob.telegram_connected ? "success" : "neutral"}>
+                            {ob.telegram_connected ? "Linked" : "Pending"}
+                          </StatusBadge>
+                        </td>
+                        <td className="py-2 text-[11px] text-slate-500">
+                          {ob.score_breakdown.join(", ") || "No milestones yet"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
             </CardContent>
           </Card>
         </div>

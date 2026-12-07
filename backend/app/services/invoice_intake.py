@@ -17,6 +17,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models import Invoice, InvoiceStatus
+from app.services.subscription_service import (
+    enforce_invoice_upload_quota,
+    increment_invoice_usage,
+)
 
 _JPEG_MAGIC = b"\xff\xd8\xff"
 _PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
@@ -208,6 +212,8 @@ def ingest_invoice_bytes(
             detail=f"Duplicate invoice image: already uploaded as {existing.invoice_uid}.",
         )
 
+    enforce_invoice_upload_quota(db, store_id, len(raw_bytes))
+
     date_part = datetime.now(timezone.utc).strftime("%Y%m%d")
     invoice_uid = f"INV-{date_part}-{uuid.uuid4().hex[:8].upper()}"
     ext = _MIME_TO_EXT.get(mime_type, ".jpg")
@@ -231,6 +237,7 @@ def ingest_invoice_bytes(
     )
     try:
         db.add(invoice)
+        increment_invoice_usage(db, store_id)
         db.commit()
         db.refresh(invoice)
         return invoice

@@ -21,6 +21,7 @@ from app.models import (
     Product,
     SecurityAuditLog,
     Store,
+    SubscriptionPlan,
     Supplier,
     User,
 )
@@ -44,23 +45,34 @@ from app.schemas.super_admin import (
     PlatformGovernanceConfigUpdateRequest,
     PlatformMonitoringResponse,
     PlatformObservabilityResponse,
+    PlatformOnboardingResponse,
     PlatformOverviewResponse,
     RescanTriggerResponse,
     SecurityForensicsResponse,
     ShopDetailOut,
     ShopListResponse,
     ShopStatusUpdateRequest,
+    ShopSubscriptionListResponse,
+    ShopSubscriptionOut,
+    ShopSubscriptionUpdateRequest,
     ShopSummaryOut,
+    SubscriptionPlanOut,
 )
 from app.services.audit_log import record_audit_event
 from app.services.backup_intel import get_backup_intelligence, run_manual_backup
 from app.services.observability_persistence import query_observability_history
 from app.services.platform_config import get_platform_config, update_platform_config
 from app.services.scan_worker import scan_invoice_by_id
+from app.services.subscription_service import (
+    ensure_default_plans,
+    get_or_create_store_subscription,
+    get_store_usage_summary,
+)
 from app.services.super_admin_analytics import (
     build_ai_intelligence,
     build_business_intelligence,
     build_observability_report,
+    build_onboarding_intelligence,
     build_platform_analytics,
     build_security_forensics,
     classify_audit_event,
@@ -1119,3 +1131,133 @@ def trigger_manual_backup(
     )
     db.commit()
     return BackupIntelligenceResponse(**result)
+
+
+# --- P3: SaaS Subscriptions, Quotas & Onboarding Intelligence ---
+
+
+@router.get("/subscriptions", response_model=ShopSubscriptionListResponse)
+def list_shop_subscriptions(
+    db: Session = Depends(get_db),
+) -> ShopSubscriptionListResponse:
+    ensure_default_plans(db)
+    plans = [
+        SubscriptionPlanOut(
+            code=p.code,
+            name=p.name,
+            monthly_invoice_limit=p.monthly_invoice_limit,
+            max_staff_users=p.max_staff_users,
+            storage_limit_mb=p.storage_limit_mb,
+            advanced_features_enabled=p.advanced_features_enabled,
+        )
+        for p in db.scalars(select(SubscriptionPlan).order_by(SubscriptionPlan.code.asc())).all()
+    ]
+    stores = list(db.scalars(select(Store).order_by(Store.id.desc())).all())
+    items: list[ShopSubscriptionOut] = []
+    for s in stores:
+        usage = get_store_usage_summary(db, s.id)
+        items.append(
+            ShopSubscriptionOut(
+                store_id=s.id,
+                shop_name=s.name,
+                is_shop_active=s.is_active,
+                plan_code=str(usage["plan_code"]),
+                plan_name=str(usage["plan_name"]),
+                status=str(usage["status"]),
+                period_start_ym=str(usage["period_start_ym"]),
+                invoices_used=int(usage["invoices_used"]),
+                monthly_invoice_limit=usage["monthly_invoice_limit"],
+                invoice_usage_pct=usage["invoice_usage_pct"],
+                staff_used=int(usage["staff_used"]),
+                max_staff_users=usage["max_staff_users"],
+                storage_used_mb=float(usage["storage_used_mb"]),
+                storage_limit_mb=usage["storage_limit_mb"],
+                warning_80_pct=bool(usage["warning_80_pct"]),
+            )
+        )
+    db.commit()
+    return ShopSubscriptionListResponse(plans=plans, items=items)
+
+
+@router.patch(
+    "/subscriptions/{store_id}",
+    response_model=ShopSubscriptionOut,
+    dependencies=[Depends(require_csrf)],
+)
+def update_shop_subscription(
+    store_id: int,
+    payload: ShopSubscriptionUpdateRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin_user: User = Depends(require_super_admin),
+) -> ShopSubscriptionOut:
+    shop = db.scalar(select(Store).where(Store.id == store_id))
+    if shop is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Shop not found.")
+
+    sub = get_or_create_store_subscription(db, store_id)
+    if payload.plan_code is not None:
+        code = payload.plan_code.strip().upper()
+        plan = db.scalar(select(SubscriptionPlan).where(SubscriptionPlan.code == code))
+        if plan is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"Unknown subscription plan '{code}'.",
+            )
+        sub.plan_code = plan.code
+    if payload.status is not None:
+        st_norm = payload.status.strip().upper()
+        if st_norm not in ("ACTIVE", "SUSPENDED"):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Subscription status must be ACTIVE or SUSPENDED.",
+            )
+        sub.status = st_norm
+    if payload.custom_invoice_limit is not None:
+        sub.custom_invoice_limit = payload.custom_invoice_limit
+    if payload.custom_staff_limit is not None:
+        sub.custom_staff_limit = payload.custom_staff_limit
+    if payload.custom_storage_limit_mb is not None:
+        sub.custom_storage_limit_mb = payload.custom_storage_limit_mb
+    sub.updated_by = admin_user.id
+    db.add(sub)
+
+    record_audit_event(
+        db,
+        event_type="super_admin_subscription_updated",
+        user_id=admin_user.id,
+        store_id=store_id,
+        request=request,
+        details={
+            "plan_code": sub.plan_code,
+            "status": sub.status,
+            "custom_invoice_limit": sub.custom_invoice_limit,
+            "custom_staff_limit": sub.custom_staff_limit,
+        },
+    )
+    db.commit()
+    usage = get_store_usage_summary(db, store_id)
+    return ShopSubscriptionOut(
+        store_id=shop.id,
+        shop_name=shop.name,
+        is_shop_active=shop.is_active,
+        plan_code=str(usage["plan_code"]),
+        plan_name=str(usage["plan_name"]),
+        status=str(usage["status"]),
+        period_start_ym=str(usage["period_start_ym"]),
+        invoices_used=int(usage["invoices_used"]),
+        monthly_invoice_limit=usage["monthly_invoice_limit"],
+        invoice_usage_pct=usage["invoice_usage_pct"],
+        staff_used=int(usage["staff_used"]),
+        max_staff_users=usage["max_staff_users"],
+        storage_used_mb=float(usage["storage_used_mb"]),
+        storage_limit_mb=usage["storage_limit_mb"],
+        warning_80_pct=bool(usage["warning_80_pct"]),
+    )
+
+
+@router.get("/onboarding", response_model=PlatformOnboardingResponse)
+def get_platform_onboarding(
+    db: Session = Depends(get_db),
+) -> PlatformOnboardingResponse:
+    return build_onboarding_intelligence(db)
