@@ -23,6 +23,8 @@ import type {
   AccountSecurityActionResponse,
   AccountSecurityHistoryResponse,
   AuditLogListResponse,
+  BackupIntelligenceResponse,
+  ObservabilityHistoryResponse,
   PlatformAccount,
   PlatformAccountListResponse,
   PlatformAiIntelligence,
@@ -596,6 +598,13 @@ export const superAdminApi = {
     }),
   rescanAllFailedInvoices: () =>
     apiFetch<RescanTriggerResponse>("/api/v1/super-admin/scans/rescan-failed", {
+      method: "POST",
+    }),
+  getObservabilityHistory: (range: "24h" | "7d" | "30d" = "24h") =>
+    apiFetch<ObservabilityHistoryResponse>(`/api/v1/super-admin/observability/history?range=${range}`),
+  getBackupStatus: () => apiFetch<BackupIntelligenceResponse>("/api/v1/super-admin/backups/status"),
+  runBackupNow: () =>
+    apiFetch<BackupIntelligenceResponse>("/api/v1/super-admin/backups/run", {
       method: "POST",
     }),
 };

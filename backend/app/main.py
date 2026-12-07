@@ -31,6 +31,7 @@ from app.services.notification_service import (
     deliver_pending_notifications,
     recover_interrupted_notifications,
 )
+from app.services.observability_persistence import flush_runtime_metrics_to_db
 from app.services.platform_config import is_maintenance_mode_active
 from app.services.scan_worker import recover_interrupted_scans
 from app.services.telegram_linking import process_telegram_updates_once
@@ -158,6 +159,14 @@ def create_app(
                             duration_ms=(time.perf_counter() - sweep_t0) * 1000.0,
                         )
                         logger.warning("Periodic notification sweep failed safely: %s", exc)
+                    try:
+                        def _flush_metrics() -> None:
+                            with session_factory() as db:
+                                flush_runtime_metrics_to_db(db)
+
+                        await asyncio.to_thread(_flush_metrics)
+                    except Exception:
+                        pass
 
             sweep_task = asyncio.create_task(_notification_sweep_loop())
 
@@ -168,6 +177,11 @@ def create_app(
                 sweep_task.cancel()
                 with suppress(asyncio.CancelledError):
                     await sweep_task
+            try:
+                with session_factory() as db:
+                    flush_runtime_metrics_to_db(db)
+            except Exception:
+                pass
             application.state.engine.dispose()
 
     application = FastAPI(

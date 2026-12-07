@@ -29,9 +29,11 @@ from app.schemas.super_admin import (
     AccountSecurityHistoryResponse,
     AccountStatusUpdateRequest,
     AuditLogListResponse,
+    BackupIntelligenceResponse,
     FailedNotificationItem,
     FailedScanItem,
     ForensicsAuditItem,
+    ObservabilityHistoryResponse,
     PlatformAccountListResponse,
     PlatformAccountOut,
     PlatformAiIntelligenceResponse,
@@ -51,6 +53,8 @@ from app.schemas.super_admin import (
     ShopSummaryOut,
 )
 from app.services.audit_log import record_audit_event
+from app.services.backup_intel import get_backup_intelligence, run_manual_backup
+from app.services.observability_persistence import query_observability_history
 from app.services.platform_config import get_platform_config, update_platform_config
 from app.services.scan_worker import scan_invoice_by_id
 from app.services.super_admin_analytics import (
@@ -1052,3 +1056,66 @@ def rescan_single_failed_scan(
         queued_count=1,
         message=f"Invoice #{inv.id} queued for background rescan.",
     )
+
+
+# --- P2: Persistent Observability History & Backup Intelligence ---
+
+
+@router.get("/observability/history", response_model=ObservabilityHistoryResponse)
+def get_observability_history(
+    range_key: str = Query(default="24h", alias="range"),
+    db: Session = Depends(get_db),
+) -> ObservabilityHistoryResponse:
+    data = query_observability_history(db, range_key=range_key)
+    return ObservabilityHistoryResponse(**data)
+
+
+@router.get("/backups/status", response_model=BackupIntelligenceResponse)
+def get_backups_status(
+    cfg: Settings = Depends(get_app_settings),
+) -> BackupIntelligenceResponse:
+    return BackupIntelligenceResponse(**get_backup_intelligence(cfg))
+
+
+@router.post(
+    "/backups/run",
+    response_model=BackupIntelligenceResponse,
+    dependencies=[Depends(require_csrf)],
+)
+def trigger_manual_backup(
+    request: Request,
+    db: Session = Depends(get_db),
+    cfg: Settings = Depends(get_app_settings),
+    admin_user: User = Depends(require_super_admin),
+) -> BackupIntelligenceResponse:
+    try:
+        result = run_manual_backup(cfg)
+    except Exception as exc:
+        record_audit_event(
+            db,
+            event_type="super_admin_manual_backup_failed",
+            user_id=admin_user.id,
+            store_id=admin_user.store_id,
+            request=request,
+            details={"error": str(exc)[:200]},
+        )
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Backup failed: {exc}",
+        ) from exc
+
+    record_audit_event(
+        db,
+        event_type="super_admin_manual_backup",
+        user_id=admin_user.id,
+        store_id=admin_user.store_id,
+        request=request,
+        details={
+            "latest_backup_name": result.get("latest_backup_name"),
+            "integrity_status": result.get("integrity_status"),
+            "offsite_status": result.get("offsite_status"),
+        },
+    )
+    db.commit()
+    return BackupIntelligenceResponse(**result)

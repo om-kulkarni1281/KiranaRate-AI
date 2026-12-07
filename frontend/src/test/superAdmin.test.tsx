@@ -284,6 +284,43 @@ describe("Super Admin Portal Routing & Views", () => {
           ),
         );
       }
+      if (url.includes("/api/v1/super-admin/observability/history")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              range_key: "24h",
+              points: [],
+              error_categories_total: {},
+              has_persisted_data: false,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      if (url.includes("/api/v1/super-admin/backups/status")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              database_size_bytes: 1024,
+              invoice_storage_files: 5,
+              invoice_storage_bytes: 4096,
+              backup_files_count: 1,
+              backup_total_bytes: 2048,
+              latest_backup_name: "kiranaiq_v2_20261207.db",
+              latest_backup_at: "2026-12-07T08:00:00Z",
+              latest_backup_sha256: "abc",
+              integrity_status: "VERIFIED",
+              integrity_detail: "ok",
+              offsite_status: "VERIFIED",
+              offsite_encrypted: true,
+              offsite_last_sync_at: "2026-12-07T08:00:00Z",
+              offsite_latest_file: "kiranaiq_v2_20261207.db.enc",
+              offsite_detail: "ok",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
       if (url.includes("/api/v1/super-admin/observability")) {
         return Promise.resolve(
           new Response(
@@ -314,6 +351,7 @@ describe("Super Admin Portal Routing & Views", () => {
               latest_backup_at: null,
               api_4xx_total: 1,
               api_avg_ms: 12.5,
+              api_p50_ms: 12.5,
               api_p95_ms: 25.0,
               api_max_ms: 30.0,
               slow_endpoints: [],
@@ -355,7 +393,8 @@ describe("Super Admin Portal Routing & Views", () => {
     await user.click(screen.getByRole("link", { name: "Observability" }));
     await waitFor(() => {
       expect(screen.getByText("Advanced Observability")).toBeInTheDocument();
-      expect(screen.getByText(/12.5 ms avg/)).toBeInTheDocument();
+      expect(screen.getByText(/12.5 ms P50/)).toBeInTheDocument();
+      expect(screen.getByText("Backup Intelligence")).toBeInTheDocument();
     });
   });
 });

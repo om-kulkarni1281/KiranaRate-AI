@@ -716,6 +716,7 @@ def build_observability_report(db: Session, cfg: Settings) -> PlatformObservabil
         latest_backup_at=latest_bkp_at,
         api_4xx_total=int(api_snap["error_4xx_count"]),
         api_avg_ms=float(api_snap["avg_ms"]),
+        api_p50_ms=float(api_snap.get("p50_ms", 0.0)),
         api_p95_ms=float(api_snap["p95_ms"]),
         api_max_ms=float(api_snap["max_ms"]),
         slow_endpoints=[EndpointMetricItem(**ep) for ep in api_snap["slow_endpoints"]],

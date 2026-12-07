@@ -67,6 +67,20 @@ class RuntimeMetrics:
         self._telegram_polls_total = 0
         self._telegram_poll_failures = 0
 
+        # Delta counters flushed to observability_rollups
+        self._pending_api_requests = 0
+        self._pending_api_4xx = 0
+        self._pending_api_5xx = 0
+        self._pending_api_latencies: deque[float] = deque(maxlen=max_samples)
+        self._pending_ai_calls = 0
+        self._pending_ai_succeeded = 0
+        self._pending_ai_failed = 0
+        self._pending_ai_errors: Dict[str, int] = defaultdict(int)
+        self._pending_tg_polls = 0
+        self._pending_tg_failures = 0
+        self._pending_worker_runs = 0
+        self._pending_worker_failures = 0
+
     def record_http_request(
         self,
         duration_ms: float,
@@ -78,11 +92,15 @@ class RuntimeMetrics:
         rounded = round(duration_ms, 2)
         with self._lock:
             self._total_requests += 1
+            self._pending_api_requests += 1
             if 400 <= status_code < 500:
                 self._error_4xx_count += 1
+                self._pending_api_4xx += 1
             elif status_code >= 500:
                 self._error_5xx_count += 1
+                self._pending_api_5xx += 1
             self._api_latencies_ms.append(rounded)
+            self._pending_api_latencies.append(rounded)
 
             if method and path:
                 key = _normalize_endpoint(method, path)
@@ -110,23 +128,30 @@ class RuntimeMetrics:
     ) -> None:
         with self._lock:
             self._ai_calls_total += 1
+            self._pending_ai_calls += 1
             rounded = round(duration_ms, 2)
             self._ai_last_latency_ms = rounded
             self._ai_latencies_ms.append(rounded)
             if success:
                 self._ai_calls_succeeded += 1
+                self._pending_ai_succeeded += 1
                 self._ai_last_error = None
             else:
                 self._ai_calls_failed += 1
+                self._pending_ai_failed += 1
                 self._ai_last_error = (error_summary or "Extraction failed")[:200]
-                self._ai_error_categories[_classify_ai_error(error_summary)] += 1
+                cat = _classify_ai_error(error_summary)
+                self._ai_error_categories[cat] += 1
+                self._pending_ai_errors[cat] += 1
 
     def record_telegram_poll(self, *, error: Optional[str] = None) -> None:
         with self._lock:
             self._telegram_polls_total += 1
+            self._pending_tg_polls += 1
             self._telegram_last_poll_at = datetime.now(timezone.utc)
             if error:
                 self._telegram_poll_failures += 1
+                self._pending_tg_failures += 1
                 self._telegram_last_poll_error = error[:200]
             else:
                 self._telegram_last_poll_error = None
@@ -139,19 +164,68 @@ class RuntimeMetrics:
     ) -> None:
         with self._lock:
             self._sweep_runs_total += 1
+            self._pending_worker_runs += 1
             self._last_sweep_at = datetime.now(timezone.utc)
             self._last_sweep_duration_ms = round(duration_ms, 2) if duration_ms is not None else None
             if error:
                 self._sweep_failures_total += 1
+                self._pending_worker_failures += 1
                 self._last_sweep_error = error[:200]
             else:
                 self._last_sweep_error = None
+
+    def consume_pending_rollup(self) -> Optional[dict[str, object]]:
+        """Atomically snapshot and reset delta counters for minute-bucket DB persistence."""
+        with self._lock:
+            if (
+                self._pending_api_requests == 0
+                and self._pending_ai_calls == 0
+                and self._pending_tg_polls == 0
+                and self._pending_worker_runs == 0
+            ):
+                return None
+
+            lats = sorted(self._pending_api_latencies)
+            n = len(lats)
+            p50_ms = lats[min(n - 1, int(n * 0.50))] if n else 0.0
+            p95_ms = lats[min(n - 1, int(n * 0.95))] if n else 0.0
+
+            payload = {
+                "api_requests": self._pending_api_requests,
+                "api_4xx": self._pending_api_4xx,
+                "api_5xx": self._pending_api_5xx,
+                "api_p50_ms": p50_ms,
+                "api_p95_ms": p95_ms,
+                "ai_calls": self._pending_ai_calls,
+                "ai_succeeded": self._pending_ai_succeeded,
+                "ai_failed": self._pending_ai_failed,
+                "ai_error_categories": dict(self._pending_ai_errors),
+                "telegram_polls": self._pending_tg_polls,
+                "telegram_failures": self._pending_tg_failures,
+                "worker_runs": self._pending_worker_runs,
+                "worker_failures": self._pending_worker_failures,
+            }
+
+            self._pending_api_requests = 0
+            self._pending_api_4xx = 0
+            self._pending_api_5xx = 0
+            self._pending_api_latencies.clear()
+            self._pending_ai_calls = 0
+            self._pending_ai_succeeded = 0
+            self._pending_ai_failed = 0
+            self._pending_ai_errors.clear()
+            self._pending_tg_polls = 0
+            self._pending_tg_failures = 0
+            self._pending_worker_runs = 0
+            self._pending_worker_failures = 0
+            return payload
 
     def snapshot(self) -> dict[str, object]:
         with self._lock:
             samples = sorted(self._api_latencies_ms)
             n = len(samples)
             avg_ms = round(sum(samples) / n, 2) if n else 0.0
+            p50_ms = samples[min(n - 1, int(n * 0.50))] if n else 0.0
             p95_ms = samples[min(n - 1, int(n * 0.95))] if n else 0.0
             max_ms = samples[-1] if n else 0.0
 
@@ -180,6 +254,7 @@ class RuntimeMetrics:
                     "error_4xx_count": self._error_4xx_count,
                     "error_5xx_count": self._error_5xx_count,
                     "avg_ms": avg_ms,
+                    "p50_ms": p50_ms,
                     "p95_ms": p95_ms,
                     "max_ms": max_ms,
                     "slow_endpoints": slow_endpoints,

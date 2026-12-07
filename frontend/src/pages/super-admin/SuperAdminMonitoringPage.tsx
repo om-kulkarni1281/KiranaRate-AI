@@ -1,5 +1,15 @@
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, RefreshCw, RotateCcw } from "lucide-react";
+import { AlertTriangle, HardDrive, RefreshCw, RotateCcw } from "lucide-react";
+import {
+  CartesianGrid,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 import { superAdminApi } from "@/lib/api";
 import { formatShortDate } from "@/lib/format";
 import { useToast } from "@/components/ui/toast";
@@ -23,10 +33,38 @@ function formatBytes(bytes: number): string {
 export function SuperAdminMonitoringPage() {
   const qc = useQueryClient();
   const toast = useToast();
+  const [historyRange, setHistoryRange] = useState<"24h" | "7d" | "30d">("24h");
+
   const obsQuery = useQuery({
     queryKey: ["super-admin", "observability"],
     queryFn: superAdminApi.getObservability,
     refetchInterval: 30_000,
+  });
+
+  const historyQuery = useQuery({
+    queryKey: ["super-admin", "observability", "history", historyRange],
+    queryFn: () => superAdminApi.getObservabilityHistory(historyRange),
+  });
+
+  const backupQuery = useQuery({
+    queryKey: ["super-admin", "backups", "status"],
+    queryFn: superAdminApi.getBackupStatus,
+  });
+
+  const runBackupMut = useMutation({
+    mutationFn: () => superAdminApi.runBackupNow(),
+    onSuccess: async (res) => {
+      await qc.invalidateQueries({ queryKey: ["super-admin", "backups", "status"] });
+      await qc.invalidateQueries({ queryKey: ["super-admin", "observability"] });
+      toast.success(`Backup verified (${res.latest_backup_name ?? "ok"}).`, {
+        title: "Manual backup complete",
+      });
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "Could not run manual backup.", {
+        title: "Backup failed",
+      });
+    },
   });
 
   const rescanOneMut = useMutation({
@@ -136,7 +174,7 @@ export function SuperAdminMonitoringPage() {
               <CardHeader className="pb-2">
                 <CardDescription className="text-xs">API Latency &amp; Errors</CardDescription>
                 <CardTitle className="text-base font-semibold">
-                  {data.api_avg_ms} ms avg · {data.api_p95_ms} ms P95
+                  {data.api_p50_ms ?? data.api_avg_ms} ms P50 · {data.api_p95_ms} ms P95
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-1 text-[11px] text-slate-500">
@@ -188,6 +226,134 @@ export function SuperAdminMonitoringPage() {
                     ? `${data.worker_last_duration_ms} ms`
                     : "Pending"}
                 </div>
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* P2: Persistent Telemetry Trends & Backup Intelligence */}
+          <div className="grid gap-6 lg:grid-cols-3">
+            <Card className="lg:col-span-2">
+              <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+                <div>
+                  <CardTitle className="text-sm font-semibold">Persistent Telemetry Trends</CardTitle>
+                  <CardDescription className="text-xs">
+                    Minute-bucketed API latency (P50/P95) &amp; error history surviving restarts
+                  </CardDescription>
+                </div>
+                <div className="flex gap-1">
+                  {(["24h", "7d", "30d"] as const).map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => setHistoryRange(r)}
+                      className={`rounded border px-2 py-1 text-[11px] font-medium ${
+                        historyRange === r
+                          ? "border-slate-900 bg-slate-900 text-white"
+                          : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                      }`}
+                    >
+                      {r}
+                    </button>
+                  ))}
+                </div>
+              </CardHeader>
+              <CardContent className="h-56">
+                {!historyQuery.data?.has_persisted_data ? (
+                  <div className="flex h-full items-center justify-center text-xs text-slate-500">
+                    No persisted rollups yet for {historyRange}. Rollups flush automatically every sweep cycle.
+                  </div>
+                ) : (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={historyQuery.data.points}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                      <XAxis
+                        dataKey="bucket_ts"
+                        tickFormatter={(v: string) => v.slice(11, 16)}
+                        tick={{ fontSize: 10 }}
+                        minTickGap={20}
+                      />
+                      <YAxis tick={{ fontSize: 10 }} />
+                      <Tooltip />
+                      <Line type="monotone" dataKey="api_p50_ms" name="P50 (ms)" stroke="#059669" dot={false} />
+                      <Line type="monotone" dataKey="api_p95_ms" name="P95 (ms)" stroke="#0F172A" dot={false} />
+                      <Line type="monotone" dataKey="ai_failed" name="AI Failed" stroke="#E11D48" dot={false} />
+                    </LineChart>
+                  </ResponsiveContainer>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between gap-2">
+                <div>
+                  <CardTitle className="flex items-center gap-1.5 text-sm font-semibold">
+                    <HardDrive className="h-4 w-4 text-slate-600" />
+                    Backup Intelligence
+                  </CardTitle>
+                  <CardDescription className="text-xs">Integrity, offsite sync &amp; disk usage</CardDescription>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={runBackupMut.isPending}
+                  onClick={() => runBackupMut.mutate()}
+                >
+                  {runBackupMut.isPending ? "Running..." : "Run Backup Now"}
+                </Button>
+              </CardHeader>
+              <CardContent className="space-y-2.5 text-xs">
+                {!backupQuery.data ? (
+                  <p className="text-slate-500">Loading backup telemetry...</p>
+                ) : (
+                  <>
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500">Local Integrity</span>
+                      <StatusBadge
+                        tone={
+                          backupQuery.data.integrity_status === "VERIFIED"
+                            ? "success"
+                            : backupQuery.data.integrity_status === "FAILED"
+                              ? "danger"
+                              : "warning"
+                        }
+                      >
+                        {backupQuery.data.integrity_status}
+                      </StatusBadge>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500">Offsite Sync</span>
+                      <StatusBadge
+                        tone={
+                          backupQuery.data.offsite_status === "VERIFIED"
+                            ? "success"
+                            : backupQuery.data.offsite_status === "FAILED"
+                              ? "danger"
+                              : "neutral"
+                        }
+                      >
+                        {backupQuery.data.offsite_status}
+                        {backupQuery.data.offsite_encrypted ? " (AES-GCM)" : ""}
+                      </StatusBadge>
+                    </div>
+                    <div className="border-t border-slate-100 pt-2 text-[11px] text-slate-600 space-y-1">
+                      <div>
+                        Latest:{" "}
+                        {backupQuery.data.latest_backup_at
+                          ? formatShortDate(backupQuery.data.latest_backup_at)
+                          : "None yet"}
+                      </div>
+                      <div>
+                        Invoice Storage: {backupQuery.data.invoice_storage_files} files (
+                        {formatBytes(backupQuery.data.invoice_storage_bytes)})
+                      </div>
+                      <div>
+                        Backups: {backupQuery.data.backup_files_count} files (
+                        {formatBytes(backupQuery.data.backup_total_bytes)})
+                      </div>
+                    </div>
+                  </>
+                )}
               </CardContent>
             </Card>
           </div>

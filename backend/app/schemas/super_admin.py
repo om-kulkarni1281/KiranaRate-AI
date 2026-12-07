@@ -272,6 +272,7 @@ class PlatformObservabilityResponse(PlatformMonitoringResponse):
     latest_backup_at: Optional[str] = None
     api_4xx_total: int
     api_avg_ms: float
+    api_p50_ms: float = 0.0
     api_p95_ms: float
     api_max_ms: float
     slow_endpoints: List[EndpointMetricItem] = Field(default_factory=list)
@@ -397,3 +398,47 @@ class RescanTriggerResponse(BaseModel):
     rescanned_ids: List[int] = Field(default_factory=list)
     queued_count: int
     message: str
+
+
+# --- P2: Persistent Observability & Backup Intelligence ---
+
+
+class ObservabilityHistoryPoint(BaseModel):
+    bucket_ts: str
+    api_requests: int
+    api_4xx: int
+    api_5xx: int
+    api_p50_ms: float
+    api_p95_ms: float
+    ai_calls: int
+    ai_succeeded: int
+    ai_failed: int
+    telegram_polls: int
+    telegram_failures: int
+    worker_runs: int
+    worker_failures: int
+
+
+class ObservabilityHistoryResponse(BaseModel):
+    range_key: str
+    points: List[ObservabilityHistoryPoint] = Field(default_factory=list)
+    error_categories_total: Dict[str, int] = Field(default_factory=dict)
+    has_persisted_data: bool
+
+
+class BackupIntelligenceResponse(BaseModel):
+    database_size_bytes: int
+    invoice_storage_files: int
+    invoice_storage_bytes: int
+    backup_files_count: int
+    backup_total_bytes: int
+    latest_backup_name: Optional[str] = None
+    latest_backup_at: Optional[str] = None
+    latest_backup_sha256: Optional[str] = None
+    integrity_status: str
+    integrity_detail: str
+    offsite_status: str
+    offsite_encrypted: bool
+    offsite_last_sync_at: Optional[str] = None
+    offsite_latest_file: Optional[str] = None
+    offsite_detail: str

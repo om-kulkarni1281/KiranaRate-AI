@@ -264,6 +264,7 @@ export interface PlatformObservability extends PlatformMonitoring {
   latest_backup_at: string | null;
   api_4xx_total: number;
   api_avg_ms: number;
+  api_p50_ms?: number;
   api_p95_ms: number;
   api_max_ms: number;
   slow_endpoints: EndpointMetricItem[];
@@ -395,4 +396,47 @@ export interface RescanTriggerResponse {
   rescanned_ids: number[];
   queued_count: number;
   message: string;
+}
+
+// --- P2: Persistent Observability & Backup Intelligence ---
+
+export interface ObservabilityHistoryPoint {
+  bucket_ts: string;
+  api_requests: number;
+  api_4xx: number;
+  api_5xx: number;
+  api_p50_ms: number;
+  api_p95_ms: number;
+  ai_calls: number;
+  ai_succeeded: number;
+  ai_failed: number;
+  telegram_polls: number;
+  telegram_failures: number;
+  worker_runs: number;
+  worker_failures: number;
+}
+
+export interface ObservabilityHistoryResponse {
+  range_key: string;
+  points: ObservabilityHistoryPoint[];
+  error_categories_total: Record<string, number>;
+  has_persisted_data: boolean;
+}
+
+export interface BackupIntelligenceResponse {
+  database_size_bytes: number;
+  invoice_storage_files: number;
+  invoice_storage_bytes: number;
+  backup_files_count: number;
+  backup_total_bytes: number;
+  latest_backup_name: string | null;
+  latest_backup_at: string | null;
+  latest_backup_sha256: string | null;
+  integrity_status: string;
+  integrity_detail: string;
+  offsite_status: string;
+  offsite_encrypted: boolean;
+  offsite_last_sync_at: string | null;
+  offsite_latest_file: string | null;
+  offsite_detail: string;
 }

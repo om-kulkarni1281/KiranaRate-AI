@@ -610,3 +610,30 @@ class ExtractionFeedback(Base):
         nullable=False,
         index=True,
     )
+
+
+class ObservabilityRollup(Base):
+    """Minute-bucketed persistent runtime telemetry surviving container restarts."""
+
+    __tablename__ = "observability_rollups"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    bucket_ts: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), unique=True, nullable=False, index=True
+    )
+    api_requests: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    api_4xx: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    api_5xx: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    api_p50_ms: Mapped[float] = mapped_column(Numeric(10, 2), default=Decimal("0.00"), nullable=False)
+    api_p95_ms: Mapped[float] = mapped_column(Numeric(10, 2), default=Decimal("0.00"), nullable=False)
+    ai_calls: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    ai_succeeded: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    ai_failed: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    ai_error_categories_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    telegram_polls: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    telegram_failures: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    worker_runs: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    worker_failures: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utc_now, nullable=False
+    )
