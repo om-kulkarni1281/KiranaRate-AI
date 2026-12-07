@@ -117,6 +117,8 @@ class PlatformMonitoringResponse(BaseModel):
     notification_provider: str
     telegram_configured: bool
     telegram_polling_enabled: bool
+    whatsapp_enabled: bool = False
+    whatsapp_configured: bool = False
     sweep_enabled: bool
     last_sweep_at: Optional[str] = None
     last_sweep_error: Optional[str] = None

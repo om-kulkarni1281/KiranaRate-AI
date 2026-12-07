@@ -454,6 +454,45 @@ export const intelligenceApi = {
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
     return apiFetch<SupplierPurchaseOrdersResponse>(`/api/v1/intelligence/purchase-orders${suffix}`);
   },
+  getWeeklyDigest: () =>
+    apiFetch<{
+      period_start: string;
+      period_end: string;
+      total_spend_paise: number;
+      pending_review_invoices: number;
+      outstanding_khata_paise: number;
+      overdue_khata_paise: number;
+      historical_comparable_spread_paise: number;
+      top_price_increases: Array<{
+        product_name: string;
+        supplier_name: string;
+        delta_paise: number;
+        delta_pct: number;
+      }>;
+      reorder_recommendations: Array<{
+        product_id: number;
+        product_name: string;
+        suggested_quantity: number;
+        unit: string;
+        confidence: string;
+        urgency: string;
+        reasoning: string;
+      }>;
+      disclaimer: string;
+    }>("/api/v1/intelligence/weekly-digest"),
+  getKhataAging: () =>
+    apiFetch<{
+      as_of: string;
+      total_outstanding_paise: number;
+      overdue_paise: number;
+      upcoming_7d_paise: number;
+      aging_buckets: {
+        current_0_7d_paise: number;
+        days_8_15_paise: number;
+        days_16_30_paise: number;
+        over_30d_paise: number;
+      };
+    }>("/api/v1/suppliers/khata-aging"),
 };
 
 export const notificationsApi = {

@@ -679,6 +679,10 @@ def build_observability_report(db: Session, cfg: Settings) -> PlatformObservabil
         notification_provider=cfg.notification_provider,
         telegram_configured=bool((cfg.telegram_bot_token or "").strip()),
         telegram_polling_enabled=bool(cfg.telegram_polling_enabled),
+        whatsapp_enabled=bool(cfg.whatsapp_enabled),
+        whatsapp_configured=bool(
+            (cfg.whatsapp_access_token or "").strip() and (cfg.whatsapp_verify_token or "").strip()
+        ),
         sweep_enabled=bool(cfg.notification_sweep_enabled),
         last_sweep_at=worker_snap["last_sweep_at"],
         last_sweep_error=worker_snap["last_sweep_error"],

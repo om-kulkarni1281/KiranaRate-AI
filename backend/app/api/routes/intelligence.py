@@ -19,6 +19,10 @@ from app.schemas.procurement import (
     ProductPriceComparisonListResponse,
     ProductPriceIntelligenceDetail,
 )
+from app.services.digest_service import (
+    build_smart_reorder_recommendations,
+    build_weekly_business_digest,
+)
 from app.services.procurement_intel import (
     build_business_forecast,
     build_dashboard_overview,
@@ -110,6 +114,29 @@ def get_dashboard_usage(
             "warnings": [],
         }
     return get_store_usage_summary(db, user.store_id)
+
+
+@router.get("/intelligence/weekly-digest")
+def get_weekly_digest(
+    db: Session = Depends(get_db),
+    user: User = Depends(require_current_user),
+) -> dict[str, object]:
+    """Return store-scoped weekly spend, price increases, Khata dues, and review-only reorders."""
+    return build_weekly_business_digest(db, store_id=user.store_id)
+
+
+@router.get("/intelligence/reorder-recommendations")
+def get_reorder_recommendations(
+    lookback_days: int = Query(default=90, ge=14, le=365),
+    db: Session = Depends(get_db),
+    user: User = Depends(require_current_user),
+) -> dict[str, object]:
+    """Return review-only reorder suggestions with reasoning, suggested quantities, and confidence."""
+    return build_smart_reorder_recommendations(
+        db,
+        store_id=user.store_id,
+        lookback_days=lookback_days,
+    )
 
 
 @router.get("/intelligence/reorder-sheet.csv")

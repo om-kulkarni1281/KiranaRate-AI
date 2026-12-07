@@ -58,6 +58,14 @@ class Settings(BaseSettings):
     telegram_link_ttl_minutes: int = 15
     telegram_polling_enabled: bool = False
 
+    # Optional WhatsApp Cloud API Intake (credentials from env only)
+    whatsapp_enabled: bool = False
+    whatsapp_access_token: str = ""
+    whatsapp_phone_number_id: str = ""
+    whatsapp_verify_token: str = ""
+    whatsapp_app_secret: str = ""
+    whatsapp_api_version: str = "v21.0"
+
     # Procurement thresholds
     price_alert_lookback_days: int = 30
     price_alert_min_gap_pct: float = 2.0

@@ -7,12 +7,13 @@ import uuid
 from datetime import date
 from typing import Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
-from app.api.deps import get_db, require_csrf, require_current_user
+from app.api.deps import get_db, require_csrf, require_current_user, require_owner_or_admin
+from app.services.khata_intel import build_khata_aging, dispatch_khata_reminders
 from app.models import (
     Invoice,
     InvoiceLine,
@@ -453,6 +454,31 @@ def list_suppliers(
         )
     suppliers = list(db.scalars(stmt).all())
     return _build_supplier_out(db, suppliers)
+
+
+@router.get("/suppliers/khata-aging")
+def get_khata_aging_summary(
+    db: Session = Depends(get_db),
+    _user: User = Depends(require_current_user),
+) -> dict[str, object]:
+    """Return store-scoped 7/15/30-day payable aging and overdue/upcoming supplier dues."""
+    return build_khata_aging(db, store_id=_user.store_id)
+
+
+@router.post("/suppliers/khata-reminders/dispatch", dependencies=[Depends(require_csrf)])
+def trigger_khata_reminders(
+    request: Request,
+    upcoming_days: int = Query(default=3, ge=0, le=30),
+    db: Session = Depends(get_db),
+    user: User = Depends(require_owner_or_admin),
+) -> dict[str, object]:
+    """Dispatch deduplicated Khata due-date reminders via connected notification channel."""
+    return dispatch_khata_reminders(
+        db,
+        store_id=user.store_id,
+        provider=request.app.state.notification_provider,
+        upcoming_days=upcoming_days,
+    )
 
 
 @router.get("/suppliers/{supplier_id}", response_model=SupplierDetailOut)

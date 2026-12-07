@@ -106,6 +106,8 @@ export interface PlatformMonitoring {
   notification_provider: string;
   telegram_configured: boolean;
   telegram_polling_enabled: boolean;
+  whatsapp_enabled?: boolean;
+  whatsapp_configured?: boolean;
   sweep_enabled: boolean;
   last_sweep_at: string | null;
   last_sweep_error: string | null;

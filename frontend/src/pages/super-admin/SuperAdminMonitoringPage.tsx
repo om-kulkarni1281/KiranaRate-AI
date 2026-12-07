@@ -218,7 +218,8 @@ export function SuperAdminMonitoringPage() {
               <CardContent className="space-y-1 text-[11px] text-slate-500">
                 <div>
                   TG Polling: {data.telegram_polling_enabled ? "On" : "Off"} · Polls:{" "}
-                  {data.telegram_polls_total} ({data.telegram_poll_failures} err)
+                  {data.telegram_polls_total} ({data.telegram_poll_failures} err) · WA:{" "}
+                  {data.whatsapp_enabled ? (data.whatsapp_configured ? "Ready" : "Incomplete") : "Off"}
                 </div>
                 <div>
                   Sweeps: {data.worker_runs_total} ·{" "}

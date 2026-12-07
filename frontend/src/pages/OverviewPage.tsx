@@ -47,8 +47,14 @@ export function OverviewPage() {
     queryFn: () => intelligenceApi.getUsage(),
   });
 
+  const digestQuery = useQuery({
+    queryKey: ["intelligence-weekly-digest"],
+    queryFn: () => intelligenceApi.getWeeklyDigest(),
+  });
+
   const ov = overviewQuery.data;
   const usage = usageQuery.data;
+  const digest = digestQuery.data;
   const fc = forecastQuery.data;
   const recentItems = invoicesQuery.data?.items ?? [];
 
@@ -194,6 +200,43 @@ export function OverviewPage() {
                   {usage.storage_used_mb} MB /{" "}
                   {usage.storage_limit_mb !== null ? `${usage.storage_limit_mb} MB` : "Unlimited"}
                 </div>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {digest && (
+        <Card className="mt-5">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm font-semibold">
+              Weekly Business Digest ({digest.period_start} – {digest.period_end})
+            </CardTitle>
+            <CardDescription className="text-xs">{digest.disclaimer}</CardDescription>
+          </CardHeader>
+          <CardContent className="grid gap-3 text-xs sm:grid-cols-4">
+            <div className="rounded-md border border-slate-200 p-2.5">
+              <div className="text-slate-500">7-Day Spend</div>
+              <div className="mt-1 font-mono font-semibold text-slate-900">
+                {formatInrFromPaise(digest.total_spend_paise)}
+              </div>
+            </div>
+            <div className="rounded-md border border-slate-200 p-2.5">
+              <div className="text-slate-500">Pending Review</div>
+              <div className="mt-1 font-mono font-semibold text-slate-900">
+                {digest.pending_review_invoices}
+              </div>
+            </div>
+            <div className="rounded-md border border-slate-200 p-2.5">
+              <div className="text-slate-500">Khata Outstanding</div>
+              <div className="mt-1 font-mono font-semibold text-slate-900">
+                {formatInrFromPaise(digest.outstanding_khata_paise)}
+              </div>
+            </div>
+            <div className="rounded-md border border-slate-200 p-2.5">
+              <div className="text-slate-500">Overdue Khata</div>
+              <div className="mt-1 font-mono font-semibold text-rose-700">
+                {formatInrFromPaise(digest.overdue_khata_paise)}
               </div>
             </div>
           </CardContent>

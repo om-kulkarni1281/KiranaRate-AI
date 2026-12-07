@@ -22,6 +22,7 @@ from app.api.routes.invoices import router as invoices_router
 from app.api.routes.ledger import router as ledger_router
 from app.api.routes.notifications import router as notifications_router
 from app.api.routes.super_admin import router as super_admin_router
+from app.api.routes.whatsapp import router as whatsapp_router
 from app.core.config import Settings, get_settings
 from app.core.database import build_engine, build_session_factory
 from app.core.metrics import runtime_metrics
@@ -221,6 +222,7 @@ def create_app(
     application.include_router(intelligence_router, prefix="/api/v1")
     application.include_router(notifications_router, prefix="/api/v1")
     application.include_router(super_admin_router, prefix="/api/v1")
+    application.include_router(whatsapp_router)
 
     return application
 
