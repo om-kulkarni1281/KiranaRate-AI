@@ -1,0 +1,140 @@
+# Production overlay for KiranaIQ V2
+# Usage (after explicit approval & domain/DNS setup):
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+# Preserves local docker-compose.yml localhost deployment untouched.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: kiranaiq-v2-postgres
+    env_file:
+      - .env.v2
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-kiranaiq_prod}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
+      POSTGRES_DB: ${POSTGRES_DB:-kiranaiq_v2}
+    volumes:
+      - kiranaiq_v2_pgdata:/var/lib/postgresql/data
+    # Internal network only: NEVER publish port 5432 publicly
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "5"
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+          cpus: "1.0"
+
+  backend:
+    env_file:
+      - .env.v2
+    environment:
+      APP_ENV: production
+      APP_DEBUG: "false"
+      SESSION_HTTPS_ONLY: "true"
+      NOTIFICATION_SWEEP_ENABLED: "false"
+      V2_DATABASE_URL: ${V2_DATABASE_URL:?V2_DATABASE_URL must be set}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "5"
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+          cpus: "1.0"
+
+  worker:
+    profiles: []
+    env_file:
+      - .env.v2
+    environment:
+      APP_ENV: production
+      NOTIFICATION_SWEEP_ENABLED: "true"
+      V2_DATABASE_URL: ${V2_DATABASE_URL:?V2_DATABASE_URL must be set}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "5"
+    deploy:
+      resources:
+        limits:
+          memory: 768M
+          cpus: "0.75"
+
+  frontend:
+    ports: []
+    expose:
+      - "80"
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: "0.25"
+
+  backup:
+    env_file:
+      - .env.v2
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: "0.5"
+
+  caddy:
+    image: caddy:2.8-alpine
+    container_name: kiranaiq-v2-caddy
+    depends_on:
+      - frontend
+      - backend
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile.prod:/etc/caddy/Caddyfile:ro
+      - kiranaiq_v2_caddy_data:/data
+      - kiranaiq_v2_caddy_config:/config
+    restart: unless-stopped
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "5"
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: "0.25"
+
+volumes:
+  kiranaiq_v2_pgdata:
+  kiranaiq_v2_caddy_data:
+  kiranaiq_v2_caddy_config:
