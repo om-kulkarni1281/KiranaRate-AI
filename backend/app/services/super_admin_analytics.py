@@ -14,6 +14,7 @@ from app.core.config import Settings
 from app.core.metrics import runtime_metrics
 from app.core.security import login_lockout
 from app.models import (
+    ExtractionFeedback,
     Invoice,
     InvoiceLine,
     InvoiceStatus,
@@ -27,6 +28,7 @@ from app.models import (
     User,
 )
 from app.schemas.super_admin import (
+    AiFieldAccuracyOut,
     AnalyticsDailyPoint,
     AnalyticsShopUsageItem,
     BiCategoryCountItem,
@@ -40,10 +42,12 @@ from app.schemas.super_admin import (
     ForensicsAuditItem,
     LockedIdentifierItem,
     ObservabilityAlertItem,
+    PlatformAiIntelligenceResponse,
     PlatformAnalyticsResponse,
     PlatformBusinessIntelligenceResponse,
     PlatformObservabilityResponse,
     SecurityForensicsResponse,
+    SupplierExtractionAccuracyOut,
 )
 from app.services.platform_config import get_platform_config
 
@@ -887,4 +891,102 @@ def build_security_forensics(
         active_lockouts=active_lockouts,
         items=items,
         total=total,
+    )
+
+
+def build_ai_intelligence(db: Session) -> PlatformAiIntelligenceResponse:
+    rows = list(
+        db.scalars(
+            select(ExtractionFeedback).order_by(ExtractionFeedback.created_at.desc()).limit(1000)
+        ).all()
+    )
+    total = len(rows)
+    if total == 0:
+        return PlatformAiIntelligenceResponse(
+            invoices_tracked=0,
+            overall_accuracy_pct=None,
+            field_accuracy=[],
+            supplier_accuracy=[],
+        )
+
+    sup_edits = sum(1 for r in rows if r.supplier_corrected)
+    inv_no_edits = sum(1 for r in rows if r.invoice_number_corrected)
+    date_edits = sum(1 for r in rows if r.invoice_date_corrected)
+    tot_edits = sum(1 for r in rows if r.total_amount_corrected)
+    total_lines = sum(int(r.total_lines or 0) for r in rows)
+    line_edits = sum(int(r.corrected_lines_count or 0) for r in rows)
+
+    def _acc(edits: int, denom: int) -> float:
+        return round(((denom - edits) / max(1, denom)) * 100.0, 1)
+
+    field_accuracy = [
+        AiFieldAccuracyOut(
+            field="supplier_name",
+            corrected_count=sup_edits,
+            total_invoices=total,
+            accuracy_pct=_acc(sup_edits, total),
+        ),
+        AiFieldAccuracyOut(
+            field="invoice_number",
+            corrected_count=inv_no_edits,
+            total_invoices=total,
+            accuracy_pct=_acc(inv_no_edits, total),
+        ),
+        AiFieldAccuracyOut(
+            field="invoice_date",
+            corrected_count=date_edits,
+            total_invoices=total,
+            accuracy_pct=_acc(date_edits, total),
+        ),
+        AiFieldAccuracyOut(
+            field="total_amount",
+            corrected_count=tot_edits,
+            total_invoices=total,
+            accuracy_pct=_acc(tot_edits, total),
+        ),
+        AiFieldAccuracyOut(
+            field="line_items",
+            corrected_count=line_edits,
+            total_invoices=total_lines,
+            accuracy_pct=_acc(line_edits, total_lines) if total_lines > 0 else 100.0,
+        ),
+    ]
+
+    overall = round(sum(float(r.accuracy_score_pct) for r in rows) / total, 1)
+
+    by_sup: Dict[str, List[ExtractionFeedback]] = defaultdict(list)
+    for r in rows:
+        label = (r.supplier_name_normalized or "unknown").title()
+        by_sup[label].append(r)
+
+    supplier_accuracy: List[SupplierExtractionAccuracyOut] = []
+    for label, group in by_sup.items():
+        cnt = len(group)
+        avg_acc = round(sum(float(x.accuracy_score_pct) for x in group) / cnt, 1)
+        avg_lines = round(sum(int(x.total_lines or 0) for x in group) / cnt, 1)
+        field_counts = {
+            "supplier_name": sum(1 for x in group if x.supplier_corrected),
+            "invoice_number": sum(1 for x in group if x.invoice_number_corrected),
+            "invoice_date": sum(1 for x in group if x.invoice_date_corrected),
+            "total_amount": sum(1 for x in group if x.total_amount_corrected),
+            "line_items": sum(int(x.corrected_lines_count or 0) for x in group),
+        }
+        top_field = max(field_counts, key=lambda k: field_counts[k])
+        most_corrected = top_field if field_counts[top_field] > 0 else None
+        supplier_accuracy.append(
+            SupplierExtractionAccuracyOut(
+                supplier_label=label,
+                invoices_tracked=cnt,
+                avg_accuracy_pct=avg_acc,
+                avg_lines_per_invoice=avg_lines,
+                most_corrected_field=most_corrected,
+            )
+        )
+    supplier_accuracy.sort(key=lambda x: (x.invoices_tracked, -x.avg_accuracy_pct), reverse=True)
+
+    return PlatformAiIntelligenceResponse(
+        invoices_tracked=total,
+        overall_accuracy_pct=overall,
+        field_accuracy=field_accuracy,
+        supplier_accuracy=supplier_accuracy[:15],
     )

@@ -1,7 +1,8 @@
-import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, RefreshCw } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { AlertTriangle, RefreshCw, RotateCcw } from "lucide-react";
 import { superAdminApi } from "@/lib/api";
 import { formatShortDate } from "@/lib/format";
+import { useToast } from "@/components/ui/toast";
 import { StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -20,10 +21,38 @@ function formatBytes(bytes: number): string {
 }
 
 export function SuperAdminMonitoringPage() {
+  const qc = useQueryClient();
+  const toast = useToast();
   const obsQuery = useQuery({
     queryKey: ["super-admin", "observability"],
     queryFn: superAdminApi.getObservability,
     refetchInterval: 30_000,
+  });
+
+  const rescanOneMut = useMutation({
+    mutationFn: (invoiceId: number) => superAdminApi.rescanFailedInvoice(invoiceId),
+    onSuccess: async (res) => {
+      await qc.invalidateQueries({ queryKey: ["super-admin", "observability"] });
+      toast.success(res.message, { title: "Rescan queued" });
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "Could not queue rescan.", {
+        title: "Rescan failed",
+      });
+    },
+  });
+
+  const rescanAllMut = useMutation({
+    mutationFn: () => superAdminApi.rescanAllFailedInvoices(),
+    onSuccess: async (res) => {
+      await qc.invalidateQueries({ queryKey: ["super-admin", "observability"] });
+      toast.success(res.message, { title: "Bulk rescan queued" });
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "Could not queue bulk rescan.", {
+        title: "Bulk rescan failed",
+      });
+    },
   });
 
   const data = obsQuery.data;
@@ -244,11 +273,25 @@ export function SuperAdminMonitoringPage() {
 
           <div className="grid gap-6 lg:grid-cols-2">
             <Card>
-              <CardHeader>
-                <CardTitle className="text-sm font-semibold">Recent Failed Invoice Scans</CardTitle>
-                <CardDescription className="text-xs">
-                  Invoices that exhausted retry attempts (status: SCAN_FAILED)
-                </CardDescription>
+              <CardHeader className="flex flex-row items-center justify-between gap-2">
+                <div>
+                  <CardTitle className="text-sm font-semibold">Recent Failed Invoice Scans</CardTitle>
+                  <CardDescription className="text-xs">
+                    Invoices that exhausted retry attempts (status: SCAN_FAILED)
+                  </CardDescription>
+                </div>
+                {data.recent_failed_scans.length > 0 && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={rescanAllMut.isPending}
+                    onClick={() => rescanAllMut.mutate()}
+                  >
+                    <RotateCcw className="mr-1.5 h-3 w-3" />
+                    Rescan All
+                  </Button>
+                )}
               </CardHeader>
               <CardContent>
                 {data.recent_failed_scans.length === 0 ? (
@@ -256,18 +299,29 @@ export function SuperAdminMonitoringPage() {
                 ) : (
                   <div className="divide-y divide-slate-100">
                     {data.recent_failed_scans.map((scan) => (
-                      <div key={scan.id} className="py-2.5 text-xs">
-                        <div className="flex items-center justify-between font-medium text-slate-900">
-                          <span>
-                            #{scan.id} · {scan.shop_name || `Store ${scan.store_id ?? "—"}`}
-                          </span>
-                          <span className="text-[11px] text-slate-400">
-                            retries: {scan.retry_count} · {formatShortDate(scan.updated_at)}
-                          </span>
+                      <div key={scan.id} className="flex items-start justify-between gap-3 py-2.5 text-xs">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between font-medium text-slate-900">
+                            <span>
+                              #{scan.id} · {scan.shop_name || `Store ${scan.store_id ?? "—"}`}
+                            </span>
+                            <span className="text-[11px] text-slate-400">
+                              retries: {scan.retry_count} · {formatShortDate(scan.updated_at)}
+                            </span>
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-rose-700">
+                            {scan.error_message || "Scan failed"}
+                          </div>
                         </div>
-                        <div className="mt-0.5 text-[11px] text-rose-700">
-                          {scan.error_message || "Scan failed"}
-                        </div>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={rescanOneMut.isPending}
+                          onClick={() => rescanOneMut.mutate(scan.id)}
+                        >
+                          Rescan
+                        </Button>
                       </div>
                     ))}
                   </div>

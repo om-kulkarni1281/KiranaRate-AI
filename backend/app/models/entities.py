@@ -573,3 +573,40 @@ class PlatformSetting(Base):
         onupdate=_utc_now,
         nullable=False,
     )
+
+
+class ExtractionFeedback(Base):
+    """Field-level AI vs human-verified accuracy telemetry recorded on invoice approval."""
+
+    __tablename__ = "extraction_feedback"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    invoice_id: Mapped[int] = mapped_column(
+        ForeignKey("invoices.id", ondelete="CASCADE"),
+        unique=True,
+        nullable=False,
+    )
+    store_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("stores.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    supplier_name_normalized: Mapped[Optional[str]] = mapped_column(
+        String(160), nullable=True, index=True
+    )
+    supplier_corrected: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    invoice_number_corrected: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    invoice_date_corrected: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    total_amount_corrected: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    total_lines: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    corrected_lines_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    accuracy_score_pct: Mapped[Decimal] = mapped_column(
+        Numeric(5, 2), default=Decimal("100.00"), nullable=False
+    )
+    corrections_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=_utc_now,
+        nullable=False,
+        index=True,
+    )

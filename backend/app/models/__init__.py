@@ -3,6 +3,7 @@
 from app.models.entities import (
     AlertStatus,
     AlertTriggerType,
+    ExtractionFeedback,
     Invoice,
     InvoiceLine,
     InvoiceStatus,
@@ -24,6 +25,7 @@ from app.models.entities import (
 __all__ = [
     "AlertStatus",
     "AlertTriggerType",
+    "ExtractionFeedback",
     "Invoice",
     "InvoiceLine",
     "InvoiceStatus",

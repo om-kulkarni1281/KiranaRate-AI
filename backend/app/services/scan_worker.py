@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.core.metrics import runtime_metrics
 from app.models import Invoice, InvoiceLine, InvoiceStatus, Product, Supplier
 from app.providers.ai import ExtractionError, InvoiceExtractor, decimal_to_paise
+from app.services.image_preprocess import preprocess_invoice_image
 from app.services.invoice_intake import resolve_stored_image_path
 from app.services.sku_matcher import (
     build_sku_memory_lookup,
@@ -116,12 +117,13 @@ def scan_invoice_by_id(
     extracted = None
     last_error: Optional[str] = None
     attempts_used = 0
+    processed_bytes, processed_mime = preprocess_invoice_image(image_bytes, mime_type)
 
     for attempt in range(1, max_attempts + 1):
         attempts_used = attempt
         t0 = time.perf_counter()
         try:
-            extracted = extractor.extract(image_bytes, mime_type)
+            extracted = extractor.extract(processed_bytes, processed_mime)
             runtime_metrics.record_ai_call(
                 duration_ms=(time.perf_counter() - t0) * 1000.0,
                 success=True,

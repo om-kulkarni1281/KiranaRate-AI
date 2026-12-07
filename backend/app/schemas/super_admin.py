@@ -366,3 +366,34 @@ class PlatformGovernanceConfigUpdateRequest(BaseModel):
     observability_gemini_failure_threshold: Optional[int] = Field(default=None, ge=1, le=100)
     observability_telegram_stale_minutes: Optional[int] = Field(default=None, ge=2, le=1440)
     feature_flags: Optional[PlatformFeatureFlags] = None
+
+
+# --- P1: AI Extraction Intelligence & One-Click Rescan ---
+
+
+class AiFieldAccuracyOut(BaseModel):
+    field: str
+    corrected_count: int
+    total_invoices: int
+    accuracy_pct: float
+
+
+class SupplierExtractionAccuracyOut(BaseModel):
+    supplier_label: str
+    invoices_tracked: int
+    avg_accuracy_pct: float
+    avg_lines_per_invoice: float
+    most_corrected_field: Optional[str] = None
+
+
+class PlatformAiIntelligenceResponse(BaseModel):
+    invoices_tracked: int
+    overall_accuracy_pct: Optional[float] = None
+    field_accuracy: List[AiFieldAccuracyOut] = Field(default_factory=list)
+    supplier_accuracy: List[SupplierExtractionAccuracyOut] = Field(default_factory=list)
+
+
+class RescanTriggerResponse(BaseModel):
+    rescanned_ids: List[int] = Field(default_factory=list)
+    queued_count: int
+    message: str

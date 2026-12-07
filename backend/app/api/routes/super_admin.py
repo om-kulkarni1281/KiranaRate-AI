@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta, timezone
 from typing import Dict, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, status
 from sqlalchemy import func, or_, select, text, update
 from sqlalchemy.orm import Session
 
@@ -34,6 +34,7 @@ from app.schemas.super_admin import (
     ForensicsAuditItem,
     PlatformAccountListResponse,
     PlatformAccountOut,
+    PlatformAiIntelligenceResponse,
     PlatformAnalyticsResponse,
     PlatformAuditItem,
     PlatformBusinessIntelligenceResponse,
@@ -42,6 +43,7 @@ from app.schemas.super_admin import (
     PlatformMonitoringResponse,
     PlatformObservabilityResponse,
     PlatformOverviewResponse,
+    RescanTriggerResponse,
     SecurityForensicsResponse,
     ShopDetailOut,
     ShopListResponse,
@@ -50,7 +52,9 @@ from app.schemas.super_admin import (
 )
 from app.services.audit_log import record_audit_event
 from app.services.platform_config import get_platform_config, update_platform_config
+from app.services.scan_worker import scan_invoice_by_id
 from app.services.super_admin_analytics import (
+    build_ai_intelligence,
     build_business_intelligence,
     build_observability_report,
     build_platform_analytics,
@@ -931,4 +935,120 @@ def patch_governance_config(
     return PlatformGovernanceConfigOut(
         **updated,
         subscription_readiness=_subscription_readiness_metadata(),
+    )
+
+
+# --- P1: AI Extraction Intelligence & One-Click Failed Scan Rescan ---
+
+
+@router.get("/ai-intelligence", response_model=PlatformAiIntelligenceResponse)
+def get_ai_intelligence(
+    db: Session = Depends(get_db),
+) -> PlatformAiIntelligenceResponse:
+    return build_ai_intelligence(db)
+
+
+@router.post(
+    "/scans/rescan-failed",
+    response_model=RescanTriggerResponse,
+    dependencies=[Depends(require_csrf)],
+)
+def rescan_all_failed_scans(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    limit: int = Query(default=20, ge=1, le=50),
+    db: Session = Depends(get_db),
+    admin_user: User = Depends(require_super_admin),
+) -> RescanTriggerResponse:
+    failed_list = list(
+        db.scalars(
+            select(Invoice)
+            .where(Invoice.status == InvoiceStatus.SCAN_FAILED)
+            .order_by(Invoice.updated_at.desc(), Invoice.id.desc())
+            .limit(limit)
+        ).all()
+    )
+    ids = [inv.id for inv in failed_list]
+    for inv in failed_list:
+        inv.status = InvoiceStatus.QUEUED
+        inv.error_message = None
+
+    record_audit_event(
+        db,
+        event_type="super_admin_bulk_rescan",
+        user_id=admin_user.id,
+        store_id=admin_user.store_id,
+        request=request,
+        details={"invoice_ids": ids, "count": len(ids)},
+    )
+    db.commit()
+
+    session_factory = request.app.state.session_factory
+    storage_dir = request.app.state.settings.storage_path
+    extractor = request.app.state.extractor
+    for inv_id in ids:
+        background_tasks.add_task(
+            scan_invoice_by_id,
+            session_factory=session_factory,
+            storage_dir=storage_dir,
+            extractor=extractor,
+            invoice_id=inv_id,
+        )
+
+    return RescanTriggerResponse(
+        rescanned_ids=ids,
+        queued_count=len(ids),
+        message=(
+            f"Queued {len(ids)} failed invoice(s) for background rescan."
+            if ids
+            else "No failed invoices to rescan."
+        ),
+    )
+
+
+@router.post(
+    "/scans/{invoice_id}/rescan",
+    response_model=RescanTriggerResponse,
+    dependencies=[Depends(require_csrf)],
+)
+def rescan_single_failed_scan(
+    invoice_id: int,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    admin_user: User = Depends(require_super_admin),
+) -> RescanTriggerResponse:
+    inv = db.scalar(select(Invoice).where(Invoice.id == invoice_id))
+    if inv is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found.")
+    if inv.status != InvoiceStatus.SCAN_FAILED:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Invoice #{invoice_id} is in status {inv.status.value} (expected SCAN_FAILED).",
+        )
+
+    inv.status = InvoiceStatus.QUEUED
+    inv.error_message = None
+    record_audit_event(
+        db,
+        event_type="super_admin_scan_rescan",
+        user_id=admin_user.id,
+        store_id=inv.store_id,
+        request=request,
+        details={"invoice_id": inv.id, "invoice_uid": inv.invoice_uid},
+    )
+    db.commit()
+
+    background_tasks.add_task(
+        scan_invoice_by_id,
+        session_factory=request.app.state.session_factory,
+        storage_dir=request.app.state.settings.storage_path,
+        extractor=request.app.state.extractor,
+        invoice_id=inv.id,
+    )
+
+    return RescanTriggerResponse(
+        rescanned_ids=[inv.id],
+        queued_count=1,
+        message=f"Invoice #{inv.id} queued for background rescan.",
     )

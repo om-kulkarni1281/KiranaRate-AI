@@ -13,8 +13,13 @@ export function SuperAdminBusinessIntelPage() {
     queryKey: ["super-admin", "business-intelligence"],
     queryFn: superAdminApi.getBusinessIntelligence,
   });
+  const aiIntelQuery = useQuery({
+    queryKey: ["super-admin", "ai-intelligence"],
+    queryFn: superAdminApi.getAiIntelligence,
+  });
 
   const data = biQuery.data;
+  const aiIntel = aiIntelQuery.data;
 
   return (
     <div>
@@ -269,6 +274,78 @@ export function SuperAdminBusinessIntelPage() {
               </CardContent>
             </Card>
           </div>
+
+          <Card>
+            <CardHeader>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <CardTitle className="text-sm font-semibold">
+                    AI Extraction Accuracy &amp; Supplier Telemetry
+                  </CardTitle>
+                  <CardDescription className="text-xs">
+                    Field-level accuracy measured from shop owner review corrections on posted invoices
+                  </CardDescription>
+                </div>
+                {aiIntel && aiIntel.overall_accuracy_pct !== null && (
+                  <StatusBadge tone={aiIntel.overall_accuracy_pct >= 85 ? "success" : "warning"}>
+                    Overall: {aiIntel.overall_accuracy_pct}% ({aiIntel.invoices_tracked} bills)
+                  </StatusBadge>
+                )}
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {!aiIntel || aiIntel.invoices_tracked === 0 ? (
+                <p className="text-xs text-slate-500">
+                  No approved invoice correction telemetry recorded yet. Accuracy appears once invoices are reviewed and posted.
+                </p>
+              ) : (
+                <>
+                  <div className="grid gap-3 sm:grid-cols-5">
+                    {aiIntel.field_accuracy.map((f) => (
+                      <div key={f.field} className="rounded-md border border-slate-200 bg-slate-50/70 p-2.5">
+                        <div className="font-mono text-[11px] text-slate-500">{f.field}</div>
+                        <div className="mt-1 font-mono text-base font-semibold text-slate-900">
+                          {f.accuracy_pct}%
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          {f.corrected_count} edits / {f.total_invoices}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {aiIntel.supplier_accuracy.length > 0 && (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead className="border-b border-slate-200 text-[11px] uppercase text-slate-500">
+                          <tr>
+                            <th className="py-2 pr-3">Supplier</th>
+                            <th className="py-2 pr-3 text-right">Bills</th>
+                            <th className="py-2 pr-3 text-right">Avg Lines</th>
+                            <th className="py-2 pr-3 text-right">Accuracy</th>
+                            <th className="py-2">Most Edited Field</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {aiIntel.supplier_accuracy.map((s) => (
+                            <tr key={s.supplier_label}>
+                              <td className="py-2 pr-3 font-medium text-slate-900">{s.supplier_label}</td>
+                              <td className="py-2 pr-3 text-right font-mono">{s.invoices_tracked}</td>
+                              <td className="py-2 pr-3 text-right font-mono">{s.avg_lines_per_invoice}</td>
+                              <td className="py-2 pr-3 text-right font-mono">{s.avg_accuracy_pct}%</td>
+                              <td className="py-2 font-mono text-[11px] text-slate-600">
+                                {s.most_corrected_field || "None (100% exact)"}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </>
+              )}
+            </CardContent>
+          </Card>
         </div>
       )}
     </div>

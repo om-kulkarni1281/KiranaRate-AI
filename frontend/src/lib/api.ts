@@ -25,6 +25,7 @@ import type {
   AuditLogListResponse,
   PlatformAccount,
   PlatformAccountListResponse,
+  PlatformAiIntelligence,
   PlatformAnalytics,
   PlatformBusinessIntelligence,
   PlatformGovernanceConfig,
@@ -32,6 +33,7 @@ import type {
   PlatformMonitoring,
   PlatformObservability,
   PlatformOverview,
+  RescanTriggerResponse,
   SecurityForensicsResponse,
   ShopDetail,
   ShopListResponse,
@@ -586,5 +588,14 @@ export const superAdminApi = {
     apiFetch<PlatformGovernanceConfig>("/api/v1/super-admin/governance/config", {
       method: "PATCH",
       body: JSON.stringify(payload),
+    }),
+  getAiIntelligence: () => apiFetch<PlatformAiIntelligence>("/api/v1/super-admin/ai-intelligence"),
+  rescanFailedInvoice: (invoiceId: number) =>
+    apiFetch<RescanTriggerResponse>(`/api/v1/super-admin/scans/${invoiceId}/rescan`, {
+      method: "POST",
+    }),
+  rescanAllFailedInvoices: () =>
+    apiFetch<RescanTriggerResponse>("/api/v1/super-admin/scans/rescan-failed", {
+      method: "POST",
     }),
 };

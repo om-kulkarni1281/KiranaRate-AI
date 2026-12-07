@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.models import Invoice, InvoiceLine, InvoiceStatus, Product, Purchase, Supplier
 from app.schemas.invoices import ProposedSkuCreateIn, RejectInvoiceRequest, ReviewUpdateRequest
+from app.services.extraction_feedback import record_extraction_feedback
 from app.services.sku_matcher import normalize_supplier_name
 from app.services.unit_normalization import (
     IncompatibleUnitError,
@@ -470,6 +471,7 @@ def approve_and_post_invoice(
                 base_dt = invoice.invoice_date or datetime.now(timezone.utc).date()
                 invoice.due_date = base_dt + timedelta(days=int(sup_obj.credit_days))
         invoice.status = InvoiceStatus.POSTED
+        record_extraction_feedback(db, invoice)
         db.commit()
     except HTTPException:
         db.rollback()

@@ -366,3 +366,33 @@ export type PlatformGovernanceConfigUpdate = Partial<{
   observability_telegram_stale_minutes: number;
   feature_flags: PlatformFeatureFlags;
 }>;
+
+// --- P1: AI Extraction Intelligence & One-Click Rescan ---
+
+export interface AiFieldAccuracyItem {
+  field: string;
+  corrected_count: number;
+  total_invoices: number;
+  accuracy_pct: number;
+}
+
+export interface SupplierExtractionAccuracyItem {
+  supplier_label: string;
+  invoices_tracked: number;
+  avg_accuracy_pct: number;
+  avg_lines_per_invoice: number;
+  most_corrected_field: string | null;
+}
+
+export interface PlatformAiIntelligence {
+  invoices_tracked: number;
+  overall_accuracy_pct: number | null;
+  field_accuracy: AiFieldAccuracyItem[];
+  supplier_accuracy: SupplierExtractionAccuracyItem[];
+}
+
+export interface RescanTriggerResponse {
+  rescanned_ids: number[];
+  queued_count: number;
+  message: string;
+}
