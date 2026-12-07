@@ -349,3 +349,62 @@ def test_backup_failure_modes_and_intelligence_status(
         mirror_backup_file(snap, offsite_dir, keep_last=5, encryption_passphrase=passphrase)
     assert enc_file.is_file()
     assert not list(offsite_dir.glob(".*.tmp"))
+
+
+def test_sync_encrypted_offsite_stages_only_encrypted_artifacts(
+    migrated_db_url: str,
+    tmp_path: Path,
+) -> None:
+    import shutil
+    import sys
+    from scripts.backup_db import (
+        backup_sqlite_database,
+        mirror_backup_file,
+        sync_encrypted_offsite,
+    )
+
+    db_file = Path(migrated_db_url.removeprefix("sqlite:///"))
+    backup_dir = tmp_path / "backups"
+    offsite_dir = tmp_path / "offsite"
+    remote_dir = tmp_path / "remote_cloud"
+    remote_dir.mkdir(parents=True, exist_ok=True)
+    passphrase = "SyncEncryptionPass!2026"
+
+    snap = backup_sqlite_database(db_file, backup_dir, keep_last=5)
+    # Create an unencrypted legacy file in offsite_dir alongside an encrypted one
+    unenc = mirror_backup_file(snap, offsite_dir, keep_last=5, encryption_passphrase=None)
+    assert unenc.suffix == ".db"
+
+    # Refuses to sync while latest_manifest.json is unencrypted
+    with pytest.raises(RuntimeError, match="not marked encrypted"):
+        sync_encrypted_offsite(offsite_dir, "echo {SRC}")
+
+    # Now mirror encrypted backup so latest_manifest.json is encrypted
+    enc = mirror_backup_file(snap, offsite_dir, keep_last=5, encryption_passphrase=passphrase)
+    assert enc.suffix == ".enc"
+
+    # Sync command copies {SRC} into remote_dir -> must include ONLY .enc, .enc.sha256, latest_manifest.json
+    copy_script = tmp_path / "copy_stage.py"
+    copy_script.write_text(
+        "import shutil, sys; from pathlib import Path\n"
+        "src, dst = Path(sys.argv[1]), Path(sys.argv[2])\n"
+        "for f in src.iterdir():\n"
+        "    if f.is_file(): shutil.copy2(f, dst / f.name)\n",
+        encoding="utf-8",
+    )
+    ok = sync_encrypted_offsite(
+        offsite_dir,
+        f'"{sys.executable}" "{copy_script}" {{SRC}} "{remote_dir}"',
+        retries=1,
+    )
+    assert ok is True
+    remote_names = {p.name for p in remote_dir.iterdir() if p.is_file()}
+    assert enc.name in remote_names
+    assert f"{enc.name}.sha256" in remote_names
+    assert "latest_manifest.json" in remote_names
+    assert unenc.name not in remote_names
+    assert hashlib.sha256((remote_dir / enc.name).read_bytes()).hexdigest() == hashlib.sha256(enc.read_bytes()).hexdigest()
+
+    # Failed sync returns False and preserves local backups
+    assert sync_encrypted_offsite(offsite_dir, "nonexistent_rclone_cmd {SRC}", retries=0) is False
+    assert enc.is_file()

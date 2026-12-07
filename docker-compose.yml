@@ -14,6 +14,7 @@ services:
       - kiranaiq_v2_storage:/app/storage/invoices
       - kiranaiq_v2_backups:/app/backups
       - ${KIRANAIQ_HOST_OFFSITE_DIR:-./backups_offsite}:/app/offsite_backups
+      - ${KIRANAIQ_RCLONE_CONFIG_DIR:-./rclone}:/root/.config/rclone:ro
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready')"]
@@ -50,7 +51,9 @@ services:
       - kiranaiq_v2_storage:/app/storage/invoices
       - kiranaiq_v2_backups:/app/backups
       - ${KIRANAIQ_HOST_OFFSITE_DIR:-./backups_offsite}:/app/offsite_backups
+      - ${KIRANAIQ_RCLONE_CONFIG_DIR:-./rclone}:/root/.config/rclone:ro
       - ${KIRANAIQ_HOST_OFFSITE_DIR:-./backups_offsite}:/app/offsite_backups
+      - ${KIRANAIQ_RCLONE_CONFIG_DIR:-./rclone}:/root/.config/rclone:ro
     entrypoint:
       - python
       - -m

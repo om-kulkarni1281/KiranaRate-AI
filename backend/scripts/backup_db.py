@@ -232,6 +232,40 @@ def run_offsite_sync_command(sync_cmd: Optional[str], *, retries: int = 2) -> bo
     return False
 
 
+def sync_encrypted_offsite(
+    offsite_dir: Path,
+    sync_cmd: Optional[str],
+    *,
+    retries: int = 2,
+) -> bool:
+    """Verify encrypted offsite manifest, stage ONLY .enc/.sha256/manifest, and run sync_cmd."""
+    cmd = (sync_cmd or "").strip()
+    if not cmd:
+        return False
+    manifest = verify_backup_manifest(offsite_dir)
+    if not manifest.get("encrypted"):
+        raise RuntimeError("Refusing offsite sync: latest_manifest.json is not marked encrypted.")
+
+    offsite_resolved = offsite_dir.resolve()
+    with tempfile.TemporaryDirectory(prefix="kiq_sync_stage_") as stage_td:
+        stage_dir = Path(stage_td)
+        staged = 0
+        for item in offsite_resolved.iterdir():
+            if not item.is_file():
+                continue
+            if (
+                item.name.endswith(".enc")
+                or item.name.endswith(".enc.sha256")
+                or item.name == "latest_manifest.json"
+            ):
+                shutil.copy2(item, stage_dir / item.name)
+                staged += 1
+        if staged == 0:
+            raise RuntimeError("No encrypted backup artifacts found to sync.")
+        effective_cmd = cmd.replace("{SRC}", shlex.quote(str(stage_dir)))
+        return run_offsite_sync_command(effective_cmd, retries=retries)
+
+
 @contextlib.contextmanager
 def _backup_lock(lock_dir: Path) -> Iterator[None]:
     """Prevent concurrent backup operations in the same output directory."""
@@ -457,7 +491,10 @@ def main(argv: list[str] | None = None) -> int:
                     out, mirror_dir, keep_last=args.keep, encryption_passphrase=env_enc_key
                 )
             if env_sync_cmd:
-                run_offsite_sync_command(env_sync_cmd)
+                if mirror_dir is not None:
+                    sync_encrypted_offsite(mirror_dir, env_sync_cmd)
+                else:
+                    run_offsite_sync_command(env_sync_cmd)
         print(f"Verified backup created: {out}")
         return 0
 
@@ -494,7 +531,10 @@ def main(argv: list[str] | None = None) -> int:
                                     old.unlink(missing_ok=True)
                         sync_ok: Optional[bool] = None
                         if env_sync_cmd:
-                            sync_ok = run_offsite_sync_command(env_sync_cmd)
+                            if mirror_dir is not None:
+                                sync_ok = sync_encrypted_offsite(mirror_dir, env_sync_cmd)
+                            else:
+                                sync_ok = run_offsite_sync_command(env_sync_cmd)
                             if not sync_ok:
                                 raise RuntimeError("Off-site sync command failed after retries.")
                         _record_worker_status(
