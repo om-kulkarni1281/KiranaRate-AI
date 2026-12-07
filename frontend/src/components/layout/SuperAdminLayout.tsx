@@ -9,6 +9,8 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   Settings2,
   Shield,
   ShieldAlert,
@@ -42,12 +44,43 @@ function getUserInitials(name?: string | null, username?: string | null): string
   return source.slice(0, 2).toUpperCase();
 }
 
+function formatRoleLabel(role?: string | null): string {
+  if (!role) return "Super Admin";
+  if (role.toUpperCase() === "SUPER_ADMIN") return "Super Admin";
+  return role
+    .toLowerCase()
+    .split("_")
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
+}
+
+const SA_SIDEBAR_STORAGE_KEY = "kiranaiq_sa_sidebar_collapsed";
+
+function getInitialCollapsedState(): boolean {
+  try {
+    const saved = window.localStorage.getItem(SA_SIDEBAR_STORAGE_KEY);
+    if (saved !== null) return saved === "true";
+    return window.innerWidth >= 768 && window.innerWidth < 1024;
+  } catch {
+    return false;
+  }
+}
+
 export function SuperAdminLayout() {
   const { user, logout } = useAuth();
   const location = useLocation();
+  const [collapsed, setCollapsed] = useState<boolean>(getInitialCollapsedState);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const profileMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(SA_SIDEBAR_STORAGE_KEY, String(collapsed));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [collapsed]);
 
   const displayName = user?.owner_name?.trim() || user?.username || "Super Admin";
   const userInitials = useMemo(
@@ -96,98 +129,155 @@ export function SuperAdminLayout() {
     };
   }, [mobileOpen]);
 
-  const navContent = (
-    <div className="flex h-full flex-col border-r border-slate-200 bg-white text-slate-900">
-      <div className="flex h-14 items-center justify-between border-b border-slate-100 px-4">
-        <Link
-          to="/super-admin"
-          onClick={() => setMobileOpen(false)}
-          className="flex items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D]"
-        >
-          <div className="flex h-7 w-7 items-center justify-center rounded-md bg-[#14532D] text-white">
-            <Shield className="h-4 w-4" />
-          </div>
-          <div>
-            <div className="text-[14px] font-semibold tracking-tight text-slate-900">KiranaIQ</div>
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-[#14532D]">
-              Platform Admin
-            </div>
-          </div>
-        </Link>
-        <button
-          type="button"
-          className="rounded-md p-1.5 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 md:hidden"
-          onClick={() => setMobileOpen(false)}
-          aria-label="Close navigation"
-        >
-          <X className="h-4 w-4" />
-        </button>
-      </div>
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") {
+        e.preventDefault();
+        if (window.innerWidth < 768) {
+          setMobileOpen((prev) => !prev);
+        } else {
+          setCollapsed((prev) => !prev);
+        }
+      } else if (e.key === "Escape") {
+        setMobileOpen(false);
+        setProfileMenuOpen(false);
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
 
-      <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-3" aria-label="Super Admin navigation">
-        {ADMIN_NAV.map((item) => {
-          const Icon = item.icon;
-          return (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.end}
-              onClick={() => setMobileOpen(false)}
-              className={({ isActive }) =>
-                cn(
-                  "group flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D]",
-                  isActive
-                    ? "bg-[#F0FDF4] text-[#14532D]"
-                    : "text-slate-600 hover:bg-slate-100/80 hover:text-slate-900",
-                )
-              }
-            >
-              {({ isActive }) => (
-                <>
-                  <Icon
-                    className={cn(
-                      "h-4 w-4 shrink-0 transition-colors",
-                      isActive ? "text-[#14532D]" : "text-slate-500 group-hover:text-slate-700",
-                    )}
-                  />
-                  <span className="truncate">{item.label}</span>
-                </>
-              )}
-            </NavLink>
-          );
-        })}
-      </nav>
-
-      <div className="border-t border-slate-100 p-3">
-        <div className="flex items-center gap-2.5 rounded-md px-1.5 py-1.5">
-          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#F0FDF4] text-xs font-semibold text-[#14532D]">
-            {userInitials}
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="truncate text-xs font-medium text-slate-900">{displayName}</div>
-            <div className="truncate text-[11px] text-slate-500">{user?.email}</div>
-          </div>
-          <button
-            type="button"
-            onClick={() => void logout()}
-            title="Sign Out"
-            aria-label="Sign Out"
-            className="rounded-md p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D]"
+  function renderNavContent(isCompact: boolean, isMobile = false) {
+    return (
+      <div className="flex h-full flex-col border-r border-slate-200 bg-white text-slate-900">
+        <div
+          className={cn(
+            "flex h-14 items-center border-b border-slate-100 px-4",
+            isCompact ? "justify-center px-2" : "justify-between",
+          )}
+        >
+          <Link
+            to="/super-admin"
+            onClick={() => setMobileOpen(false)}
+            className="flex items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D]"
           >
-            <LogOut className="h-3.5 w-3.5" />
-          </button>
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[#14532D] text-white">
+              <Shield className="h-4 w-4" />
+            </div>
+            {!isCompact && (
+              <div>
+                <div className="text-[14px] font-semibold tracking-tight text-slate-900">KiranaIQ</div>
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-[#14532D]">
+                  Platform Admin
+                </div>
+              </div>
+            )}
+          </Link>
+          {isMobile && (
+            <button
+              type="button"
+              className="rounded-md p-1.5 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 md:hidden"
+              onClick={() => setMobileOpen(false)}
+              aria-label="Close navigation"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+
+        <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-3" aria-label="Super Admin navigation">
+          {ADMIN_NAV.map((item) => {
+            const Icon = item.icon;
+            return (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                end={item.end}
+                onClick={() => setMobileOpen(false)}
+                className={({ isActive }) =>
+                  cn(
+                    "group relative flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D]",
+                    isActive
+                      ? "bg-[#F0FDF4] text-[#14532D]"
+                      : "text-slate-600 hover:bg-slate-100/80 hover:text-slate-900",
+                    isCompact && "justify-center px-0",
+                  )
+                }
+              >
+                {({ isActive }) => (
+                  <>
+                    <Icon
+                      className={cn(
+                        "h-4 w-4 shrink-0 transition-colors",
+                        isActive ? "text-[#14532D]" : "text-slate-500 group-hover:text-slate-700",
+                      )}
+                    />
+                    {!isCompact && <span className="truncate">{item.label}</span>}
+                    {isCompact && (
+                      <span
+                        role="tooltip"
+                        className="pointer-events-none absolute left-full z-40 ml-2.5 hidden whitespace-nowrap rounded-md bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-white shadow-md group-hover:block"
+                      >
+                        {item.label}
+                      </span>
+                    )}
+                  </>
+                )}
+              </NavLink>
+            );
+          })}
+        </nav>
+
+        <div className="border-t border-slate-100 p-3">
+          {isCompact ? (
+            <button
+              type="button"
+              onClick={() => void logout()}
+              title="Sign Out"
+              aria-label="Sign Out"
+              className="mx-auto flex h-8 w-8 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D]"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
+          ) : (
+            <div className="flex items-center gap-2.5 rounded-md px-1.5 py-1.5">
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#F0FDF4] text-xs font-semibold text-[#14532D]">
+                {userInitials}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-xs font-medium text-slate-900">{displayName}</div>
+                <div className="truncate text-[11px] text-slate-500">{user?.email}</div>
+              </div>
+              <button
+                type="button"
+                onClick={() => void logout()}
+                title="Sign Out"
+                aria-label="Sign Out"
+                className="rounded-md p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D]"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
         </div>
       </div>
-    </div>
-  );
+    );
+  }
 
   return (
     <div className="flex min-h-screen bg-[#F8FAFC] text-slate-900">
-      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 md:block">{navContent}</aside>
+      <aside
+        className={cn(
+          "sticky top-0 hidden h-screen shrink-0 transition-[width] duration-200 md:block",
+          collapsed ? "w-16" : "w-60",
+        )}
+      >
+        {renderNavContent(collapsed)}
+      </aside>
 
       {mobileOpen && (
         <div className="fixed inset-0 z-50 flex md:hidden" role="dialog" aria-modal="true">
-          <div className="relative z-10 w-64 shrink-0 shadow-xl">{navContent}</div>
+          <div className="relative z-10 w-64 shrink-0 shadow-xl">{renderNavContent(false, true)}</div>
           <div
             className="fixed inset-0 bg-slate-900/35 backdrop-blur-[1px]"
             onClick={() => setMobileOpen(false)}
@@ -206,6 +296,19 @@ export function SuperAdminLayout() {
               aria-label="Open navigation"
             >
               <Menu className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setCollapsed((prev) => !prev)}
+              className="hidden h-8 w-8 items-center justify-center rounded-md border border-slate-200 text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D] md:flex"
+              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+              title={collapsed ? "Expand sidebar (Ctrl+B)" : "Collapse sidebar (Ctrl+B)"}
+            >
+              {collapsed ? (
+                <PanelLeftOpen className="h-4 w-4" />
+              ) : (
+                <PanelLeftClose className="h-4 w-4" />
+              )}
             </button>
             <span className="text-[15px] font-semibold tracking-tight text-slate-900">
               {activeSection}
@@ -248,7 +351,7 @@ export function SuperAdminLayout() {
                   <div className="flex items-center justify-between gap-2">
                     <p className="truncate text-xs font-semibold text-slate-900">{displayName}</p>
                     <span className="shrink-0 rounded bg-[#F0FDF4] px-1.5 py-0.5 text-[10px] font-semibold text-[#14532D]">
-                      {user?.role || "SUPER_ADMIN"}
+                      {formatRoleLabel(user?.role)}
                     </span>
                   </div>
                   <p className="mt-0.5 truncate text-[11px] text-slate-500">{user?.email ?? ""}</p>

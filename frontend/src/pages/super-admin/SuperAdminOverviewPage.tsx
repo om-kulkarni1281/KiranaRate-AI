@@ -34,20 +34,20 @@ export function SuperAdminOverviewPage() {
         <div className="space-y-6">
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
             <Card>
-              <CardHeader className="pb-2">
+              <CardHeader className="border-b-0 pb-1.5">
                 <CardDescription className="flex items-center justify-between text-xs">
                   <span>Registered Shops</span>
                   <Store className="h-4 w-4 text-[#14532D]" />
                 </CardDescription>
                 <CardTitle className="text-2xl font-semibold">{data.total_shops}</CardTitle>
               </CardHeader>
-              <CardContent className="text-[11px] text-slate-500">
+              <CardContent className="pt-0 text-[11px] text-slate-500">
                 {data.active_shops} active · {data.inactive_shops} inactive
               </CardContent>
             </Card>
 
             <Card>
-              <CardHeader className="pb-2">
+              <CardHeader className="border-b-0 pb-1.5">
                 <CardDescription className="flex items-center justify-between text-xs">
                   <span>Shop Owners &amp; Staff</span>
                   <Users className="h-4 w-4 text-slate-500" />
@@ -56,47 +56,47 @@ export function SuperAdminOverviewPage() {
                   {data.total_shop_owners + data.total_staff}
                 </CardTitle>
               </CardHeader>
-              <CardContent className="text-[11px] text-slate-500">
+              <CardContent className="pt-0 text-[11px] text-slate-500">
                 {data.total_shop_owners} owners · {data.total_staff} staff
               </CardContent>
             </Card>
 
             <Card>
-              <CardHeader className="pb-2">
+              <CardHeader className="border-b-0 pb-1.5">
                 <CardDescription className="flex items-center justify-between text-xs">
                   <span>Invoices Processed</span>
                   <FileText className="h-4 w-4 text-slate-500" />
                 </CardDescription>
                 <CardTitle className="text-2xl font-semibold">{data.total_invoices}</CardTitle>
               </CardHeader>
-              <CardContent className="text-[11px] text-slate-500">
+              <CardContent className="pt-0 text-[11px] text-slate-500">
                 {data.invoice_status_counts.POSTED ?? 0} posted ·{" "}
                 {data.invoice_status_counts.PENDING_REVIEW ?? 0} pending
               </CardContent>
             </Card>
 
             <Card>
-              <CardHeader className="pb-2">
+              <CardHeader className="border-b-0 pb-1.5">
                 <CardDescription className="flex items-center justify-between text-xs">
                   <span>Catalog &amp; Suppliers</span>
                   <Package className="h-4 w-4 text-slate-500" />
                 </CardDescription>
                 <CardTitle className="text-2xl font-semibold">{data.total_products}</CardTitle>
               </CardHeader>
-              <CardContent className="text-[11px] text-slate-500">
+              <CardContent className="pt-0 text-[11px] text-slate-500">
                 {data.total_suppliers} suppliers across shops
               </CardContent>
             </Card>
 
             <Card>
-              <CardHeader className="pb-2">
+              <CardHeader className="border-b-0 pb-1.5">
                 <CardDescription className="flex items-center justify-between text-xs">
                   <span>New Signups</span>
                   <Activity className="h-4 w-4 text-[#14532D]" />
                 </CardDescription>
                 <CardTitle className="text-2xl font-semibold">{data.new_registrations_7d}</CardTitle>
               </CardHeader>
-              <CardContent className="text-[11px] text-slate-500">
+              <CardContent className="pt-0 text-[11px] text-slate-500">
                 Last 7 days ({data.new_registrations_30d} in 30d)
               </CardContent>
             </Card>

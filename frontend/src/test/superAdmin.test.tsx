@@ -413,9 +413,16 @@ describe("Super Admin Portal Routing & Views", () => {
     const profileMenu = screen.getByRole("menu", { name: "Super Admin profile options" });
     expect(profileMenu).toBeInTheDocument();
     expect(within(profileMenu).getByText("sa@kiranaiq.in")).toBeInTheDocument();
+    expect(within(profileMenu).getByText("Super Admin")).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: /Platform Settings/i })).toBeInTheDocument();
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("menu", { name: "Super Admin profile options" })).not.toBeInTheDocument();
+
+    // Verify collapsible sidebar toggle works
+    const collapseBtn = screen.getByRole("button", { name: "Collapse sidebar" });
+    await user.click(collapseBtn);
+    expect(screen.getByRole("button", { name: "Expand sidebar" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Expand sidebar" }));
 
     await user.click(screen.getByRole("link", { name: "Observability" }));
     await waitFor(() => {
