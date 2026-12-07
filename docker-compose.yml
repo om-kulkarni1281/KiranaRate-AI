@@ -1,4 +1,23 @@
 services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: kiranaiq-v2-postgres
+    env_file:
+      - .env.v2
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-kiranaiq_v2}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
+      POSTGRES_DB: ${POSTGRES_DB:-kiranaiq_v2}
+    volumes:
+      - kiranaiq_v2_pgdata:/var/lib/postgresql/data
+    # Internal Docker network only: never publish port 5432 publicly
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
   backend:
     build:
       context: .
@@ -7,8 +26,11 @@ services:
     env_file:
       - .env.v2
     environment:
-      V2_DATABASE_URL: sqlite:////app/data/kiranaiq_v2.db
+      V2_DATABASE_URL: ${V2_DATABASE_URL:-sqlite:////app/data/kiranaiq_v2.db}
       V2_STORAGE_DIR: /app/storage/invoices
+    depends_on:
+      postgres:
+        condition: service_healthy
     volumes:
       - kiranaiq_v2_data:/app/data
       - kiranaiq_v2_storage:/app/storage/invoices
@@ -85,9 +107,11 @@ services:
     env_file:
       - .env.v2
     environment:
-      V2_DATABASE_URL: sqlite:////app/data/kiranaiq_v2.db
+      V2_DATABASE_URL: ${V2_DATABASE_URL:-sqlite:////app/data/kiranaiq_v2.db}
       V2_STORAGE_DIR: /app/storage/invoices
     depends_on:
+      postgres:
+        condition: service_healthy
       backend:
         condition: service_healthy
     volumes:
@@ -124,4 +148,5 @@ volumes:
   kiranaiq_v2_data:
   kiranaiq_v2_storage:
   kiranaiq_v2_backups:
+  kiranaiq_v2_pgdata:
   kiranaiq_v2_pg_validation:

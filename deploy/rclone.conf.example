@@ -1,0 +1,18 @@
+# Example rclone configuration for KiranaIQ V2 encrypted offsite backups.
+# Copy to ./rclone/rclone.conf (gitignored) and replace placeholders with real credentials.
+# NEVER commit rclone.conf or real keys to Git.
+
+# Option 1 (Recommended): Cloudflare R2 (10 GB/mo free storage, $0 egress)
+[kiranaiq-remote]
+type = s3
+provider = Cloudflare
+access_key_id = REPLACE_WITH_R2_ACCESS_KEY_ID
+secret_access_key = REPLACE_WITH_R2_SECRET_ACCESS_KEY
+endpoint = https://REPLACE_WITH_CLOUDFLARE_ACCOUNT_ID.r2.cloudflarestorage.com
+acl = private
+
+# Option 2: Backblaze B2 (10 GB free storage)
+# [kiranaiq-remote]
+# type = b2
+# account = REPLACE_WITH_B2_KEY_ID
+# key = REPLACE_WITH_B2_APPLICATION_KEY
