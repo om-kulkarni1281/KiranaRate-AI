@@ -52,8 +52,6 @@ services:
       - kiranaiq_v2_backups:/app/backups
       - ${KIRANAIQ_HOST_OFFSITE_DIR:-./backups_offsite}:/app/offsite_backups
       - ${KIRANAIQ_RCLONE_CONFIG_DIR:-./rclone}:/root/.config/rclone:ro
-      - ${KIRANAIQ_HOST_OFFSITE_DIR:-./backups_offsite}:/app/offsite_backups
-      - ${KIRANAIQ_RCLONE_CONFIG_DIR:-./rclone}:/root/.config/rclone:ro
     entrypoint:
       - python
       - -m
