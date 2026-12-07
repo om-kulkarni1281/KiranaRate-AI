@@ -408,3 +408,28 @@ def test_sync_encrypted_offsite_stages_only_encrypted_artifacts(
     # Failed sync returns False and preserves local backups
     assert sync_encrypted_offsite(offsite_dir, "nonexistent_rclone_cmd {SRC}", retries=0) is False
     assert enc.is_file()
+
+
+def test_postgres_backup_url_normalization_and_error_redaction(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import subprocess
+    from scripts.backup_db import backup_postgres_database, normalize_pg_url
+
+    assert (
+        normalize_pg_url("postgresql+psycopg://u:secretpass@postgres:5432/db")
+        == "postgresql://u:secretpass@postgres:5432/db"
+    )
+    assert normalize_pg_url("postgresql://u:p@host:5432/db") == "postgresql://u:p@host:5432/db"
+
+    def _fake_run(*_args, **_kwargs):
+        return subprocess.CompletedProcess(
+            args=["pg_dump"],
+            returncode=1,
+            stdout="",
+            stderr="pg_dump: error connecting to postgresql://u:TopSecretPass@postgres:5432/db",
+        )
+
+    monkeypatch.setattr(subprocess, "run", _fake_run)
+    with pytest.raises(RuntimeError, match="pg_dump failed") as exc_info:
+        backup_postgres_database("postgresql+psycopg://u:TopSecretPass@postgres:5432/db", tmp_path / "bkp")
+    assert "TopSecretPass" not in str(exc_info.value)
+    assert "[redacted]" in str(exc_info.value)

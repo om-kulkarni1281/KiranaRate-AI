@@ -78,6 +78,145 @@ def _verify_sqlite_integrity(db_path: Path) -> None:
         conn.close()
 
 
+def normalize_pg_url(db_url: str) -> str:
+    """Convert SQLAlchemy postgresql+driver:// URL to libpq postgresql:// URL."""
+    url = (db_url or "").strip()
+    if url.startswith("postgresql+"):
+        scheme_end = url.find("://")
+        if scheme_end > 0:
+            return "postgresql://" + url[scheme_end + 3 :]
+    return url
+
+
+def backup_postgres_database(
+    pg_url: str,
+    backup_dir: Path,
+    *,
+    keep_last: int = 14,
+) -> Path:
+    """Create a verified custom-format pg_dump backup with atomic write and retention."""
+    libpq_url = normalize_pg_url(pg_url)
+    if not libpq_url.startswith("postgresql://"):
+        raise ValueError("PostgreSQL backup requires a postgresql:// URL.")
+
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    dest = backup_dir.resolve() / f"postgres_kiranaiq_{ts}.dump"
+    tmp_dest = backup_dir.resolve() / f".{dest.name}.tmp"
+
+    try:
+        proc = subprocess.run(
+            [
+                "pg_dump",
+                "--format=custom",
+                "--no-owner",
+                "--no-privileges",
+                f"--file={tmp_dest}",
+                libpq_url,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=300,
+            check=False,
+        )
+        if proc.returncode != 0:
+            raise RuntimeError(f"pg_dump failed (rc={proc.returncode}): {_redact_sync_output(proc.stderr)}")
+
+        verify_proc = subprocess.run(
+            ["pg_restore", "--list", str(tmp_dest)],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        if verify_proc.returncode != 0:
+            raise RuntimeError(
+                f"pg_restore --list verification failed: {_redact_sync_output(verify_proc.stderr)}"
+            )
+        os.replace(tmp_dest, dest)
+    finally:
+        if tmp_dest.exists():
+            tmp_dest.unlink(missing_ok=True)
+
+    if keep_last > 0:
+        existing = sorted(
+            backup_dir.resolve().glob("postgres_kiranaiq_*.dump"),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+        for old in existing[keep_last:]:
+            old.unlink(missing_ok=True)
+
+    return dest
+
+
+def restore_postgres_database(
+    backup_file: Path,
+    target_pg_url: str,
+    *,
+    passphrase: Optional[str] = None,
+) -> None:
+    """Decrypt (if .enc), verify archive list, and restore into target PostgreSQL database."""
+    src = backup_file.resolve()
+    if not src.is_file():
+        raise FileNotFoundError(f"Backup file does not exist: {src}")
+    if src.suffix == ".enc":
+        if not passphrase:
+            raise ValueError("Passphrase is required to restore an encrypted (.enc) PostgreSQL backup.")
+        with tempfile.TemporaryDirectory() as td:
+            decrypted = decrypt_backup_file(src, Path(td) / "decrypted.dump", passphrase)
+            restore_postgres_database(decrypted, target_pg_url)
+        return
+
+    libpq_url = normalize_pg_url(target_pg_url)
+    if not libpq_url.startswith("postgresql://"):
+        raise ValueError("Target PostgreSQL URL must start with postgresql://.")
+
+    verify_proc = subprocess.run(
+        ["pg_restore", "--list", str(src)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    if verify_proc.returncode != 0:
+        raise RuntimeError(f"pg_restore --list failed: {_redact_sync_output(verify_proc.stderr)}")
+
+    sql_proc = subprocess.run(
+        [
+            "pg_restore",
+            "--clean",
+            "--if-exists",
+            "--no-owner",
+            "--no-privileges",
+            "-f",
+            "-",
+            str(src),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=300,
+        check=False,
+    )
+    if sql_proc.returncode != 0:
+        raise RuntimeError(f"pg_restore SQL export failed (rc={sql_proc.returncode}): {_redact_sync_output(sql_proc.stderr)}")
+
+    # Strip PostgreSQL 17+ SET transaction_timeout = 0; when restoring onto PostgreSQL 16
+    sql_script = "\n".join(
+        ln for ln in sql_proc.stdout.splitlines() if ln.strip() != "SET transaction_timeout = 0;"
+    )
+    proc = subprocess.run(
+        ["psql", "-v", "ON_ERROR_STOP=1", libpq_url],
+        input=sql_script,
+        capture_output=True,
+        text=True,
+        timeout=300,
+        check=False,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(f"psql restore failed (rc={proc.returncode}): {_redact_sync_output(proc.stderr)}")
+
+
 def backup_sqlite_database(
     source_db: Path,
     backup_dir: Path,
@@ -201,6 +340,7 @@ def verify_backup_manifest(mirror_dir: Path) -> dict[str, object]:
 
 def _redact_sync_output(text: str) -> str:
     cleaned = re.sub(r"(?i)(token|secret|password|key)=[^\s]+", r"\1=[redacted]", text)
+    cleaned = re.sub(r"(postgresql(?:\+\w+)?://[^:\s]+:)[^@\s]+@", r"\1[redacted]@", cleaned)
     return cleaned.strip()[:200]
 
 
@@ -482,9 +622,16 @@ def main(argv: list[str] | None = None) -> int:
         or None
     )
 
+    env_db_url = os.environ.get("V2_DATABASE_URL", "").strip()
+    is_postgres = env_db_url.startswith("postgresql")
+
     if args.command == "backup":
         with _backup_lock(args.out_dir):
-            out = backup_sqlite_database(args.source, args.out_dir, keep_last=args.keep)
+            out = (
+                backup_postgres_database(env_db_url, args.out_dir, keep_last=args.keep)
+                if is_postgres
+                else backup_sqlite_database(args.source, args.out_dir, keep_last=args.keep)
+            )
             mirror_dir = args.mirror_dir or (Path(env_mirror) if env_mirror else None)
             if mirror_dir is not None:
                 mirror_backup_file(
@@ -500,10 +647,14 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "loop":
         while True:
-            if args.source.is_file():
+            if is_postgres or args.source.is_file():
                 try:
                     with _backup_lock(args.out_dir):
-                        out = backup_sqlite_database(args.source, args.out_dir, keep_last=args.keep)
+                        out = (
+                            backup_postgres_database(env_db_url, args.out_dir, keep_last=args.keep)
+                            if is_postgres
+                            else backup_sqlite_database(args.source, args.out_dir, keep_last=args.keep)
+                        )
                         mirror_dir = args.mirror_dir or (Path(env_mirror) if env_mirror else None)
                         if mirror_dir is not None:
                             mirror_backup_file(
@@ -555,8 +706,14 @@ def main(argv: list[str] | None = None) -> int:
             time.sleep(max(60, int(args.interval)))
         return 0
 
-    restore_sqlite_database(args.backup, args.target, passphrase=env_enc_key)
-    print(f"Database restored safely to: {args.target}")
+    if args.backup.name.endswith(".dump") or args.backup.name.endswith(".dump.enc"):
+        if not is_postgres:
+            raise ValueError("V2_DATABASE_URL must be a postgresql:// URL to restore a .dump backup.")
+        restore_postgres_database(args.backup, env_db_url, passphrase=env_enc_key)
+        print("PostgreSQL database restored safely.")
+    else:
+        restore_sqlite_database(args.backup, args.target, passphrase=env_enc_key)
+        print(f"Database restored safely to: {args.target}")
     if args.storage_archive is not None and args.storage_target is not None:
         count = restore_storage_archive(
             args.storage_archive, args.storage_target, passphrase=env_enc_key
