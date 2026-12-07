@@ -249,7 +249,7 @@ export function SuperAdminMonitoringPage() {
                       onClick={() => setHistoryRange(r)}
                       className={`rounded border px-2 py-1 text-[11px] font-medium ${
                         historyRange === r
-                          ? "border-slate-900 bg-slate-900 text-white"
+                          ? "border-[#14532D]/30 bg-[#F0FDF4] text-[#14532D]"
                           : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
                       }`}
                     >

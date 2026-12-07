@@ -84,7 +84,7 @@ export function SuperAdminAnalyticsPage() {
                 onClick={() => setRangeKey(opt.key)}
                 className={`rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors ${
                   rangeKey === opt.key
-                    ? "border-slate-900 bg-slate-900 text-white"
+                    ? "border-[#14532D]/30 bg-[#F0FDF4] text-[#14532D]"
                     : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
                 }`}
               >

@@ -1,9 +1,10 @@
-import { useState } from "react";
-import { NavLink, Outlet } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import {
   Activity,
   BarChart3,
   Briefcase,
+  ChevronDown,
   FileSearch,
   LayoutDashboard,
   LogOut,
@@ -32,27 +33,90 @@ const ADMIN_NAV = [
   { to: "/super-admin/settings", label: "Settings", icon: Settings2, end: false },
 ];
 
+function getUserInitials(name?: string | null, username?: string | null): string {
+  const source = (name || username || "SA").trim();
+  const parts = source.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  return source.slice(0, 2).toUpperCase();
+}
+
 export function SuperAdminLayout() {
   const { user, logout } = useAuth();
+  const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const profileMenuRef = useRef<HTMLDivElement>(null);
+
+  const displayName = user?.owner_name?.trim() || user?.username || "Super Admin";
+  const userInitials = useMemo(
+    () => getUserInitials(user?.owner_name, user?.username),
+    [user?.owner_name, user?.username],
+  );
+
+  const activeSection = useMemo(() => {
+    const match = ADMIN_NAV.find((item) =>
+      item.end ? location.pathname === item.to : location.pathname.startsWith(item.to),
+    );
+    return match?.label ?? "Super Admin";
+  }, [location.pathname]);
+
+  useEffect(() => {
+    setMobileOpen(false);
+    setProfileMenuOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (!profileMenuOpen) return;
+    function handleOutsideClick(e: MouseEvent) {
+      if (profileMenuRef.current && !profileMenuRef.current.contains(e.target as Node)) {
+        setProfileMenuOpen(false);
+      }
+    }
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setProfileMenuOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [profileMenuOpen]);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [mobileOpen]);
 
   const navContent = (
-    <div className="flex h-full flex-col bg-slate-950 text-slate-200">
-      <div className="flex h-14 items-center justify-between border-b border-slate-800 px-4">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-7 w-7 items-center justify-center rounded-md bg-emerald-600 text-white">
+    <div className="flex h-full flex-col border-r border-slate-200 bg-white text-slate-900">
+      <div className="flex h-14 items-center justify-between border-b border-slate-100 px-4">
+        <Link
+          to="/super-admin"
+          onClick={() => setMobileOpen(false)}
+          className="flex items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D]"
+        >
+          <div className="flex h-7 w-7 items-center justify-center rounded-md bg-[#14532D] text-white">
             <Shield className="h-4 w-4" />
           </div>
           <div>
-            <div className="text-[13px] font-semibold tracking-tight text-white">KiranaIQ</div>
-            <div className="text-[10px] font-medium uppercase tracking-wider text-emerald-400">
+            <div className="text-[14px] font-semibold tracking-tight text-slate-900">KiranaIQ</div>
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-[#14532D]">
               Platform Admin
             </div>
           </div>
-        </div>
+        </Link>
         <button
           type="button"
-          className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white md:hidden"
+          className="rounded-md p-1.5 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 md:hidden"
           onClick={() => setMobileOpen(false)}
           aria-label="Close navigation"
         >
@@ -60,7 +124,7 @@ export function SuperAdminLayout() {
         </button>
       </div>
 
-      <nav className="flex-1 space-y-1 px-3 py-4" aria-label="Super Admin navigation">
+      <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-3" aria-label="Super Admin navigation">
         {ADMIN_NAV.map((item) => {
           const Icon = item.icon;
           return (
@@ -71,35 +135,48 @@ export function SuperAdminLayout() {
               onClick={() => setMobileOpen(false)}
               className={({ isActive }) =>
                 cn(
-                  "flex items-center gap-2.5 rounded-md px-3 py-2 text-[13px] font-medium transition-colors",
+                  "group flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D]",
                   isActive
-                    ? "bg-emerald-600/20 text-emerald-300"
-                    : "text-slate-400 hover:bg-slate-900 hover:text-slate-100",
+                    ? "bg-[#F0FDF4] text-[#14532D]"
+                    : "text-slate-600 hover:bg-slate-100/80 hover:text-slate-900",
                 )
               }
             >
-              <Icon className="h-4 w-4 shrink-0" />
-              <span>{item.label}</span>
+              {({ isActive }) => (
+                <>
+                  <Icon
+                    className={cn(
+                      "h-4 w-4 shrink-0 transition-colors",
+                      isActive ? "text-[#14532D]" : "text-slate-500 group-hover:text-slate-700",
+                    )}
+                  />
+                  <span className="truncate">{item.label}</span>
+                </>
+              )}
             </NavLink>
           );
         })}
       </nav>
 
-      <div className="border-t border-slate-800 p-3">
-        <div className="mb-2 px-2">
-          <div className="truncate text-xs font-medium text-white">
-            {user?.owner_name || user?.username}
+      <div className="border-t border-slate-100 p-3">
+        <div className="flex items-center gap-2.5 rounded-md px-1.5 py-1.5">
+          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#F0FDF4] text-xs font-semibold text-[#14532D]">
+            {userInitials}
           </div>
-          <div className="truncate text-[11px] text-slate-400">{user?.email}</div>
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-xs font-medium text-slate-900">{displayName}</div>
+            <div className="truncate text-[11px] text-slate-500">{user?.email}</div>
+          </div>
+          <button
+            type="button"
+            onClick={() => void logout()}
+            title="Sign Out"
+            aria-label="Sign Out"
+            className="rounded-md p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D]"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={() => void logout()}
-          className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-900 hover:text-white"
-        >
-          <LogOut className="h-3.5 w-3.5" />
-          Sign Out
-        </button>
       </div>
     </div>
   );
@@ -109,10 +186,10 @@ export function SuperAdminLayout() {
       <aside className="sticky top-0 hidden h-screen w-60 shrink-0 md:block">{navContent}</aside>
 
       {mobileOpen && (
-        <div className="fixed inset-0 z-50 flex md:hidden">
-          <div className="w-64 shrink-0">{navContent}</div>
+        <div className="fixed inset-0 z-50 flex md:hidden" role="dialog" aria-modal="true">
+          <div className="relative z-10 w-64 shrink-0 shadow-xl">{navContent}</div>
           <div
-            className="flex-1 bg-slate-900/60"
+            className="fixed inset-0 bg-slate-900/35 backdrop-blur-[1px]"
             onClick={() => setMobileOpen(false)}
             aria-hidden="true"
           />
@@ -120,26 +197,91 @@ export function SuperAdminLayout() {
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-slate-200 bg-white px-4 sm:px-6">
+        <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-slate-200 bg-white/95 px-4 backdrop-blur-sm md:px-6">
           <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
-              className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 md:hidden"
+              className="flex h-8 w-8 items-center justify-center rounded-md border border-slate-200 text-slate-600 hover:bg-slate-100 md:hidden"
               aria-label="Open navigation"
             >
-              <Menu className="h-5 w-5" />
+              <Menu className="h-4 w-4" />
             </button>
-            <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-[#14532D]">
+            <span className="text-[15px] font-semibold tracking-tight text-slate-900">
+              {activeSection}
+            </span>
+            <span className="hidden rounded-full border border-[#14532D]/20 bg-[#F0FDF4] px-2.5 py-0.5 text-[11px] font-semibold text-[#14532D] sm:inline-flex">
               Super Admin Console
             </span>
           </div>
-          <div className="text-xs text-slate-500">
-            Signed in as <span className="font-medium text-slate-800">{user?.username}</span>
+
+          <div className="relative" ref={profileMenuRef}>
+            <button
+              type="button"
+              onClick={() => setProfileMenuOpen((prev) => !prev)}
+              aria-expanded={profileMenuOpen}
+              aria-haspopup="menu"
+              aria-label="Profile menu"
+              className="flex items-center gap-2 rounded-full border border-slate-200/90 bg-white py-1 pl-1 pr-2.5 text-left transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D]"
+            >
+              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#14532D] text-[11px] font-semibold text-white">
+                {userInitials}
+              </span>
+              <span className="hidden max-w-[160px] truncate text-[13px] font-medium text-slate-700 sm:inline">
+                {displayName}
+              </span>
+              <ChevronDown
+                className={cn(
+                  "h-3.5 w-3.5 text-slate-400 transition-transform duration-150",
+                  profileMenuOpen && "rotate-180",
+                )}
+              />
+            </button>
+
+            {profileMenuOpen && (
+              <div
+                role="menu"
+                aria-label="Super Admin profile options"
+                className="absolute right-0 z-30 mt-2 w-60 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg"
+              >
+                <div className="border-b border-slate-100 px-2.5 py-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="truncate text-xs font-semibold text-slate-900">{displayName}</p>
+                    <span className="shrink-0 rounded bg-[#F0FDF4] px-1.5 py-0.5 text-[10px] font-semibold text-[#14532D]">
+                      {user?.role || "SUPER_ADMIN"}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 truncate text-[11px] text-slate-500">{user?.email ?? ""}</p>
+                </div>
+
+                <Link
+                  to="/super-admin/settings"
+                  role="menuitem"
+                  onClick={() => setProfileMenuOpen(false)}
+                  className="mt-1 flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D]"
+                >
+                  <Settings2 className="h-3.5 w-3.5 text-slate-500" />
+                  Platform Settings
+                </Link>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setProfileMenuOpen(false);
+                    void logout();
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-rose-700 transition-colors hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  Sign Out
+                </button>
+              </div>
+            )}
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-7xl flex-1 p-4 sm:p-6">
+        <main className="mx-auto w-full max-w-[1360px] flex-1 px-4 py-6 md:px-6">
           <Outlet />
         </main>
       </div>

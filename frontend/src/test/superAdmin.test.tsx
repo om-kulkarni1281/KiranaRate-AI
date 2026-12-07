@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "@/App";
@@ -405,6 +405,17 @@ describe("Super Admin Portal Routing & Views", () => {
       expect(screen.getByText("Platform Governance & Settings")).toBeInTheDocument();
       expect(screen.getByText("ARCHITECTURE_READY")).toBeInTheDocument();
     });
+
+    // Verify top-right profile menu replaces raw "Signed in as" text
+    expect(screen.queryByText(/Signed in as/i)).not.toBeInTheDocument();
+    const profileBtn = screen.getByRole("button", { name: "Profile menu" });
+    await user.click(profileBtn);
+    const profileMenu = screen.getByRole("menu", { name: "Super Admin profile options" });
+    expect(profileMenu).toBeInTheDocument();
+    expect(within(profileMenu).getByText("sa@kiranaiq.in")).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: /Platform Settings/i })).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("menu", { name: "Super Admin profile options" })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("link", { name: "Observability" }));
     await waitFor(() => {

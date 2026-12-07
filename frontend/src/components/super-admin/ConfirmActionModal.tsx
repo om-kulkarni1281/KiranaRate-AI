@@ -47,7 +47,7 @@ export function ConfirmActionModal({
             className={
               confirmTone === "danger"
                 ? "bg-rose-600 text-white hover:bg-rose-700"
-                : "bg-slate-900 text-white hover:bg-slate-800"
+                : "bg-[#14532D] text-white hover:bg-[#14532D]/90"
             }
           >
             {pending ? "Applying..." : confirmLabel}
