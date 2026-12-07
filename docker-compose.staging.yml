@@ -60,6 +60,11 @@ services:
     volumes:
       - kiranaiq_staging_storage:/app/storage/invoices
     entrypoint: ["python", "-m", "scripts.worker", "--interval", "15"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import pathlib, sys; sys.exit(0 if any('scripts.worker' in p.read_text(errors='ignore') for p in pathlib.Path('/proc').glob('[0-9]*/cmdline')) else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     restart: unless-stopped
 
   backup:
