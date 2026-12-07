@@ -23,15 +23,17 @@ def _ensure_sqlite_parent_dir(database_url: str) -> None:
 
 
 def build_engine(database_url: str) -> Engine:
-    """Create a configured SQLAlchemy engine with SQLite WAL & FK enforcement."""
+    """Create a configured SQLAlchemy engine with SQLite WAL or PostgreSQL pooling."""
     _ensure_sqlite_parent_dir(database_url)
     is_sqlite = database_url.startswith("sqlite")
     connect_args = {"check_same_thread": False} if is_sqlite else {}
+    pool_kwargs = {} if is_sqlite else {"pool_size": 10, "max_overflow": 20}
     engine = create_engine(
         database_url,
         connect_args=connect_args,
         future=True,
         pool_pre_ping=True,
+        **pool_kwargs,
     )
 
     if is_sqlite:

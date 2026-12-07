@@ -359,7 +359,7 @@ export function SuperAdminGovernancePage() {
               </CardDescription>
             </CardHeader>
             <CardContent className="overflow-x-auto">
-              {!subsQuery.data || subsQuery.data.items.length === 0 ? (
+              {!subsQuery.data?.items?.length ? (
                 <p className="text-xs text-slate-500">No shops found.</p>
               ) : (
                 <table className="w-full text-left text-xs">
@@ -442,7 +442,7 @@ export function SuperAdminGovernancePage() {
               </CardDescription>
             </CardHeader>
             <CardContent className="overflow-x-auto">
-              {!onboardingQuery.data || onboardingQuery.data.items.length === 0 ? (
+              {!onboardingQuery.data?.items?.length ? (
                 <p className="text-xs text-slate-500">No onboarding records yet.</p>
               ) : (
                 <table className="w-full text-left text-xs">

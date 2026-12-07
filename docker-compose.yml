@@ -71,6 +71,26 @@ services:
       retries: 3
     restart: unless-stopped
 
+  worker:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: kiranaiq-v2-worker
+    profiles: ["scaled"]
+    env_file:
+      - .env.v2
+    environment:
+      V2_DATABASE_URL: sqlite:////app/data/kiranaiq_v2.db
+      V2_STORAGE_DIR: /app/storage/invoices
+    depends_on:
+      backend:
+        condition: service_healthy
+    volumes:
+      - kiranaiq_v2_data:/app/data
+      - kiranaiq_v2_storage:/app/storage/invoices
+    entrypoint: ["python", "-m", "scripts.worker", "--interval", "15"]
+    restart: unless-stopped
+
 volumes:
   kiranaiq_v2_data:
   kiranaiq_v2_storage:

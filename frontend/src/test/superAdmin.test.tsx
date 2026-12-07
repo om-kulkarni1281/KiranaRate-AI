@@ -284,6 +284,22 @@ describe("Super Admin Portal Routing & Views", () => {
           ),
         );
       }
+      if (url.includes("/api/v1/super-admin/subscriptions")) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ plans: [], items: [] }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }
+      if (url.includes("/api/v1/super-admin/onboarding")) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ items: [] }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }
       if (url.includes("/api/v1/super-admin/observability/history")) {
         return Promise.resolve(
           new Response(
