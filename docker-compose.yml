@@ -95,7 +95,27 @@ services:
     entrypoint: ["python", "-m", "scripts.worker", "--interval", "15"]
     restart: unless-stopped
 
+  postgres-validation:
+    image: postgres:16-alpine
+    container_name: kiranaiq-v2-pg-validation
+    profiles: ["postgres-validation"]
+    environment:
+      POSTGRES_USER: ${KIRANAIQ_PG_USER:-kiranaiq_val}
+      POSTGRES_PASSWORD: ${KIRANAIQ_PG_PASSWORD:-kiranaiq_val_pass_16}
+      POSTGRES_DB: ${KIRANAIQ_PG_DB:-kiranaiq_v2_val}
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - kiranaiq_v2_pg_validation:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
 volumes:
   kiranaiq_v2_data:
   kiranaiq_v2_storage:
   kiranaiq_v2_backups:
+  kiranaiq_v2_pg_validation:

@@ -22,14 +22,15 @@ from scripts.backup_db import (
 
 
 def _resolve_backup_dirs(cfg: Settings) -> tuple[Path, Path]:
+    use_container_dirs = cfg.app_env != "test" and str(cfg.storage_path).startswith("/app/")
     backup_dir = (
         Path("/app/backups")
-        if Path("/app/backups").exists()
+        if use_container_dirs and Path("/app/backups").exists()
         else cfg.storage_path.parent.parent / "backups"
     )
     offsite_dir = (
         Path("/app/offsite_backups")
-        if Path("/app/offsite_backups").exists()
+        if use_container_dirs and Path("/app/offsite_backups").exists()
         else cfg.storage_path.parent.parent / "backups_offsite"
     )
     return backup_dir, offsite_dir

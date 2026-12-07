@@ -30,7 +30,7 @@ def upgrade() -> None:
 
     with op.batch_alter_table('purchases', schema=None) as batch_op:
         batch_op.add_column(sa.Column('normalized_quantity', sa.Numeric(precision=12, scale=3), nullable=False, server_default='1.000'))
-        batch_op.add_column(sa.Column('is_comparable', sa.Boolean(), nullable=False, server_default=sa.text('1')))
+        batch_op.add_column(sa.Column('is_comparable', sa.Boolean(), nullable=False, server_default=sa.true()))
         batch_op.add_column(sa.Column('exclusion_reason', sa.String(length=255), nullable=True))
 
     op.execute(sa.text("UPDATE purchases SET normalized_quantity = quantity"))

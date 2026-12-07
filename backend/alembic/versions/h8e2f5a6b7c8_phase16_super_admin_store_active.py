@@ -23,7 +23,7 @@ def upgrade() -> None:
     if "is_active" not in cols:
         op.add_column(
             "stores",
-            sa.Column("is_active", sa.Boolean(), nullable=False, server_default=sa.text("1")),
+            sa.Column("is_active", sa.Boolean(), nullable=False, server_default=sa.true()),
         )
 
 
