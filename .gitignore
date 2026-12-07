@@ -22,6 +22,8 @@ npm-debug.log*
 !.env.example
 !.env.v2.prod.example
 !.env.staging.example
+!.env.cloud.example
+!frontend/.env.example
 rclone/
 
 # Databases & Media Storage (V1 & V2 local data)

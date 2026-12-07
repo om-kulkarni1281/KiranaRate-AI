@@ -1,0 +1,39 @@
+# Render Blueprint (Free-tier-compatible FastAPI template; external Neon PostgreSQL + R2/B2 recommended)
+# Note: Render Free web services spin down after 15m idle and have ephemeral local disk.
+# For persistent invoice storage & always-on background workers, attach a paid Render Disk + Worker
+# OR deploy Docker Compose on an always-on Linux VPS / Oracle Cloud Always Free ARM VM.
+services:
+  - type: web
+    name: kiranaiq-v2-api
+    runtime: docker
+    dockerfilePath: ../backend/Dockerfile
+    dockerContext: ..
+    plan: free
+    healthCheckPath: /ready
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: SESSION_HTTPS_ONLY
+        value: "true"
+      - key: NOTIFICATION_SWEEP_ENABLED
+        value: "true"
+      - key: TELEGRAM_POLLING_ENABLED
+        value: "true"
+      - key: AI_PROVIDER
+        value: gemini
+      - key: NOTIFICATION_PROVIDER
+        value: telegram
+      - key: SECRET_KEY
+        generateValue: true
+      - key: V2_DATABASE_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_WEBHOOK_SECRET
+        sync: false
+      - key: KIRANAIQ_BACKUP_PASSPHRASE
+        sync: false

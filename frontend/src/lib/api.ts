@@ -74,7 +74,10 @@ export class ApiError extends Error {
   }
 }
 
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "").trim().replace(/\/+$/, "");
+
 async function apiFetch<T>(url: string, init: RequestInit = {}): Promise<T> {
+  const targetUrl = API_BASE_URL && url.startsWith("/") ? `${API_BASE_URL}${url}` : url;
   const headers = new Headers(init.headers);
   const method = (init.method ?? "GET").toUpperCase();
 
@@ -85,7 +88,7 @@ async function apiFetch<T>(url: string, init: RequestInit = {}): Promise<T> {
     headers.set("X-CSRF-Token", currentCsrfToken);
   }
 
-  const response = await fetch(url, {
+  const response = await fetch(targetUrl, {
     ...init,
     headers,
     credentials: "include",
