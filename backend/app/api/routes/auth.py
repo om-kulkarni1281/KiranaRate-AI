@@ -95,8 +95,48 @@ def auth_status(
         needs_setup=(user_count == 0),
         authenticated=(current_user is not None),
         allow_self_registration=cfg.allow_self_registration,
+        impersonating=bool(request.session.get("impersonated_user_id") and current_user is not None),
+        impersonated_store_name=request.session.get("impersonated_store_name") if current_user else None,
         user=_to_user_out(current_user) if current_user else None,
         csrf_token=csrf_token,
+    )
+
+
+@router.post(
+    "/stop-impersonation",
+    response_model=AuthStatusResponse,
+    dependencies=[Depends(require_csrf)],
+)
+def stop_impersonation(
+    request: Request,
+    db: Session = Depends(get_db),
+    cfg: Settings = Depends(get_app_settings),
+) -> AuthStatusResponse:
+    imp_store_id = request.session.pop("impersonated_store_id", None)
+    request.session.pop("impersonated_user_id", None)
+    request.session.pop("impersonated_store_name", None)
+    request.session.pop("impersonation_expires_at", None)
+    admin_uid = request.session.get("user_id")
+    if admin_uid:
+        record_audit_event(
+            db,
+            event_type="super_admin_impersonation_ended",
+            user_id=int(admin_uid),
+            store_id=int(imp_store_id) if imp_store_id else None,
+            request=request,
+        )
+        db.commit()
+    request.session["csrf_token"] = generate_csrf_token()
+    current_user = get_optional_user(request=request, db=db)
+    user_count = db.scalar(select(func.count()).select_from(User)) or 0
+    return AuthStatusResponse(
+        needs_setup=(user_count == 0),
+        authenticated=(current_user is not None),
+        allow_self_registration=cfg.allow_self_registration,
+        impersonating=False,
+        impersonated_store_name=None,
+        user=_to_user_out(current_user) if current_user else None,
+        csrf_token=request.session["csrf_token"],
     )
 
 

@@ -26,6 +26,8 @@ class AuthStatusResponse(BaseModel):
     needs_setup: bool
     authenticated: bool
     allow_self_registration: bool = True
+    impersonating: bool = False
+    impersonated_store_name: Optional[str] = None
     user: Optional[UserOut] = None
     csrf_token: str
 

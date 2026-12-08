@@ -564,3 +564,10 @@ class CentralTelegramTestResponse(BaseModel):
 class AdminAlertTestResponse(BaseModel):
     ok: bool
     detail: str
+
+
+class ShopImpersonateResponse(BaseModel):
+    ok: bool
+    store_id: int
+    store_name: str
+    expires_at: int

@@ -51,6 +51,7 @@ from app.schemas.super_admin import (
     CentralTelegramShopItem,
     CentralTelegramTestResponse,
     AdminAlertTestResponse,
+    ShopImpersonateResponse,
     ShopTelegramToggleRequest,
     RescanTriggerResponse,
     SecurityForensicsResponse,
@@ -1522,3 +1523,52 @@ def trigger_test_admin_alert(
     )
     db.commit()
     return AdminAlertTestResponse(ok=ok, detail=detail)
+
+
+@router.post(
+    "/shops/{shop_id}/impersonate",
+    response_model=ShopImpersonateResponse,
+    dependencies=[Depends(require_csrf)],
+)
+def impersonate_shop_read_only(
+    shop_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin_user: User = Depends(require_super_admin),
+) -> ShopImpersonateResponse:
+    import time
+    from app.core.security import generate_csrf_token
+
+    store = db.scalar(select(Store).where(Store.id == shop_id))
+    if store is None:
+        raise HTTPException(status_code=404, detail="Shop not found.")
+    target_user = db.scalar(
+        select(User)
+        .where(User.store_id == store.id, User.is_active.is_(True))
+        .order_by(User.id.asc())
+    )
+    if target_user is None:
+        raise HTTPException(status_code=400, detail="No active user found for this shop.")
+
+    expires_at = int(time.time()) + 900
+    request.session["impersonated_user_id"] = target_user.id
+    request.session["impersonated_store_id"] = store.id
+    request.session["impersonated_store_name"] = store.name
+    request.session["impersonation_expires_at"] = expires_at
+    request.session["csrf_token"] = generate_csrf_token()
+
+    record_audit_event(
+        db,
+        event_type="super_admin_impersonation_started",
+        user_id=admin_user.id,
+        store_id=store.id,
+        request=request,
+        details={"target_user_id": target_user.id, "expires_at": expires_at},
+    )
+    db.commit()
+    return ShopImpersonateResponse(
+        ok=True,
+        store_id=store.id,
+        store_name=store.name,
+        expires_at=expires_at,
+    )

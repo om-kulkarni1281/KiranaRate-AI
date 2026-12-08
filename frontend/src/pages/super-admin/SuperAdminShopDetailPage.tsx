@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useParams } from "react-router-dom";
-import { ArrowLeft } from "lucide-react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { ArrowLeft, Eye } from "lucide-react";
+import { useAuth } from "@/app/AuthContext";
 import { ApiError, superAdminApi } from "@/lib/api";
 import { formatShortDate } from "@/lib/format";
 import { StatusBadge } from "@/components/ui/badge";
@@ -13,6 +14,8 @@ import { useToast } from "@/components/ui/toast";
 export function SuperAdminShopDetailPage() {
   const { shopId } = useParams();
   const numericId = Number(shopId);
+  const navigate = useNavigate();
+  const { refreshStatus } = useAuth();
   const toast = useToast();
   const queryClient = useQueryClient();
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -35,6 +38,18 @@ export function SuperAdminShopDetailPage() {
     },
   });
 
+  const impersonateMut = useMutation({
+    mutationFn: () => superAdminApi.impersonateShop(numericId),
+    onSuccess: async (res) => {
+      await refreshStatus();
+      toast.success(`Viewing ${res.store_name} in read-only support mode.`);
+      navigate("/");
+    },
+    onError: (err) => {
+      toast.error(err instanceof ApiError ? err.message : "Failed to start support view.");
+    },
+  });
+
   const shop = detailQuery.data;
 
   return (
@@ -52,13 +67,24 @@ export function SuperAdminShopDetailPage() {
               All Shops
             </Link>
             {shop && (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setConfirmOpen(true)}
-              >
-                {shop.is_active ? "Deactivate Shop" : "Activate Shop"}
-              </Button>
+              <>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={impersonateMut.isPending}
+                  onClick={() => impersonateMut.mutate()}
+                >
+                  <Eye className="mr-1.5 h-3.5 w-3.5" />
+                  View as Shop
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setConfirmOpen(true)}
+                >
+                  {shop.is_active ? "Deactivate Shop" : "Activate Shop"}
+                </Button>
+              </>
             )}
           </div>
         }

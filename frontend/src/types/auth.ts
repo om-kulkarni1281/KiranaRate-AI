@@ -24,6 +24,8 @@ export interface AuthStatus {
   needs_setup: boolean;
   authenticated: boolean;
   allow_self_registration?: boolean;
+  impersonating?: boolean;
+  impersonated_store_name?: string | null;
   user: User | null;
   csrf_token: string;
 }

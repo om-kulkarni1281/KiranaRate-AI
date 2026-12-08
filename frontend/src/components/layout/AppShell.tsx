@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Link, Outlet, useLocation } from "react-router-dom";
+import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   AlertTriangle,
   BookOpen,
@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { useAuth } from "@/app/AuthContext";
+import { authApi } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 const SIDEBAR_STORAGE_KEY = "kiranaiq_v2_sidebar_collapsed";
@@ -51,8 +52,9 @@ function getInitialCollapsedState(): boolean {
 }
 
 export function AppShell() {
-  const { user, logout } = useAuth();
+  const { user, logout, impersonating, impersonatedStoreName, refreshStatus } = useAuth();
   const location = useLocation();
+  const navigate = useNavigate();
   const [collapsed, setCollapsed] = useState<boolean>(getInitialCollapsedState);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
@@ -384,6 +386,25 @@ export function AppShell() {
         </header>
 
         <main className="mx-auto w-full max-w-[1360px] flex-1 px-4 py-6 md:px-6">
+          {impersonating && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
+              <div>
+                <span className="font-semibold">Support View (Read-Only):</span>{" "}
+                Viewing as <span className="font-semibold">{impersonatedStoreName || user?.store_name || "Shop"}</span>. Changes are disabled.
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  await authApi.stopImpersonation();
+                  await refreshStatus();
+                  navigate("/super-admin/shops");
+                }}
+                className="rounded border border-amber-400 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"
+              >
+                Exit Support View
+              </button>
+            </div>
+          )}
           <Outlet />
         </main>
       </div>

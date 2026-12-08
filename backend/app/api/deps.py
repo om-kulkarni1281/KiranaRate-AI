@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from typing import Generator, Optional
 
 from fastapi import Depends, Header, HTTPException, Request, status
@@ -40,6 +41,15 @@ def require_csrf(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Invalid or missing CSRF token.",
         )
+    if (
+        request.session.get("impersonated_user_id")
+        and request.method in ("POST", "PUT", "PATCH", "DELETE")
+        and request.url.path not in ("/api/v1/auth/stop-impersonation", "/api/v1/auth/logout")
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Support view is read-only. Exit support view to make changes.",
+        )
 
 
 def get_optional_user(
@@ -61,6 +71,20 @@ def get_optional_user(
             request.session.pop("user_id", None)
             request.session.pop("session_version", None)
             return None
+    if (user.role or "").upper() == "SUPER_ADMIN" and request.session.get("impersonated_user_id"):
+        exp = int(request.session.get("impersonation_expires_at") or 0)
+        if exp <= int(time.time()):
+            for k in ("impersonated_user_id", "impersonated_store_id", "impersonated_store_name", "impersonation_expires_at"):
+                request.session.pop(k, None)
+            return user
+        imp_user = db.scalar(
+            select(User).where(
+                User.id == int(request.session["impersonated_user_id"]),
+                User.is_active.is_(True),
+            )
+        )
+        if imp_user is not None:
+            return imp_user
     return user
 
 

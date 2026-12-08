@@ -43,6 +43,7 @@ import type {
   RescanTriggerResponse,
   SecurityForensicsResponse,
   ShopDetail,
+  ShopImpersonateResponse,
   ShopListResponse,
   ShopSubscriptionListResponse,
   ShopSubscriptionOut,
@@ -157,6 +158,13 @@ export const authApi = {
       method: "POST",
     });
     setCsrfToken(res.csrf_token);
+  },
+  stopImpersonation: async (): Promise<AuthStatus> => {
+    const data = await apiFetch<AuthStatus>("/api/v1/auth/stop-impersonation", {
+      method: "POST",
+    });
+    setCsrfToken(data.csrf_token);
+    return data;
   },
   changePassword: async (payload: {
     current_password: string;
@@ -706,6 +714,10 @@ export const superAdminApi = {
     }),
   testAdminAlert: () =>
     apiFetch<AdminAlertTestResponse>("/api/v1/super-admin/governance/test-admin-alert", {
+      method: "POST",
+    }),
+  impersonateShop: (shopId: number) =>
+    apiFetch<ShopImpersonateResponse>(`/api/v1/super-admin/shops/${shopId}/impersonate`, {
       method: "POST",
     }),
 };

@@ -7,6 +7,8 @@ interface AuthContextValue {
   needsSetup: boolean;
   authenticated: boolean;
   allowSelfRegistration: boolean;
+  impersonating: boolean;
+  impersonatedStoreName: string | null;
   user: User | null;
   refreshStatus: () => Promise<AuthStatus>;
   logout: () => Promise<void>;
@@ -41,6 +43,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         needsSetup: status?.needs_setup ?? false,
         authenticated: status?.authenticated ?? false,
         allowSelfRegistration: status?.allow_self_registration ?? true,
+        impersonating: status?.impersonating ?? false,
+        impersonatedStoreName: status?.impersonated_store_name ?? null,
         user: status?.user ?? null,
         refreshStatus,
         logout,

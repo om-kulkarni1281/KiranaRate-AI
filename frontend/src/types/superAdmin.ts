@@ -546,6 +546,13 @@ export interface AdminAlertTestResponse {
   detail: string;
 }
 
+export interface ShopImpersonateResponse {
+  ok: boolean;
+  store_id: number;
+  store_name: string;
+  expires_at: number;
+}
+
 export interface PlatformOnboardingResponse {
   items: ShopOnboardingHealthOut[];
 }

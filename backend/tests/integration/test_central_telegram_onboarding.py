@@ -325,4 +325,29 @@ def test_central_telegram_multi_shop_onboarding_routing_and_super_admin_controls
     assert alert_test.status_code == 200
     assert "ok" in alert_test.json()
 
+    # Audited read-only View-as-Shop support mode
+    imp_res = client.post(
+        f"/api/v1/super-admin/shops/{alpha_u.store_id}/impersonate",
+        headers={"X-CSRF-Token": _csrf(client)},
+    )
+    assert imp_res.status_code == 200
+    assert imp_res.json()["store_id"] == alpha_u.store_id
+    st_imp = client.get("/api/v1/auth/status").json()
+    assert st_imp["impersonating"] is True
+    assert st_imp["user"]["store_id"] == alpha_u.store_id
+    assert client.get("/api/v1/invoices").status_code == 200
+    blocked_write = client.post(
+        "/api/v1/products",
+        headers={"X-CSRF-Token": st_imp["csrf_token"]},
+        json={"name": "Blocked Product", "unit": "PIECE"},
+    )
+    assert blocked_write.status_code == 403
+    stop_res = client.post(
+        "/api/v1/auth/stop-impersonation",
+        headers={"X-CSRF-Token": st_imp["csrf_token"]},
+    )
+    assert stop_res.status_code == 200
+    assert stop_res.json()["impersonating"] is False
+    assert stop_res.json()["user"]["role"] == "SUPER_ADMIN"
+
     eng.dispose()
