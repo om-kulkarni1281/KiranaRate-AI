@@ -349,6 +349,7 @@ class PlatformFeatureFlags(BaseModel):
 class PlatformGovernanceConfigOut(BaseModel):
     maintenance_mode: bool
     maintenance_message: str
+    maintenance_eta: str = ""
     allow_self_registration: bool
     max_upload_size_mb: int
     default_alert_min_gap_pct: float
@@ -362,6 +363,7 @@ class PlatformGovernanceConfigOut(BaseModel):
 class PlatformGovernanceConfigUpdateRequest(BaseModel):
     maintenance_mode: Optional[bool] = None
     maintenance_message: Optional[str] = Field(default=None, max_length=240)
+    maintenance_eta: Optional[str] = Field(default=None, max_length=80)
     allow_self_registration: Optional[bool] = None
     max_upload_size_mb: Optional[int] = Field(default=None, ge=1, le=20)
     default_alert_min_gap_pct: Optional[float] = Field(default=None, ge=0.5, le=50.0)
@@ -547,3 +549,9 @@ class CentralTelegramManagementResponse(BaseModel):
 
 class ShopTelegramToggleRequest(BaseModel):
     telegram_enabled: bool
+
+
+class CentralTelegramTestResponse(BaseModel):
+    ok: bool
+    bot_username: Optional[str] = None
+    detail: str

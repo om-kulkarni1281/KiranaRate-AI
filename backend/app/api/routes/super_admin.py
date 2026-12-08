@@ -49,6 +49,7 @@ from app.schemas.super_admin import (
     PlatformOverviewResponse,
     CentralTelegramManagementResponse,
     CentralTelegramShopItem,
+    CentralTelegramTestResponse,
     ShopTelegramToggleRequest,
     RescanTriggerResponse,
     SecurityForensicsResponse,
@@ -1434,3 +1435,50 @@ def disconnect_shop_telegram_integration(
         telegram_chat_masked=None,
         telegram_linked_at=None,
     )
+
+
+@router.post(
+    "/telegram/test",
+    response_model=CentralTelegramTestResponse,
+    dependencies=[Depends(require_csrf)],
+)
+def test_central_telegram_bot(
+    request: Request,
+    db: Session = Depends(get_db),
+    cfg: Settings = Depends(get_app_settings),
+    admin_user: User = Depends(require_super_admin),
+) -> CentralTelegramTestResponse:
+    import httpx
+
+    token = (cfg.telegram_bot_token or "").strip()
+    if not token:
+        return CentralTelegramTestResponse(
+            ok=False,
+            bot_username=(cfg.telegram_bot_username or "").strip() or None,
+            detail="TELEGRAM_BOT_TOKEN is not configured in backend environment.",
+        )
+    ok = False
+    bot_username = (cfg.telegram_bot_username or "").strip() or None
+    detail = "Telegram getMe succeeded."
+    try:
+        resp = httpx.get(f"https://api.telegram.org/bot{token}/getMe", timeout=5.0)
+        payload = resp.json() if resp.status_code == 200 else {}
+        if resp.status_code == 200 and payload.get("ok"):
+            ok = True
+            bot_username = (payload.get("result") or {}).get("username") or bot_username
+            detail = f"Connected to @{bot_username}" if bot_username else "Telegram bot reachable."
+        else:
+            detail = f"Telegram API returned HTTP {resp.status_code}."
+    except Exception as exc:
+        detail = f"Telegram reachability check failed ({type(exc).__name__})."
+
+    record_audit_event(
+        db,
+        event_type="super_admin_telegram_tested",
+        user_id=admin_user.id,
+        store_id=admin_user.store_id,
+        request=request,
+        details={"ok": ok, "bot_username": bot_username},
+    )
+    db.commit()
+    return CentralTelegramTestResponse(ok=ok, bot_username=bot_username, detail=detail)

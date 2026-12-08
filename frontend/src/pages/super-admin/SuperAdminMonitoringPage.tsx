@@ -84,6 +84,20 @@ export function SuperAdminMonitoringPage() {
     },
   });
 
+  const testBotMut = useMutation({
+    mutationFn: () => superAdminApi.testCentralTelegram(),
+    onSuccess: (res) => {
+      if (res.ok) {
+        toast.success(res.detail, { title: "Central Bot Reachable" });
+      } else {
+        toast.error(res.detail, { title: "Central Bot Check Failed" });
+      }
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "Could not test Telegram bot.");
+    },
+  });
+
   const runBackupMut = useMutation({
     mutationFn: () => superAdminApi.runBackupNow(),
     onSuccess: async (res) => {
@@ -492,6 +506,15 @@ export function SuperAdminMonitoringPage() {
                   </CardDescription>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={testBotMut.isPending}
+                    onClick={() => testBotMut.mutate()}
+                  >
+                    {testBotMut.isPending ? "Testing..." : "Test Bot"}
+                  </Button>
                   {(["ALL", "LINKED", "UNLINKED", "DISABLED"] as const).map((f) => (
                     <button
                       key={f}

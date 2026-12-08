@@ -339,6 +339,7 @@ export interface PlatformFeatureFlags {
 export interface PlatformGovernanceConfig {
   maintenance_mode: boolean;
   maintenance_message: string;
+  maintenance_eta?: string;
   allow_self_registration: boolean;
   max_upload_size_mb: number;
   default_alert_min_gap_pct: number;
@@ -361,6 +362,7 @@ export interface PlatformGovernanceConfig {
 export type PlatformGovernanceConfigUpdate = Partial<{
   maintenance_mode: boolean;
   maintenance_message: string;
+  maintenance_eta: string;
   allow_self_registration: boolean;
   max_upload_size_mb: number;
   default_alert_min_gap_pct: number;
@@ -527,6 +529,12 @@ export interface CentralTelegramManagementResponse {
   disabled_shops_count: number;
   telegram_invoices_total: number;
   shops: CentralTelegramShopItem[];
+}
+
+export interface CentralTelegramTestResponse {
+  ok: boolean;
+  bot_username: string | null;
+  detail: string;
 }
 
 export interface PlatformOnboardingResponse {

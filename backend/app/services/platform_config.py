@@ -98,6 +98,7 @@ def get_platform_config(db: Session, cfg: Settings) -> Dict[str, Any]:
             "maintenance_message",
             "KiranaIQ is undergoing scheduled platform maintenance. Please try again shortly.",
         ),
+        "maintenance_eta": _str("maintenance_eta", "", max_len=80),
         "allow_self_registration": _bool("allow_self_registration", cfg.allow_self_registration),
         "max_upload_size_mb": _int("max_upload_size_mb", cfg.max_upload_size_mb, 1, 20),
         "default_alert_min_gap_pct": _float("default_alert_min_gap_pct", cfg.price_alert_min_gap_pct, 0.5, 50.0),
@@ -118,6 +119,7 @@ def update_platform_config(
     allowed_keys = {
         "maintenance_mode",
         "maintenance_message",
+        "maintenance_eta",
         "allow_self_registration",
         "max_upload_size_mb",
         "default_alert_min_gap_pct",
@@ -156,6 +158,7 @@ def is_maintenance_mode_active(session_factory: sessionmaker[Session]) -> tuple[
 
     mode = False
     msg = "KiranaIQ is undergoing scheduled platform maintenance. Please try again shortly."
+    eta = ""
     try:
         with session_factory() as db:
             raw = _read_raw_settings_map(db)
@@ -163,8 +166,12 @@ def is_maintenance_mode_active(session_factory: sessionmaker[Session]) -> tuple[
                 mode = bool(json.loads(raw["maintenance_mode"]))
             if "maintenance_message" in raw:
                 msg = str(json.loads(raw["maintenance_message"]) or msg)[:240]
+            if "maintenance_eta" in raw:
+                eta = str(json.loads(raw["maintenance_eta"]) or "").strip()[:80]
     except Exception:
         mode = False
+    if eta:
+        msg = f"{msg} (ETA: {eta})"
 
     with _LOCK:
         _CACHE["maintenance_mode"] = mode

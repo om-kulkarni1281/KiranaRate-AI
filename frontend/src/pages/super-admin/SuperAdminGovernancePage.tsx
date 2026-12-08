@@ -61,6 +61,7 @@ export function SuperAdminGovernancePage() {
 
   const [maintenanceMode, setMaintenanceMode] = useState(false);
   const [maintenanceMessage, setMaintenanceMessage] = useState("");
+  const [maintenanceEta, setMaintenanceEta] = useState("");
   const [allowSelfReg, setAllowSelfReg] = useState(true);
   const [maxUploadMb, setMaxUploadMb] = useState(5);
   const [alertGapPct, setAlertGapPct] = useState(2.0);
@@ -75,6 +76,7 @@ export function SuperAdminGovernancePage() {
     if (!d) return;
     setMaintenanceMode(d.maintenance_mode);
     setMaintenanceMessage(d.maintenance_message);
+    setMaintenanceEta(d.maintenance_eta ?? "");
     setAllowSelfReg(d.allow_self_registration);
     setMaxUploadMb(d.max_upload_size_mb);
     setAlertGapPct(d.default_alert_min_gap_pct);
@@ -89,6 +91,7 @@ export function SuperAdminGovernancePage() {
       superAdminApi.updateGovernanceConfig({
         maintenance_mode: maintenanceMode,
         maintenance_message: maintenanceMessage,
+        maintenance_eta: maintenanceEta,
         allow_self_registration: allowSelfReg,
         max_upload_size_mb: maxUploadMb,
         default_alert_min_gap_pct: alertGapPct,
@@ -173,6 +176,19 @@ export function SuperAdminGovernancePage() {
                     id="maint-msg"
                     value={maintenanceMessage}
                     onChange={(e) => setMaintenanceMessage(e.target.value)}
+                    className="text-xs"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="maint-eta" className="mb-1 block font-medium text-slate-700">
+                    Maintenance ETA (Optional)
+                  </label>
+                  <Input
+                    id="maint-eta"
+                    placeholder="e.g. Back by 11:30 PM IST"
+                    value={maintenanceEta}
+                    onChange={(e) => setMaintenanceEta(e.target.value)}
                     className="text-xs"
                   />
                 </div>

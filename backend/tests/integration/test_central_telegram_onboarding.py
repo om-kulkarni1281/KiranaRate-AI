@@ -296,4 +296,20 @@ def test_central_telegram_multi_shop_onboarding_routing_and_super_admin_controls
     assert disc.status_code == 200
     assert disc.json()["telegram_connected"] is False
 
+    # Test central bot check & maintenance_eta governance field
+    bot_test = client.post(
+        "/api/v1/super-admin/telegram/test",
+        headers={"X-CSRF-Token": _csrf(client)},
+    )
+    assert bot_test.status_code == 200
+    assert "ok" in bot_test.json()
+
+    gov_patch = client.patch(
+        "/api/v1/super-admin/governance/config",
+        headers={"X-CSRF-Token": _csrf(client)},
+        json={"maintenance_eta": "Back by 11:30 PM IST"},
+    )
+    assert gov_patch.status_code == 200
+    assert gov_patch.json()["maintenance_eta"] == "Back by 11:30 PM IST"
+
     eng.dispose()

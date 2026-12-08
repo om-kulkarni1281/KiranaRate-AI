@@ -26,6 +26,7 @@ import type {
   BackupIntelligenceResponse,
   CentralTelegramManagementResponse,
   CentralTelegramShopItem,
+  CentralTelegramTestResponse,
   ObservabilityHistoryResponse,
   PlatformAccount,
   PlatformAccountListResponse,
@@ -696,6 +697,10 @@ export const superAdminApi = {
     }),
   disconnectShopTelegram: (storeId: number) =>
     apiFetch<CentralTelegramShopItem>(`/api/v1/super-admin/telegram/shops/${storeId}/disconnect`, {
+      method: "POST",
+    }),
+  testCentralTelegram: () =>
+    apiFetch<CentralTelegramTestResponse>("/api/v1/super-admin/telegram/test", {
       method: "POST",
     }),
 };
