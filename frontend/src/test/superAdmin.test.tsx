@@ -300,6 +300,14 @@ describe("Super Admin Portal Routing & Views", () => {
           }),
         );
       }
+      if (url.includes("/api/v1/super-admin/subscriptions/payments")) {
+        return Promise.resolve(
+          new Response(JSON.stringify([]), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }
       if (url.includes("/api/v1/super-admin/observability/history")) {
         return Promise.resolve(
           new Response(

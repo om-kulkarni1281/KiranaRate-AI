@@ -65,6 +65,12 @@ export function SuperAdminGovernancePage() {
   const [adminAlertsEnabled, setAdminAlertsEnabled] = useState(false);
   const [adminAlertChatId, setAdminAlertChatId] = useState("");
   const [allowSelfReg, setAllowSelfReg] = useState(true);
+  const [payStoreId, setPayStoreId] = useState<number>(0);
+  const [payPlanCode, setPayPlanCode] = useState("STARTER");
+  const [payAmountRupees, setPayAmountRupees] = useState("499");
+  const [payRef, setPayRef] = useState("");
+  const [payValidUntil, setPayValidUntil] = useState("2027-01-07");
+  const [payGstNo, setPayGstNo] = useState("");
   const [maxUploadMb, setMaxUploadMb] = useState(5);
   const [alertGapPct, setAlertGapPct] = useState(2.0);
   const [apiErrThresh, setApiErrThresh] = useState(5.0);
@@ -129,6 +135,34 @@ export function SuperAdminGovernancePage() {
       toast.error(err instanceof Error ? err.message : "Could not update governance settings.", {
         title: "Save failed",
       });
+    },
+  });
+
+  const paymentsQuery = useQuery({
+    queryKey: ["super-admin", "subscriptions", "payments"],
+    queryFn: superAdminApi.listSubscriptionPayments,
+  });
+
+  const recordPayMut = useMutation({
+    mutationFn: () => {
+      const storeId = payStoreId || subsQuery.data?.items?.[0]?.store_id || 0;
+      const amountPaise = Math.max(0, Math.round(Number(payAmountRupees || "0") * 100));
+      return superAdminApi.recordSubscriptionPayment(storeId, {
+        plan_code: payPlanCode,
+        amount_paise: amountPaise,
+        payment_reference: payRef.trim(),
+        gst_invoice_number: payGstNo.trim() || undefined,
+        valid_until: payValidUntil,
+      });
+    },
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ["super-admin", "subscriptions", "payments"] });
+      setPayRef("");
+      setPayGstNo("");
+      toast.success("B2B renewal payment recorded and audited.");
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "Could not record payment.");
     },
   });
 
@@ -478,6 +512,15 @@ export function SuperAdminGovernancePage() {
                         </td>
                         <td className="py-2 pr-3 text-right font-mono">
                           {s.invoices_used} / {s.monthly_invoice_limit ?? "∞"}
+                          {s.invoice_usage_pct !== null && s.invoice_usage_pct >= 100 ? (
+                            <span className="ml-1.5 rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700">
+                              At Cap
+                            </span>
+                          ) : s.warning_80_pct ? (
+                            <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                              Near Cap
+                            </span>
+                          ) : null}
                         </td>
                         <td className="py-2 pr-3 text-right font-mono">
                           {s.staff_used} / {s.max_staff_users ?? "∞"}
@@ -505,6 +548,112 @@ export function SuperAdminGovernancePage() {
                     ))}
                   </tbody>
                 </table>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* M4: B2B Renewal & Payment Ledger */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-sm font-semibold">B2B Renewal &amp; Payment Ledger</CardTitle>
+              <CardDescription className="text-xs">
+                Record manual UPI/bank renewals, GST invoice numbers, and plan validity dates
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4 text-xs">
+              <div className="grid gap-2 sm:grid-cols-6 items-end">
+                <div>
+                  <label className="mb-1 block font-medium text-slate-700">Shop</label>
+                  <select
+                    aria-label="Payment Shop"
+                    value={payStoreId || subsQuery.data?.items?.[0]?.store_id || ""}
+                    onChange={(e) => setPayStoreId(Number(e.target.value))}
+                    className="h-8 w-full rounded border border-slate-200 bg-white px-2 text-xs"
+                  >
+                    {(subsQuery.data?.items ?? []).map((s) => (
+                      <option key={s.store_id} value={s.store_id}>
+                        {s.shop_name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block font-medium text-slate-700">Plan</label>
+                  <select
+                    aria-label="Payment Plan"
+                    value={payPlanCode}
+                    onChange={(e) => setPayPlanCode(e.target.value)}
+                    className="h-8 w-full rounded border border-slate-200 bg-white px-2 text-xs"
+                  >
+                    {(subsQuery.data?.plans ?? []).map((p) => (
+                      <option key={p.code} value={p.code}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block font-medium text-slate-700">Amount (₹)</label>
+                  <Input
+                    type="number"
+                    min={0}
+                    value={payAmountRupees}
+                    onChange={(e) => setPayAmountRupees(e.target.value)}
+                    className="h-8 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block font-medium text-slate-700">UTR / Ref</label>
+                  <Input
+                    placeholder="UPI/UTR ref"
+                    value={payRef}
+                    onChange={(e) => setPayRef(e.target.value)}
+                    className="h-8 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block font-medium text-slate-700">Valid Until</label>
+                  <Input
+                    type="date"
+                    value={payValidUntil}
+                    onChange={(e) => setPayValidUntil(e.target.value)}
+                    className="h-8 text-xs"
+                  />
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={recordPayMut.isPending || !payRef.trim() || !(payStoreId || subsQuery.data?.items?.[0]?.store_id)}
+                  onClick={() => recordPayMut.mutate()}
+                >
+                  {recordPayMut.isPending ? "Saving..." : "Record Payment"}
+                </Button>
+              </div>
+              {!!paymentsQuery.data?.length && (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-slate-200 text-[11px] uppercase text-slate-500">
+                      <tr>
+                        <th className="py-2 pr-3">Shop</th>
+                        <th className="py-2 pr-3">Plan</th>
+                        <th className="py-2 pr-3 text-right">Amount</th>
+                        <th className="py-2 pr-3">Reference</th>
+                        <th className="py-2">Valid Until</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {paymentsQuery.data.map((p) => (
+                        <tr key={p.id}>
+                          <td className="py-2 pr-3 font-medium text-slate-900">{p.shop_name}</td>
+                          <td className="py-2 pr-3 font-mono">{p.plan_code}</td>
+                          <td className="py-2 pr-3 text-right font-mono">₹{(p.amount_paise / 100).toFixed(2)}</td>
+                          <td className="py-2 pr-3 font-mono text-slate-600">{p.payment_reference}</td>
+                          <td className="py-2 font-mono text-slate-600">{p.valid_until}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </CardContent>
           </Card>

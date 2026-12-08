@@ -350,4 +350,21 @@ def test_central_telegram_multi_shop_onboarding_routing_and_super_admin_controls
     assert stop_res.json()["impersonating"] is False
     assert stop_res.json()["user"]["role"] == "SUPER_ADMIN"
 
+    # B2B renewal payment ledger
+    pay_res = client.post(
+        f"/api/v1/super-admin/subscriptions/{alpha_u.store_id}/payments",
+        headers={"X-CSRF-Token": stop_res.json()["csrf_token"]},
+        json={
+            "plan_code": "STARTER",
+            "amount_paise": 49900,
+            "payment_reference": "UTR99887766",
+            "valid_until": "2027-01-07",
+        },
+    )
+    assert pay_res.status_code == 201
+    assert pay_res.json()["amount_paise"] == 49900
+    listed_pay = client.get("/api/v1/super-admin/subscriptions/payments")
+    assert listed_pay.status_code == 200
+    assert any(p["payment_reference"] == "UTR99887766" for p in listed_pay.json())
+
     eng.dispose()

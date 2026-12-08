@@ -571,3 +571,25 @@ class ShopImpersonateResponse(BaseModel):
     store_id: int
     store_name: str
     expires_at: int
+
+
+class SubscriptionPaymentCreateRequest(BaseModel):
+    plan_code: str = Field(..., min_length=2, max_length=32)
+    amount_paise: int = Field(..., ge=0, le=500_000_000)
+    payment_reference: str = Field(..., min_length=2, max_length=120)
+    gst_invoice_number: Optional[str] = Field(default=None, max_length=64)
+    valid_until: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$")
+    notes: Optional[str] = Field(default=None, max_length=240)
+
+
+class SubscriptionPaymentOut(BaseModel):
+    id: int
+    store_id: int
+    shop_name: str
+    plan_code: str
+    amount_paise: int
+    payment_reference: str
+    gst_invoice_number: Optional[str] = None
+    valid_until: str
+    notes: Optional[str] = None
+    created_at: datetime

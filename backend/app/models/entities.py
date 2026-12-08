@@ -682,3 +682,26 @@ class StoreSubscription(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utc_now, onupdate=_utc_now, nullable=False
     )
+
+
+class SubscriptionPayment(Base):
+    """Manual B2B subscription payment and renewal ledger recorded by Super Admin."""
+
+    __tablename__ = "subscription_payments"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    store_id: Mapped[int] = mapped_column(
+        ForeignKey("stores.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    plan_code: Mapped[str] = mapped_column(String(32), nullable=False)
+    amount_paise: Mapped[int] = mapped_column(Integer, nullable=False)
+    payment_reference: Mapped[str] = mapped_column(String(120), nullable=False)
+    gst_invoice_number: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    valid_until: Mapped[str] = mapped_column(String(10), nullable=False)
+    notes: Mapped[Optional[str]] = mapped_column(String(240), nullable=True)
+    recorded_by: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utc_now, nullable=False
+    )

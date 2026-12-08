@@ -553,6 +553,28 @@ export interface ShopImpersonateResponse {
   expires_at: number;
 }
 
+export interface SubscriptionPaymentOut {
+  id: number;
+  store_id: number;
+  shop_name: string;
+  plan_code: string;
+  amount_paise: number;
+  payment_reference: string;
+  gst_invoice_number: string | null;
+  valid_until: string;
+  notes: string | null;
+  created_at: string;
+}
+
+export interface SubscriptionPaymentCreatePayload {
+  plan_code: string;
+  amount_paise: number;
+  payment_reference: string;
+  gst_invoice_number?: string;
+  valid_until: string;
+  notes?: string;
+}
+
 export interface PlatformOnboardingResponse {
   items: ShopOnboardingHealthOut[];
 }

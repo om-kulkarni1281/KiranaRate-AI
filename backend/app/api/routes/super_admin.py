@@ -61,6 +61,8 @@ from app.schemas.super_admin import (
     ShopSubscriptionListResponse,
     ShopSubscriptionOut,
     ShopSubscriptionUpdateRequest,
+    SubscriptionPaymentCreateRequest,
+    SubscriptionPaymentOut,
     ShopSummaryOut,
     SubscriptionPlanOut,
 )
@@ -1571,4 +1573,94 @@ def impersonate_shop_read_only(
         store_id=store.id,
         store_name=store.name,
         expires_at=expires_at,
+    )
+
+
+@router.get("/subscriptions/payments", response_model=list[SubscriptionPaymentOut])
+def list_subscription_payments(
+    limit: int = Query(default=50, ge=1, le=200),
+    db: Session = Depends(get_db),
+) -> list[SubscriptionPaymentOut]:
+    from app.models import SubscriptionPayment
+
+    rows = db.execute(
+        select(SubscriptionPayment, Store.name)
+        .join(Store, Store.id == SubscriptionPayment.store_id)
+        .order_by(SubscriptionPayment.created_at.desc(), SubscriptionPayment.id.desc())
+        .limit(limit)
+    ).all()
+    return [
+        SubscriptionPaymentOut(
+            id=p.id,
+            store_id=p.store_id,
+            shop_name=shop_name,
+            plan_code=p.plan_code,
+            amount_paise=p.amount_paise,
+            payment_reference=p.payment_reference,
+            gst_invoice_number=p.gst_invoice_number,
+            valid_until=p.valid_until,
+            notes=p.notes,
+            created_at=p.created_at,
+        )
+        for p, shop_name in rows
+    ]
+
+
+@router.post(
+    "/subscriptions/{store_id}/payments",
+    response_model=SubscriptionPaymentOut,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_csrf)],
+)
+def record_subscription_payment(
+    store_id: int,
+    payload: SubscriptionPaymentCreateRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin_user: User = Depends(require_super_admin),
+) -> SubscriptionPaymentOut:
+    from app.models import SubscriptionPayment
+
+    store = db.scalar(select(Store).where(Store.id == store_id))
+    if store is None:
+        raise HTTPException(status_code=404, detail="Shop not found.")
+    plan_code = payload.plan_code.strip().upper()
+    rec = SubscriptionPayment(
+        store_id=store.id,
+        plan_code=plan_code,
+        amount_paise=payload.amount_paise,
+        payment_reference=payload.payment_reference.strip(),
+        gst_invoice_number=(payload.gst_invoice_number or "").strip() or None,
+        valid_until=payload.valid_until,
+        notes=(payload.notes or "").strip() or None,
+        recorded_by=admin_user.id,
+    )
+    db.add(rec)
+    db.flush()
+    record_audit_event(
+        db,
+        event_type="super_admin_subscription_payment_recorded",
+        user_id=admin_user.id,
+        store_id=store.id,
+        request=request,
+        details={
+            "payment_id": rec.id,
+            "plan_code": plan_code,
+            "amount_paise": payload.amount_paise,
+            "valid_until": payload.valid_until,
+        },
+    )
+    db.commit()
+    db.refresh(rec)
+    return SubscriptionPaymentOut(
+        id=rec.id,
+        store_id=rec.store_id,
+        shop_name=store.name,
+        plan_code=rec.plan_code,
+        amount_paise=rec.amount_paise,
+        payment_reference=rec.payment_reference,
+        gst_invoice_number=rec.gst_invoice_number,
+        valid_until=rec.valid_until,
+        notes=rec.notes,
+        created_at=rec.created_at,
     )

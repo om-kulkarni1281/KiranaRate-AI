@@ -47,6 +47,8 @@ import type {
   ShopListResponse,
   ShopSubscriptionListResponse,
   ShopSubscriptionOut,
+  SubscriptionPaymentCreatePayload,
+  SubscriptionPaymentOut,
   ShopSummary,
 } from "@/types/superAdmin";
 import type {
@@ -682,6 +684,13 @@ export const superAdminApi = {
     }),
   listSubscriptions: () =>
     apiFetch<ShopSubscriptionListResponse>("/api/v1/super-admin/subscriptions"),
+  listSubscriptionPayments: () =>
+    apiFetch<SubscriptionPaymentOut[]>("/api/v1/super-admin/subscriptions/payments"),
+  recordSubscriptionPayment: (storeId: number, payload: SubscriptionPaymentCreatePayload) =>
+    apiFetch<SubscriptionPaymentOut>(`/api/v1/super-admin/subscriptions/${storeId}/payments`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
   updateSubscription: (
     storeId: number,
     payload: {
