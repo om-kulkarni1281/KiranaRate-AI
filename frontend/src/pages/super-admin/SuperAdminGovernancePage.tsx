@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { superAdminApi } from "@/lib/api";
+import { downloadCsv } from "@/lib/csv";
 import { useToast } from "@/components/ui/toast";
 import { StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -462,11 +463,37 @@ export function SuperAdminGovernancePage() {
 
           {/* P3: Shop Subscriptions & Quotas */}
           <Card>
-            <CardHeader>
-              <CardTitle className="text-sm font-semibold">Shop Subscriptions &amp; Quotas</CardTitle>
-              <CardDescription className="text-xs">
-                Assign Free / Starter / Pro / Enterprise plans, inspect monthly usage, and suspend/reactivate
-              </CardDescription>
+            <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+              <div>
+                <CardTitle className="text-sm font-semibold">Shop Subscriptions &amp; Quotas</CardTitle>
+                <CardDescription className="text-xs">
+                  Assign Free / Starter / Pro / Enterprise plans, inspect monthly usage, and suspend/reactivate
+                </CardDescription>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={!subsQuery.data?.items?.length}
+                onClick={() =>
+                  downloadCsv(
+                    "kiranaiq-subscriptions.csv",
+                    ["Store ID", "Shop", "Plan", "Status", "Invoices Used", "Invoice Limit", "Staff Used", "Storage MB"],
+                    (subsQuery.data?.items ?? []).map((s) => [
+                      s.store_id,
+                      s.shop_name,
+                      s.plan_code,
+                      s.status,
+                      s.invoices_used,
+                      s.monthly_invoice_limit ?? "Unlimited",
+                      s.staff_used,
+                      s.storage_used_mb,
+                    ]),
+                  )
+                }
+              >
+                Export CSV
+              </Button>
             </CardHeader>
             <CardContent className="overflow-x-auto">
               {!subsQuery.data?.items?.length ? (

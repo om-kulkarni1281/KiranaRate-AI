@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Search } from "lucide-react";
+import { Download, Search } from "lucide-react";
 import { superAdminApi } from "@/lib/api";
+import { downloadCsv } from "@/lib/csv";
 import { formatShortDate } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -69,6 +70,31 @@ export function SuperAdminAuditLogsPage() {
             <option value="login_failed">Failed Logins</option>
             <option value="store_registered">Store Registrations</option>
           </select>
+
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={items.length === 0}
+            onClick={() =>
+              downloadCsv(
+                "kiranaiq-audit-logs.csv",
+                ["ID", "Timestamp", "Event Type", "Actor", "Shop", "IP", "Details"],
+                items.map((row) => [
+                  row.id,
+                  row.created_at,
+                  row.event_type,
+                  row.actor_username ?? "",
+                  row.shop_name ?? "Platform",
+                  row.ip_address ?? "",
+                  row.detail_json ?? "",
+                ]),
+              )
+            }
+          >
+            <Download className="mr-1.5 h-3.5 w-3.5" />
+            Export CSV
+          </Button>
         </div>
 
         <div className="overflow-x-auto">

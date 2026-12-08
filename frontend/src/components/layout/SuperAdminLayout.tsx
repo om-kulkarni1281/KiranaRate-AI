@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
 import {
   Activity,
   BarChart3,
@@ -11,6 +12,7 @@ import {
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
+  Search,
   Settings2,
   Shield,
   ShieldAlert,
@@ -20,6 +22,7 @@ import {
   X,
 } from "lucide-react";
 import { useAuth } from "@/app/AuthContext";
+import { superAdminApi } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 const ADMIN_NAV = [
@@ -69,10 +72,32 @@ function getInitialCollapsedState(): boolean {
 export function SuperAdminLayout() {
   const { user, logout } = useAuth();
   const location = useLocation();
+  const navigate = useNavigate();
   const [collapsed, setCollapsed] = useState<boolean>(getInitialCollapsedState);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [paletteQuery, setPaletteQuery] = useState("");
   const profileMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen((prev) => !prev);
+      } else if (e.key === "Escape") {
+        setPaletteOpen(false);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  const shopSearchQuery = useQuery({
+    queryKey: ["super-admin", "palette-shops", paletteQuery],
+    queryFn: () => superAdminApi.listShops({ search: paletteQuery.trim(), limit: 6 }),
+    enabled: paletteOpen && paletteQuery.trim().length >= 2,
+  });
 
   useEffect(() => {
     try {
@@ -316,6 +341,14 @@ export function SuperAdminLayout() {
             <span className="hidden rounded-full border border-[#14532D]/20 bg-[#F0FDF4] px-2.5 py-0.5 text-[11px] font-semibold text-[#14532D] sm:inline-flex">
               Super Admin Console
             </span>
+            <button
+              type="button"
+              onClick={() => setPaletteOpen(true)}
+              className="hidden items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-100 md:inline-flex"
+            >
+              <Search className="h-3 w-3" />
+              Quick Jump (Ctrl+K)
+            </button>
           </div>
 
           <div className="relative" ref={profileMenuRef}>
@@ -388,6 +421,80 @@ export function SuperAdminLayout() {
           <Outlet />
         </main>
       </div>
+
+      {paletteOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Super Admin Quick Jump"
+          className="fixed inset-0 z-50 flex items-start justify-center bg-slate-900/40 pt-20 px-4"
+          onClick={() => setPaletteOpen(false)}
+        >
+          <div
+            className="w-full max-w-lg rounded-xl border border-slate-200 bg-white shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center border-b border-slate-200 px-3">
+              <Search className="h-4 w-4 text-slate-400" />
+              <input
+                autoFocus
+                value={paletteQuery}
+                onChange={(e) => setPaletteQuery(e.target.value)}
+                placeholder="Jump to Super Admin module or search shop..."
+                className="h-11 w-full bg-transparent px-2.5 text-xs text-slate-900 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setPaletteOpen(false)}
+                className="rounded p-1 text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="max-h-72 overflow-y-auto p-2 space-y-1 text-xs">
+              {ADMIN_NAV.filter((n) =>
+                n.label.toLowerCase().includes(paletteQuery.trim().toLowerCase()),
+              ).map((item) => (
+                <button
+                  key={item.to}
+                  type="button"
+                  onClick={() => {
+                    setPaletteOpen(false);
+                    setPaletteQuery("");
+                    navigate(item.to);
+                  }}
+                  className="flex w-full items-center justify-between rounded-md px-3 py-2 text-left font-medium text-slate-700 hover:bg-slate-100"
+                >
+                  <span>{item.label}</span>
+                  <span className="font-mono text-[10px] text-slate-400">{item.to}</span>
+                </button>
+              ))}
+              {!!shopSearchQuery.data?.items?.length && (
+                <div className="border-t border-slate-100 pt-1.5 mt-1.5">
+                  <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                    Matching Shops
+                  </div>
+                  {shopSearchQuery.data.items.map((shop) => (
+                    <button
+                      key={shop.id}
+                      type="button"
+                      onClick={() => {
+                        setPaletteOpen(false);
+                        setPaletteQuery("");
+                        navigate(`/super-admin/shops/${shop.id}`);
+                      }}
+                      className="flex w-full items-center justify-between rounded-md px-3 py-2 text-left hover:bg-slate-100"
+                    >
+                      <span className="font-medium text-slate-900">{shop.name}</span>
+                      <span className="text-[11px] text-slate-500">{shop.owner_name}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
