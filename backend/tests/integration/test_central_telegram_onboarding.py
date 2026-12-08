@@ -307,9 +307,22 @@ def test_central_telegram_multi_shop_onboarding_routing_and_super_admin_controls
     gov_patch = client.patch(
         "/api/v1/super-admin/governance/config",
         headers={"X-CSRF-Token": _csrf(client)},
-        json={"maintenance_eta": "Back by 11:30 PM IST"},
+        json={
+            "maintenance_eta": "Back by 11:30 PM IST",
+            "admin_alerts_enabled": True,
+            "admin_alert_telegram_chat_id": "999888777",
+        },
     )
     assert gov_patch.status_code == 200
     assert gov_patch.json()["maintenance_eta"] == "Back by 11:30 PM IST"
+    assert gov_patch.json()["admin_alerts_enabled"] is True
+    assert gov_patch.json()["admin_alert_telegram_chat_id"] == "999888777"
+
+    alert_test = client.post(
+        "/api/v1/super-admin/governance/test-admin-alert",
+        headers={"X-CSRF-Token": _csrf(client)},
+    )
+    assert alert_test.status_code == 200
+    assert "ok" in alert_test.json()
 
     eng.dispose()

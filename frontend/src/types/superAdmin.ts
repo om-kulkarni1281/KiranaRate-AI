@@ -340,6 +340,8 @@ export interface PlatformGovernanceConfig {
   maintenance_mode: boolean;
   maintenance_message: string;
   maintenance_eta?: string;
+  admin_alerts_enabled?: boolean;
+  admin_alert_telegram_chat_id?: string;
   allow_self_registration: boolean;
   max_upload_size_mb: number;
   default_alert_min_gap_pct: number;
@@ -363,6 +365,8 @@ export type PlatformGovernanceConfigUpdate = Partial<{
   maintenance_mode: boolean;
   maintenance_message: string;
   maintenance_eta: string;
+  admin_alerts_enabled: boolean;
+  admin_alert_telegram_chat_id: string;
   allow_self_registration: boolean;
   max_upload_size_mb: number;
   default_alert_min_gap_pct: number;
@@ -534,6 +538,11 @@ export interface CentralTelegramManagementResponse {
 export interface CentralTelegramTestResponse {
   ok: boolean;
   bot_username: string | null;
+  detail: string;
+}
+
+export interface AdminAlertTestResponse {
+  ok: boolean;
   detail: string;
 }
 

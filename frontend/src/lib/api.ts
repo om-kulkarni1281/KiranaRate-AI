@@ -27,6 +27,7 @@ import type {
   CentralTelegramManagementResponse,
   CentralTelegramShopItem,
   CentralTelegramTestResponse,
+  AdminAlertTestResponse,
   ObservabilityHistoryResponse,
   PlatformAccount,
   PlatformAccountListResponse,
@@ -701,6 +702,10 @@ export const superAdminApi = {
     }),
   testCentralTelegram: () =>
     apiFetch<CentralTelegramTestResponse>("/api/v1/super-admin/telegram/test", {
+      method: "POST",
+    }),
+  testAdminAlert: () =>
+    apiFetch<AdminAlertTestResponse>("/api/v1/super-admin/governance/test-admin-alert", {
       method: "POST",
     }),
 };

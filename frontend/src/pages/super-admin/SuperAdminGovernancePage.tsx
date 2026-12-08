@@ -62,6 +62,8 @@ export function SuperAdminGovernancePage() {
   const [maintenanceMode, setMaintenanceMode] = useState(false);
   const [maintenanceMessage, setMaintenanceMessage] = useState("");
   const [maintenanceEta, setMaintenanceEta] = useState("");
+  const [adminAlertsEnabled, setAdminAlertsEnabled] = useState(false);
+  const [adminAlertChatId, setAdminAlertChatId] = useState("");
   const [allowSelfReg, setAllowSelfReg] = useState(true);
   const [maxUploadMb, setMaxUploadMb] = useState(5);
   const [alertGapPct, setAlertGapPct] = useState(2.0);
@@ -77,6 +79,8 @@ export function SuperAdminGovernancePage() {
     setMaintenanceMode(d.maintenance_mode);
     setMaintenanceMessage(d.maintenance_message);
     setMaintenanceEta(d.maintenance_eta ?? "");
+    setAdminAlertsEnabled(Boolean(d.admin_alerts_enabled));
+    setAdminAlertChatId(d.admin_alert_telegram_chat_id ?? "");
     setAllowSelfReg(d.allow_self_registration);
     setMaxUploadMb(d.max_upload_size_mb);
     setAlertGapPct(d.default_alert_min_gap_pct);
@@ -86,12 +90,28 @@ export function SuperAdminGovernancePage() {
     setFlags(d.feature_flags);
   }, [configQuery.data]);
 
+  const testAlertMut = useMutation({
+    mutationFn: () => superAdminApi.testAdminAlert(),
+    onSuccess: (res) => {
+      if (res.ok) {
+        toast.success(res.detail, { title: "Admin Alert Sent" });
+      } else {
+        toast.error(res.detail, { title: "Admin Alert Not Sent" });
+      }
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "Could not send test admin alert.");
+    },
+  });
+
   const saveMut = useMutation({
     mutationFn: () =>
       superAdminApi.updateGovernanceConfig({
         maintenance_mode: maintenanceMode,
         maintenance_message: maintenanceMessage,
         maintenance_eta: maintenanceEta,
+        admin_alerts_enabled: adminAlertsEnabled,
+        admin_alert_telegram_chat_id: adminAlertChatId,
         allow_self_registration: allowSelfReg,
         max_upload_size_mb: maxUploadMb,
         default_alert_min_gap_pct: alertGapPct,
@@ -290,6 +310,46 @@ export function SuperAdminGovernancePage() {
                     onChange={(e) => setTgStaleMins(Number(e.target.value))}
                     className="text-xs"
                   />
+                </div>
+                <div className="sm:col-span-2 border-t border-slate-100 pt-3 space-y-3">
+                  <label className="flex items-center justify-between rounded-md border border-slate-200 p-2.5">
+                    <div>
+                      <div className="font-medium text-slate-900">Platform Admin Telegram Alerts</div>
+                      <div className="text-[11px] text-slate-500">
+                        Push critical backup/sync failures to a dedicated Super Admin Telegram chat
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      aria-label="Platform Admin Telegram Alerts"
+                      checked={adminAlertsEnabled}
+                      onChange={(e) => setAdminAlertsEnabled(e.target.checked)}
+                      className="h-4 w-4 accent-slate-900"
+                    />
+                  </label>
+                  <div className="flex flex-wrap items-end gap-2">
+                    <div className="flex-1 min-w-[200px]">
+                      <label htmlFor="admin-chat-id" className="mb-1 block font-medium text-slate-700">
+                        Admin Telegram Chat ID
+                      </label>
+                      <Input
+                        id="admin-chat-id"
+                        placeholder="e.g. 123456789"
+                        value={adminAlertChatId}
+                        onChange={(e) => setAdminAlertChatId(e.target.value)}
+                        className="text-xs"
+                      />
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={testAlertMut.isPending}
+                      onClick={() => testAlertMut.mutate()}
+                    >
+                      {testAlertMut.isPending ? "Sending..." : "Send Test Admin Alert"}
+                    </Button>
+                  </div>
                 </div>
               </CardContent>
             </Card>

@@ -99,6 +99,8 @@ def get_platform_config(db: Session, cfg: Settings) -> Dict[str, Any]:
             "KiranaIQ is undergoing scheduled platform maintenance. Please try again shortly.",
         ),
         "maintenance_eta": _str("maintenance_eta", "", max_len=80),
+        "admin_alerts_enabled": _bool("admin_alerts_enabled", False),
+        "admin_alert_telegram_chat_id": _str("admin_alert_telegram_chat_id", "", max_len=64),
         "allow_self_registration": _bool("allow_self_registration", cfg.allow_self_registration),
         "max_upload_size_mb": _int("max_upload_size_mb", cfg.max_upload_size_mb, 1, 20),
         "default_alert_min_gap_pct": _float("default_alert_min_gap_pct", cfg.price_alert_min_gap_pct, 0.5, 50.0),
@@ -120,6 +122,8 @@ def update_platform_config(
         "maintenance_mode",
         "maintenance_message",
         "maintenance_eta",
+        "admin_alerts_enabled",
+        "admin_alert_telegram_chat_id",
         "allow_self_registration",
         "max_upload_size_mb",
         "default_alert_min_gap_pct",
@@ -178,3 +182,37 @@ def is_maintenance_mode_active(session_factory: sessionmaker[Session]) -> tuple[
         _CACHE["maintenance_message"] = msg
         _CACHE_EXPIRES_AT = now + _CACHE_TTL_SECONDS
     return mode, msg
+
+
+def send_platform_admin_alert(
+    db: Session,
+    cfg: Settings,
+    *,
+    title: str,
+    message: str,
+) -> tuple[bool, str]:
+    """Best-effort Telegram alert dispatch to the configured Super Admin chat ID."""
+    import httpx
+
+    conf = get_platform_config(db, cfg)
+    if not conf.get("admin_alerts_enabled"):
+        return False, "Admin Telegram alerts are disabled in Governance settings."
+    chat_id = str(conf.get("admin_alert_telegram_chat_id") or "").strip()
+    if not chat_id:
+        return False, "Admin Telegram Chat ID is not configured."
+    token = (cfg.telegram_bot_token or "").strip()
+    if not token:
+        return False, "TELEGRAM_BOT_TOKEN is not configured in backend environment."
+
+    text = f"[KiranaIQ Admin Alert] {title[:80]}\n{message[:500]}"
+    try:
+        resp = httpx.post(
+            f"https://api.telegram.org/bot{token}/sendMessage",
+            json={"chat_id": chat_id, "text": text},
+            timeout=5.0,
+        )
+        if resp.status_code == 200 and resp.json().get("ok"):
+            return True, "Admin alert delivered to configured Telegram chat."
+        return False, f"Telegram API returned HTTP {resp.status_code}."
+    except Exception as exc:
+        return False, f"Telegram alert dispatch failed ({type(exc).__name__})."

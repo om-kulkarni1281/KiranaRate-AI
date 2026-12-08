@@ -50,6 +50,7 @@ from app.schemas.super_admin import (
     CentralTelegramManagementResponse,
     CentralTelegramShopItem,
     CentralTelegramTestResponse,
+    AdminAlertTestResponse,
     ShopTelegramToggleRequest,
     RescanTriggerResponse,
     SecurityForensicsResponse,
@@ -1107,6 +1108,14 @@ def trigger_manual_backup(
     try:
         result = run_manual_backup(cfg)
     except Exception as exc:
+        from app.services.platform_config import send_platform_admin_alert
+
+        send_platform_admin_alert(
+            db,
+            cfg,
+            title="Manual Backup Failed",
+            message=f"Backup run triggered by {admin_user.username} failed: {type(exc).__name__}",
+        )
         record_audit_event(
             db,
             event_type="super_admin_manual_backup_failed",
@@ -1482,3 +1491,34 @@ def test_central_telegram_bot(
     )
     db.commit()
     return CentralTelegramTestResponse(ok=ok, bot_username=bot_username, detail=detail)
+
+
+@router.post(
+    "/governance/test-admin-alert",
+    response_model=AdminAlertTestResponse,
+    dependencies=[Depends(require_csrf)],
+)
+def trigger_test_admin_alert(
+    request: Request,
+    db: Session = Depends(get_db),
+    cfg: Settings = Depends(get_app_settings),
+    admin_user: User = Depends(require_super_admin),
+) -> AdminAlertTestResponse:
+    from app.services.platform_config import send_platform_admin_alert
+
+    ok, detail = send_platform_admin_alert(
+        db,
+        cfg,
+        title="Test Platform Alert",
+        message=f"Triggered by Super Admin {admin_user.username}. Alert routing is active.",
+    )
+    record_audit_event(
+        db,
+        event_type="super_admin_alert_tested",
+        user_id=admin_user.id,
+        store_id=admin_user.store_id,
+        request=request,
+        details={"ok": ok},
+    )
+    db.commit()
+    return AdminAlertTestResponse(ok=ok, detail=detail)
