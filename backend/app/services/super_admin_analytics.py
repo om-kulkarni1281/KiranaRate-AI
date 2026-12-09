@@ -309,14 +309,15 @@ def build_business_intelligence(db: Session) -> PlatformBusinessIntelligenceResp
         )
 
     # 2. Category Distribution
+    cat_expr = func.coalesce(Product.category, text("'Uncategorized'"))
     cat_rows = db.execute(
         select(
-            func.coalesce(Product.category, "Uncategorized").label("cat"),
+            cat_expr.label("cat"),
             func.count(func.distinct(Product.id)),
             func.count(Purchase.id),
         )
         .outerjoin(Purchase, Purchase.product_id == Product.id)
-        .group_by(func.coalesce(Product.category, "Uncategorized"))
+        .group_by(cat_expr)
         .order_by(func.count(Purchase.id).desc(), func.count(func.distinct(Product.id)).desc())
         .limit(10)
     ).all()
