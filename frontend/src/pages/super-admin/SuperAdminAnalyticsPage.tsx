@@ -119,7 +119,11 @@ export function SuperAdminAnalyticsPage() {
         </div>
       )}
 
-      {analyticsQuery.isLoading ? (
+      {!queryReady ? (
+        <div className="rounded-lg border border-slate-200 bg-white p-6 text-center text-xs text-slate-500">
+          Select both a start date and an end date above to view custom range analytics.
+        </div>
+      ) : analyticsQuery.isLoading ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {[1, 2, 3, 4].map((i) => (
             <div key={i} className="h-24 animate-pulse rounded-lg border border-slate-200 bg-white" />
