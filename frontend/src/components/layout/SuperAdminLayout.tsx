@@ -452,45 +452,83 @@ export function SuperAdminLayout() {
               </button>
             </div>
             <div className="max-h-72 overflow-y-auto p-2 space-y-1 text-xs">
-              {ADMIN_NAV.filter((n) =>
-                n.label.toLowerCase().includes(paletteQuery.trim().toLowerCase()),
-              ).map((item) => (
-                <button
-                  key={item.to}
-                  type="button"
-                  onClick={() => {
-                    setPaletteOpen(false);
-                    setPaletteQuery("");
-                    navigate(item.to);
-                  }}
-                  className="flex w-full items-center justify-between rounded-md px-3 py-2 text-left font-medium text-slate-700 hover:bg-slate-100"
-                >
-                  <span>{item.label}</span>
-                  <span className="font-mono text-[10px] text-slate-400">{item.to}</span>
-                </button>
-              ))}
-              {!!shopSearchQuery.data?.items?.length && (
-                <div className="border-t border-slate-100 pt-1.5 mt-1.5">
-                  <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-                    Matching Shops
-                  </div>
-                  {shopSearchQuery.data.items.map((shop) => (
-                    <button
-                      key={shop.id}
-                      type="button"
-                      onClick={() => {
-                        setPaletteOpen(false);
-                        setPaletteQuery("");
-                        navigate(`/super-admin/shops/${shop.id}`);
-                      }}
-                      className="flex w-full items-center justify-between rounded-md px-3 py-2 text-left hover:bg-slate-100"
-                    >
-                      <span className="font-medium text-slate-900">{shop.name}</span>
-                      <span className="text-[11px] text-slate-500">{shop.owner_name}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
+              {(() => {
+                const descriptions: Record<string, string> = {
+                  "/super-admin": "Platform summary",
+                  "/super-admin/analytics": "Usage & growth metrics",
+                  "/super-admin/business-intelligence": "Product & supplier insights",
+                  "/super-admin/shops": "Registered stores & quotas",
+                  "/super-admin/accounts": "Users & access control",
+                  "/super-admin/monitoring": "Health, backups & Telegram",
+                  "/super-admin/security-forensics": "Lockouts & security events",
+                  "/super-admin/audit-logs": "Activity & compliance trail",
+                  "/super-admin/governance": "Maintenance, alerts & billing",
+                  "/super-admin/settings": "Platform configuration",
+                };
+                const filteredNav = ADMIN_NAV.filter((n) =>
+                  n.label.toLowerCase().includes(paletteQuery.trim().toLowerCase()),
+                );
+                const matchingShops = shopSearchQuery.data?.items ?? [];
+                if (filteredNav.length === 0 && matchingShops.length === 0) {
+                  return (
+                    <div className="px-3 py-6 text-center text-slate-500">
+                      No matching pages or shops.
+                    </div>
+                  );
+                }
+                return (
+                  <>
+                    {filteredNav.map((item) => {
+                      const Icon = item.icon;
+                      return (
+                        <button
+                          key={item.to}
+                          type="button"
+                          onClick={() => {
+                            setPaletteOpen(false);
+                            setPaletteQuery("");
+                            navigate(item.to);
+                          }}
+                          className="flex w-full items-center justify-between rounded-md px-3 py-2 text-left font-medium text-slate-700 hover:bg-slate-100"
+                        >
+                          <span className="flex items-center gap-2.5">
+                            <Icon className="h-3.5 w-3.5 text-slate-500" />
+                            <span>{item.label}</span>
+                          </span>
+                          <span className="text-[11px] font-normal text-slate-400">
+                            {descriptions[item.to] ?? "Open section"}
+                          </span>
+                        </button>
+                      );
+                    })}
+                    {matchingShops.length > 0 && (
+                      <div className="border-t border-slate-100 pt-1.5 mt-1.5">
+                        <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                          Matching Shops
+                        </div>
+                        {matchingShops.map((shop) => (
+                          <button
+                            key={shop.id}
+                            type="button"
+                            onClick={() => {
+                              setPaletteOpen(false);
+                              setPaletteQuery("");
+                              navigate(`/super-admin/shops/${shop.id}`);
+                            }}
+                            className="flex w-full items-center justify-between rounded-md px-3 py-2 text-left hover:bg-slate-100"
+                          >
+                            <span className="flex items-center gap-2.5">
+                              <Store className="h-3.5 w-3.5 text-slate-500" />
+                              <span className="font-medium text-slate-900">{shop.name}</span>
+                            </span>
+                            <span className="text-[11px] text-slate-500">{shop.owner_name}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
             </div>
           </div>
         </div>
