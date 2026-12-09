@@ -7,6 +7,7 @@ import {
   Briefcase,
   ChevronDown,
   FileSearch,
+  KeyRound,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -22,6 +23,7 @@ import {
   X,
 } from "lucide-react";
 import { useAuth } from "@/app/AuthContext";
+import { ChangePasswordModal } from "@/components/auth/ChangePasswordModal";
 import { superAdminApi } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -78,6 +80,7 @@ export function SuperAdminLayout() {
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState("");
+  const [changePasswordOpen, setChangePasswordOpen] = useState(false);
   const profileMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -405,6 +408,19 @@ export function SuperAdminLayout() {
                   role="menuitem"
                   onClick={() => {
                     setProfileMenuOpen(false);
+                    setChangePasswordOpen(true);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D]"
+                >
+                  <KeyRound className="h-3.5 w-3.5 text-slate-500" />
+                  Change Password
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setProfileMenuOpen(false);
                     void logout();
                   }}
                   className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-rose-700 transition-colors hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
@@ -533,6 +549,11 @@ export function SuperAdminLayout() {
           </div>
         </div>
       )}
+
+      <ChangePasswordModal
+        open={changePasswordOpen}
+        onClose={() => setChangePasswordOpen(false)}
+      />
     </div>
   );
 }

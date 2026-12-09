@@ -256,7 +256,15 @@ describe("Phase 2 Production UI Foundation", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
       const url = typeof input === "string" ? input : input instanceof Request ? input.url : "";
       if (url.includes("/api/v1/auth/status")) {
+        if (url.includes("/api/v1/auth/change-password")) {
         return Promise.resolve(
+          new Response(JSON.stringify({ status: "password_changed", csrf_token: "csrf-next" }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }
+      return Promise.resolve(
           new Response(
             JSON.stringify({
               needs_setup: false,
@@ -279,7 +287,15 @@ describe("Phase 2 Production UI Foundation", () => {
         );
       }
       if (url.includes("overview")) {
+        if (url.includes("/api/v1/auth/change-password")) {
         return Promise.resolve(
+          new Response(JSON.stringify({ status: "password_changed", csrf_token: "csrf-next" }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }
+      return Promise.resolve(
           new Response(
             JSON.stringify({
               lookback_days: 30,
@@ -297,6 +313,14 @@ describe("Phase 2 Production UI Foundation", () => {
             }),
             { status: 200, headers: { "Content-Type": "application/json" } },
           ),
+        );
+      }
+      if (url.includes("/api/v1/auth/change-password")) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ status: "password_changed", csrf_token: "csrf-next" }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
         );
       }
       return Promise.resolve(
@@ -326,6 +350,17 @@ describe("Phase 2 Production UI Foundation", () => {
     await user.click(screen.getByRole("button", { name: "Account menu" }));
     expect(screen.getByRole("menu", { name: "User account options" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: /Profile & Settings/i })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: /Change Password/i })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: /Sign Out/i })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("menuitem", { name: /Change Password/i }));
+    expect(screen.getByRole("dialog", { name: "Change Password" })).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Current Password"), "OldPass123");
+    await user.type(screen.getByLabelText("New Password"), "NewPass123");
+    await user.type(screen.getByLabelText("Confirm New Password"), "NewPass123");
+    await user.click(screen.getByRole("button", { name: "Update Password" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "Change Password" })).not.toBeInTheDocument();
+    });
   });
 });

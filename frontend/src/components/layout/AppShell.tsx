@@ -6,6 +6,7 @@ import {
   Building2,
   ChevronDown,
   FileText,
+  KeyRound,
   LayoutDashboard,
   LineChart,
   LogOut,
@@ -18,6 +19,7 @@ import {
   X,
 } from "lucide-react";
 import { useAuth } from "@/app/AuthContext";
+import { ChangePasswordModal } from "@/components/auth/ChangePasswordModal";
 import { authApi } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -58,6 +60,7 @@ export function AppShell() {
   const [collapsed, setCollapsed] = useState<boolean>(getInitialCollapsedState);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [changePasswordOpen, setChangePasswordOpen] = useState(false);
   const profileMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -368,6 +371,20 @@ export function AppShell() {
                   <UserIcon className="h-3.5 w-3.5 text-slate-500" />
                   Profile &amp; Settings
                 </Link>
+                {!impersonating && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setProfileMenuOpen(false);
+                      setChangePasswordOpen(true);
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-900"
+                  >
+                    <KeyRound className="h-3.5 w-3.5 text-slate-500" />
+                    Change Password
+                  </button>
+                )}
                 <button
                   type="button"
                   role="menuitem"
@@ -408,6 +425,11 @@ export function AppShell() {
           <Outlet />
         </main>
       </div>
+
+      <ChangePasswordModal
+        open={changePasswordOpen}
+        onClose={() => setChangePasswordOpen(false)}
+      />
     </div>
   );
 }
