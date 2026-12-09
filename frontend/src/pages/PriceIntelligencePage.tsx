@@ -90,7 +90,6 @@ export function PriceIntelligencePage() {
     <div>
       <PageHeader
         title="Price Intelligence"
-        subtitle="Unit-safe cross-supplier rate comparison built strictly from verified historical purchases."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <button

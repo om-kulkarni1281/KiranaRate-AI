@@ -148,10 +148,7 @@ export function SuperAdminSecurityForensicsPage() {
 
   return (
     <div>
-      <PageHeader
-        title="Security Forensics Console"
-        subtitle="Login telemetry, threat events, active lockouts, and audited account security controls."
-      />
+      <PageHeader title="Security Forensics Console" />
 
       {forensicsQuery.isLoading ? (
         <div className="h-32 animate-pulse rounded-lg border border-slate-200 bg-white" />

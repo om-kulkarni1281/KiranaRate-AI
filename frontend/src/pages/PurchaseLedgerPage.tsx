@@ -64,7 +64,6 @@ export function PurchaseLedgerPage() {
     <div>
       <PageHeader
         title="Purchase Ledger"
-        subtitle="Verified, human-approved purchase records stored in exact integer-paise precision."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <a

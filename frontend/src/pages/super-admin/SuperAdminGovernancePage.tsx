@@ -173,7 +173,6 @@ export function SuperAdminGovernancePage() {
     <div>
       <PageHeader
         title="Platform Governance & Settings"
-        subtitle="Safe operational controls, feature flags, observability thresholds, and SaaS billing readiness."
         actions={
           <div className="flex gap-2">
             <Link to="/super-admin/shops">

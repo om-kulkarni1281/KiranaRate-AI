@@ -54,10 +54,7 @@ export function SuperAdminShopsPage() {
 
   return (
     <div>
-      <PageHeader
-        title="Shops Management"
-        subtitle="Inspect registered kirana stores, usage volume, and tenant activation status."
-      />
+      <PageHeader title="Shops Management" />
 
       <Card>
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-3.5">

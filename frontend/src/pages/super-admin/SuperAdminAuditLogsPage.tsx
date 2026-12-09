@@ -33,10 +33,7 @@ export function SuperAdminAuditLogsPage() {
 
   return (
     <div>
-      <PageHeader
-        title="Platform Audit Logs"
-        subtitle="Immutable security and administrative activity trail across KiranaIQ."
-      />
+      <PageHeader title="Platform Audit Logs" />
 
       <Card>
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-3.5">

@@ -23,10 +23,7 @@ export function SuperAdminBusinessIntelPage() {
 
   return (
     <div>
-      <PageHeader
-        title="Business Intelligence & Operations"
-        subtitle="Aggregated, anonymized product demand, supplier variation, shop engagement, and operational insights."
-      />
+      <PageHeader title="Business Intelligence & Operations" />
 
       {biQuery.isLoading ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

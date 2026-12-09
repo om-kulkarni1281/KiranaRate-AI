@@ -238,7 +238,6 @@ export function InvoicesPage() {
     <div>
       <PageHeader
         title="Invoices"
-        subtitle="Upload JPEG, PNG, WEBP, or PDF wholesale bills, monitor AI extraction, and verify rows before posting."
         actions={
           <Button
             className="h-9 bg-[#14532D] px-3.5 text-xs hover:bg-[#166534]"
@@ -399,138 +398,138 @@ export function InvoicesPage() {
             )}
           </div>
         ) : (
-        <DataTableContainer>
-          <thead>
-            <DataTableHeaderRow>
-              <th className="px-5 py-3">Invoice Ref</th>
-              <th className="px-4 py-3">Supplier</th>
-              <th className="px-4 py-3">Invoice Date</th>
-              <th className="px-4 py-3">Source</th>
-              <th className="px-4 py-3 text-right">Line Items</th>
-              <th className="px-4 py-3 text-right">Total (INR)</th>
-              <th className="px-4 py-3">Status</th>
-              <th className="px-5 py-3 text-right">Action</th>
-            </DataTableHeaderRow>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {invoicesQuery.isLoading && <TableSkeletonRows cols={8} rows={5} />}
-            {invoicesQuery.isError && (
-              <tr>
-                <td colSpan={8} className="px-5 py-10 text-center text-sm text-rose-700">
-                  Failed to load invoices. Please refresh or sign in again.
-                </td>
-              </tr>
-            )}
-            {!invoicesQuery.isLoading &&
-              !invoicesQuery.isError &&
-              items.map((row) => (
-                <tr key={row.id} className="transition-colors hover:bg-slate-50/70">
-                  <td className="px-5 py-3.5">
-                    <div className="font-mono text-[12px] font-medium text-slate-900">
-                      {row.invoice_number ?? "Pending Extraction"}
-                    </div>
-                    <div className="font-mono text-[11px] text-slate-400">{row.invoice_uid}</div>
-                  </td>
-                  <td className="px-4 py-3.5 font-medium text-slate-900">
-                    {row.supplier_name ?? row.extracted_supplier_name ?? "—"}
-                  </td>
-                  <td className="px-4 py-3.5 text-[12px] text-slate-600">
-                    {formatShortDate(row.invoice_date)}
-                  </td>
-                  <td className="px-4 py-3.5">
-                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500">
-                      {row.source === "WEB" ? (
-                        <Globe className="h-3 w-3 text-slate-400" />
-                      ) : (
-                        <MessageSquare className="h-3 w-3 text-slate-400" />
-                      )}
-                      {row.source === "WEB" ? "Web Upload" : "Telegram"}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3.5 text-right font-mono text-[12px] tabular-nums text-slate-600">
-                    {row.line_count > 0 ? `${row.line_count} rows` : "—"}
-                  </td>
-                  <td className="px-4 py-3.5 text-right font-mono font-medium tabular-nums text-slate-900">
-                    {row.total_paise !== null ? formatInrFromPaise(row.total_paise) : "—"}
-                  </td>
-                  <td className="px-4 py-3.5">
-                    <div className="flex flex-col gap-1">
-                      <InvoiceStatusBadge status={row.status} />
-                      {(row.status === "POSTED" || row.status === "APPROVED") && (
-                        <span className="text-[11px] font-medium text-slate-500">
-                          {row.payment_status === "PAID"
-                            ? "Paid"
-                            : row.payment_status === "PARTIAL"
-                              ? `Partial (${formatInrFromPaise(row.paid_paise ?? 0)})`
-                              : row.due_date
-                                ? `Unpaid · Due ${formatShortDate(row.due_date)}`
-                                : "Unpaid"}
-                        </span>
-                      )}
-                    </div>
-                  </td>
-                  <td className="px-5 py-3.5 text-right">
-                    <div className="inline-flex items-center gap-2">
-                      {(row.status === "POSTED" || row.status === "APPROVED") &&
-                        row.payment_status !== "PAID" &&
-                        row.total_paise !== null && (
-                          <button
-                            type="button"
-                            disabled={markPaidMutation.isPending}
-                            onClick={() => markPaidMutation.mutate(row)}
-                            className="inline-flex h-7 items-center rounded-md border border-emerald-200 bg-emerald-50 px-2.5 text-xs font-medium text-[#14532D] hover:bg-emerald-100"
-                          >
-                            Mark Paid
-                          </button>
-                        )}
-                      {row.status === "SCAN_FAILED" && (
-                        <button
-                          type="button"
-                          disabled={rescanMutation.isPending}
-                          onClick={() => rescanMutation.mutate(row.id)}
-                          className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                        >
-                          <RotateCw className="h-3 w-3" />
-                          Retry
-                        </button>
-                      )}
-                      <Link
-                        to={`/invoices/${row.id}`}
-                        className={cn(
-                          "inline-flex h-7 items-center rounded-md px-2.5 text-xs font-medium",
-                          row.status === "PENDING_REVIEW"
-                            ? "bg-[#14532D] text-white hover:bg-[#166534]"
-                            : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50",
-                        )}
-                      >
-                        {row.status === "PENDING_REVIEW" ? "Review" : "View"}
-                      </Link>
-                    </div>
+          <DataTableContainer>
+            <thead>
+              <DataTableHeaderRow>
+                <th className="px-5 py-3">Invoice Ref</th>
+                <th className="px-4 py-3">Supplier</th>
+                <th className="px-4 py-3">Invoice Date</th>
+                <th className="px-4 py-3">Source</th>
+                <th className="px-4 py-3 text-right">Line Items</th>
+                <th className="px-4 py-3 text-right">Total (INR)</th>
+                <th className="px-4 py-3">Status</th>
+                <th className="px-5 py-3 text-right">Action</th>
+              </DataTableHeaderRow>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {invoicesQuery.isLoading && <TableSkeletonRows cols={8} rows={5} />}
+              {invoicesQuery.isError && (
+                <tr>
+                  <td colSpan={8} className="px-5 py-10 text-center text-sm text-rose-700">
+                    Failed to load invoices. Please refresh or sign in again.
                   </td>
                 </tr>
-              ))}
-            {!invoicesQuery.isLoading && !invoicesQuery.isError && items.length === 0 && (
-              <tr>
-                <td colSpan={8}>
-                  <EmptyState
-                    icon={FileText}
-                    title="No invoices found"
-                    description="Upload a distributor invoice image to start automated Gemini extraction and human verification."
-                    action={
-                      <Button
-                        className="h-8 bg-[#14532D] px-3 text-xs hover:bg-[#166534]"
-                        onClick={() => setUploadOpen(true)}
-                      >
-                        <Upload className="h-3.5 w-3.5" />
-                        Upload First Invoice
-                      </Button>
-                    }
-                  />
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </DataTableContainer>
+              )}
+              {!invoicesQuery.isLoading &&
+                !invoicesQuery.isError &&
+                items.map((row) => (
+                  <tr key={row.id} className="transition-colors hover:bg-slate-50/70">
+                    <td className="px-5 py-3.5">
+                      <div className="font-mono text-[12px] font-medium text-slate-900">
+                        {row.invoice_number ?? "Pending Extraction"}
+                      </div>
+                      <div className="font-mono text-[11px] text-slate-400">{row.invoice_uid}</div>
+                    </td>
+                    <td className="px-4 py-3.5 font-medium text-slate-900">
+                      {row.supplier_name ?? row.extracted_supplier_name ?? "—"}
+                    </td>
+                    <td className="px-4 py-3.5 text-[12px] text-slate-600">
+                      {formatShortDate(row.invoice_date)}
+                    </td>
+                    <td className="px-4 py-3.5">
+                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500">
+                        {row.source === "WEB" ? (
+                          <Globe className="h-3 w-3 text-slate-400" />
+                        ) : (
+                          <MessageSquare className="h-3 w-3 text-slate-400" />
+                        )}
+                        {row.source === "WEB" ? "Web Upload" : "Telegram"}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3.5 text-right font-mono text-[12px] tabular-nums text-slate-600">
+                      {row.line_count > 0 ? `${row.line_count} rows` : "—"}
+                    </td>
+                    <td className="px-4 py-3.5 text-right font-mono font-medium tabular-nums text-slate-900">
+                      {row.total_paise !== null ? formatInrFromPaise(row.total_paise) : "—"}
+                    </td>
+                    <td className="px-4 py-3.5">
+                      <div className="flex flex-col gap-1">
+                        <InvoiceStatusBadge status={row.status} />
+                        {(row.status === "POSTED" || row.status === "APPROVED") && (
+                          <span className="text-[11px] font-medium text-slate-500">
+                            {row.payment_status === "PAID"
+                              ? "Paid"
+                              : row.payment_status === "PARTIAL"
+                                ? `Partial (${formatInrFromPaise(row.paid_paise ?? 0)})`
+                                : row.due_date
+                                  ? `Unpaid · Due ${formatShortDate(row.due_date)}`
+                                  : "Unpaid"}
+                          </span>
+                        )}
+                      </div>
+                    </td>
+                    <td className="px-5 py-3.5 text-right">
+                      <div className="inline-flex items-center gap-2">
+                        {(row.status === "POSTED" || row.status === "APPROVED") &&
+                          row.payment_status !== "PAID" &&
+                          row.total_paise !== null && (
+                            <button
+                              type="button"
+                              disabled={markPaidMutation.isPending}
+                              onClick={() => markPaidMutation.mutate(row)}
+                              className="inline-flex h-7 items-center rounded-md border border-emerald-200 bg-emerald-50 px-2.5 text-xs font-medium text-[#14532D] hover:bg-emerald-100"
+                            >
+                              Mark Paid
+                            </button>
+                          )}
+                        {row.status === "SCAN_FAILED" && (
+                          <button
+                            type="button"
+                            disabled={rescanMutation.isPending}
+                            onClick={() => rescanMutation.mutate(row.id)}
+                            className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                          >
+                            <RotateCw className="h-3 w-3" />
+                            Retry
+                          </button>
+                        )}
+                        <Link
+                          to={`/invoices/${row.id}`}
+                          className={cn(
+                            "inline-flex h-7 items-center rounded-md px-2.5 text-xs font-medium",
+                            row.status === "PENDING_REVIEW"
+                              ? "bg-[#14532D] text-white hover:bg-[#166534]"
+                              : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50",
+                          )}
+                        >
+                          {row.status === "PENDING_REVIEW" ? "Review" : "View"}
+                        </Link>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              {!invoicesQuery.isLoading && !invoicesQuery.isError && items.length === 0 && (
+                <tr>
+                  <td colSpan={8}>
+                    <EmptyState
+                      icon={FileText}
+                      title="No invoices found"
+                      description="Upload a distributor invoice image to start automated Gemini extraction and human verification."
+                      action={
+                        <Button
+                          className="h-8 bg-[#14532D] px-3 text-xs hover:bg-[#166534]"
+                          onClick={() => setUploadOpen(true)}
+                        >
+                          <Upload className="h-3.5 w-3.5" />
+                          Upload First Invoice
+                        </Button>
+                      }
+                    />
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </DataTableContainer>
         )}
 
         {isMobile && !uploadOpen && (

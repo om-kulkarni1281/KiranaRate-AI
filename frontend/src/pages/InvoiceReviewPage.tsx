@@ -376,7 +376,6 @@ export function InvoiceReviewPage() {
     <div>
       <PageHeader
         title="Invoice Verification"
-        subtitle="Verify AI-extracted fields against the original receipt before atomic ledger posting."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Link

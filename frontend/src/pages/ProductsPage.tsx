@@ -144,7 +144,6 @@ export function ProductsPage() {
     <div>
       <PageHeader
         title="Products"
-        subtitle="Canonical store SKU catalog with normalized pack units and raw invoice mappings."
         actions={
           <div className="flex items-center gap-2">
             <Button

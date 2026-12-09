@@ -57,10 +57,7 @@ export function SuperAdminAccountsPage() {
 
   return (
     <div>
-      <PageHeader
-        title="Accounts"
-        subtitle="Manage registered shop owners, staff, and platform accounts safely."
-      />
+      <PageHeader title="Accounts" />
 
       <Card>
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-3.5">

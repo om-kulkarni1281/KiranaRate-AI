@@ -74,7 +74,6 @@ export function SuperAdminAnalyticsPage() {
     <div>
       <PageHeader
         title="Advanced Analytics"
-        subtitle="Platform-wide shop growth, invoice throughput, and tenant usage trends."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {RANGE_OPTIONS.map((opt) => (

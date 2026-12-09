@@ -104,7 +104,6 @@ export function SuppliersPage() {
     <div>
       <PageHeader
         title="Suppliers"
-        subtitle="Distributor directory tracking verified bills, total spend, and purchase history."
         actions={
           <Button
             className="h-9 bg-[#14532D] px-3.5 text-xs hover:bg-[#166534]"

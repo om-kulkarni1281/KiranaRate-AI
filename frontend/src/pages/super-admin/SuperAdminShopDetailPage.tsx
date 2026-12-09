@@ -56,7 +56,6 @@ export function SuperAdminShopDetailPage() {
     <div>
       <PageHeader
         title={shop ? shop.name : "Shop Details"}
-        subtitle="Tenant account metadata, usage statistics, Telegram status, and audit events."
         actions={
           <div className="flex items-center gap-2">
             <Link

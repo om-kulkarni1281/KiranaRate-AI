@@ -17,10 +17,7 @@ export function SuperAdminOverviewPage() {
 
   return (
     <div>
-      <PageHeader
-        title="Platform Overview"
-        subtitle="Multi-tenant health, registered shops, and platform-wide usage metrics."
-      />
+      <PageHeader title="Platform Overview" />
 
       {overviewQuery.isLoading ? (
         <div className="rounded-lg border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
@@ -105,12 +102,7 @@ export function SuperAdminOverviewPage() {
           <div className="grid gap-6 lg:grid-cols-3">
             <Card className="lg:col-span-2">
               <CardHeader className="flex flex-row items-center justify-between">
-                <div>
-                  <CardTitle className="text-sm font-semibold">Recent Platform Activity</CardTitle>
-                  <CardDescription className="text-xs">
-                    Latest authentication, shop, and administrative audit events.
-                  </CardDescription>
-                </div>
+                <CardTitle className="text-sm font-semibold">Recent Activity</CardTitle>
                 <Link
                   to="/super-admin/audit-logs"
                   className="text-xs font-medium text-[#14532D] hover:underline"
@@ -149,7 +141,6 @@ export function SuperAdminOverviewPage() {
             <Card>
               <CardHeader>
                 <CardTitle className="text-sm font-semibold">System Health</CardTitle>
-                <CardDescription className="text-xs">Core platform integrations</CardDescription>
               </CardHeader>
               <CardContent className="space-y-3 text-xs">
                 <div className="flex items-center justify-between">

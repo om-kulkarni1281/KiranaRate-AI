@@ -109,7 +109,6 @@ export function OverviewPage() {
     <div>
       <PageHeader
         title="Overview"
-        subtitle="Verified purchase totals, historical supplier rate differences, and recent invoice intake (30 days)."
         actions={
           <StatusBadge tone="success" withDot>
             Ledger Synchronized

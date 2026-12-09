@@ -146,7 +146,6 @@ export function SuperAdminMonitoringPage() {
     <div>
       <PageHeader
         title="Advanced Observability"
-        subtitle="System health, API latency, Gemini AI error taxonomy, Telegram polling, and worker alerts."
         actions={
           <Button
             type="button"

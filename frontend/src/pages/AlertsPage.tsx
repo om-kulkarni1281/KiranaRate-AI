@@ -124,7 +124,6 @@ export function AlertsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Alerts"
-        subtitle="Verified historical rate alerts and Telegram delivery audit history."
         actions={
           <Link to="/settings">
             <Button variant="outline" size="sm">

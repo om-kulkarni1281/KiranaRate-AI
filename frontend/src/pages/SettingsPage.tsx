@@ -245,10 +245,7 @@ export function SettingsPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title="Settings"
-        subtitle="Store administrator profile, Telegram alert linking, notification preferences, and runtime health."
-      />
+      <PageHeader title="Settings" />
 
       {feedback && (
         <div
