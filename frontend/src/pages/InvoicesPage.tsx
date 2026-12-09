@@ -48,6 +48,7 @@ export function InvoicesPage() {
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [offlineQueuedCount, setOfflineQueuedCount] = useState(0);
   const [isSyncingQueue, setIsSyncingQueue] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
 
   async function refreshOfflineQueueCount() {
     const queued = await listOfflineUploads();
@@ -583,12 +584,27 @@ export function InvoicesPage() {
             <form onSubmit={submitUpload} className="space-y-4">
               <label
                 htmlFor="invoice-file-input"
-                className="flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-slate-200 bg-slate-50/70 px-4 py-8 text-center transition-colors hover:border-[#14532D]/50 hover:bg-slate-50"
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setIsDragging(true);
+                }}
+                onDragLeave={() => setIsDragging(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setIsDragging(false);
+                  handleFilesChange(e.dataTransfer.files, false);
+                }}
+                className={cn(
+                  "flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed px-4 py-8 text-center transition-colors",
+                  isDragging
+                    ? "border-[#14532D] bg-[#F0FDF4]"
+                    : "border-slate-200 bg-slate-50/70 hover:border-[#14532D]/50 hover:bg-slate-50",
+                )}
               >
                 <Upload className="mb-2 h-6 w-6 text-slate-400" />
                 <span className="text-sm font-medium text-slate-800">
                   {selectedFiles.length === 0
-                    ? "Choose JPEG, PNG, WEBP, or PDF invoices (batch supported)"
+                    ? "Drag & drop or choose JPEG, PNG, WEBP, or PDF invoices"
                     : selectedFiles.length === 1
                       ? selectedFiles[0].name
                       : `${selectedFiles.length} bills selected (${selectedFiles.map((f) => f.name).join(", ")})`}
@@ -605,6 +621,30 @@ export function InvoicesPage() {
                   onChange={(e) => handleFilesChange(e.target.files, false)}
                 />
               </label>
+
+              {selectedFiles.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {selectedFiles.map((file, idx) => (
+                    <span
+                      key={`${file.name}-${idx}`}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-700"
+                    >
+                      <FileText className="h-3 w-3 text-[#14532D]" />
+                      <span className="max-w-[160px] truncate">{file.name}</span>
+                      <button
+                        type="button"
+                        aria-label={`Remove ${file.name}`}
+                        onClick={() =>
+                          setSelectedFiles((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                        className="text-slate-400 hover:text-rose-600"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
 
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label

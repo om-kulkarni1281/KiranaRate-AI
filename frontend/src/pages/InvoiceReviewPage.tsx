@@ -254,6 +254,18 @@ export function InvoiceReviewPage() {
   const invoice = detailQuery.data;
   const isEditable = invoice?.status === "PENDING_REVIEW";
 
+  useEffect(() => {
+    if (!isEditable) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !approveMutation.isPending) {
+        e.preventDefault();
+        approveMutation.mutate();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isEditable, approveMutation]);
+
   const linesSumPaise = useMemo(
     () => lines.reduce((sum, ln) => sum + (inputToPaise(ln.lineTotalInr) ?? 0), 0),
     [lines],
@@ -418,7 +430,7 @@ export function InvoiceReviewPage() {
       />
 
       {/* Status Strip */}
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-xs">
+      <div className="sticky top-16 z-20 mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white/95 px-4 py-2.5 text-xs shadow-sm backdrop-blur-sm">
         <div className="flex flex-wrap items-center gap-3">
           <span className="font-mono font-medium text-slate-900">{invoice.invoice_uid}</span>
           <InvoiceStatusBadge status={invoice.status} />
