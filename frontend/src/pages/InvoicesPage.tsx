@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useIsMobile } from "@/lib/useIsMobile";
 import { ApiError, catalogApi, invoicesApi } from "@/lib/api";
 import { enqueueOfflineUpload, flushOfflineUploads, listOfflineUploads } from "@/lib/offlineQueue";
 import { formatInrFromPaise, formatShortDate } from "@/lib/format";
@@ -43,6 +44,7 @@ export function InvoicesPage() {
   const [uploadOpen, setUploadOpen] = useState(false);
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const toast = useToast();
+  const isMobile = useIsMobile();
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [offlineQueuedCount, setOfflineQueuedCount] = useState(0);
   const [isSyncingQueue, setIsSyncingQueue] = useState(false);
@@ -331,6 +333,71 @@ export function InvoicesPage() {
           </div>
         </div>
 
+        {isMobile ? (
+          <div className="divide-y divide-slate-100">
+            {invoicesQuery.isLoading && (
+              <div className="p-4 space-y-3">
+                {[0, 1, 2].map((i) => (
+                  <div key={i} className="h-24 animate-pulse rounded-lg bg-slate-100" />
+                ))}
+              </div>
+            )}
+            {invoicesQuery.isError && (
+              <div className="px-4 py-8 text-center text-sm text-rose-700">
+                Failed to load invoices. Please refresh or sign in again.
+              </div>
+            )}
+            {!invoicesQuery.isLoading &&
+              !invoicesQuery.isError &&
+              items.map((row) => (
+                <div key={row.id} className="p-4 space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="truncate font-semibold text-slate-900">
+                        {row.supplier_name ?? row.extracted_supplier_name ?? "Unassigned Supplier"}
+                      </div>
+                      <div className="font-mono text-[11px] text-slate-500">
+                        {row.invoice_number ?? row.invoice_uid} · {formatShortDate(row.invoice_date)}
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0 font-mono text-sm font-semibold text-slate-900">
+                      {row.total_paise !== null ? formatInrFromPaise(row.total_paise) : "—"}
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <InvoiceStatusBadge status={row.status} />
+                    <Link
+                      to={`/invoices/${row.id}`}
+                      className={cn(
+                        "inline-flex h-8 items-center rounded-md px-3 text-xs font-medium",
+                        row.status === "PENDING_REVIEW"
+                          ? "bg-[#14532D] text-white"
+                          : "border border-slate-200 bg-white text-slate-700",
+                      )}
+                    >
+                      {row.status === "PENDING_REVIEW" ? "Review" : "View"}
+                    </Link>
+                  </div>
+                </div>
+              ))}
+            {!invoicesQuery.isLoading && !invoicesQuery.isError && items.length === 0 && (
+              <EmptyState
+                icon={FileText}
+                title="No invoices found"
+                description="Upload a distributor invoice image to start automated Gemini extraction and human verification."
+                action={
+                  <Button
+                    className="h-8 bg-[#14532D] px-3 text-xs hover:bg-[#166534]"
+                    onClick={() => setUploadOpen(true)}
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    Upload First Invoice
+                  </Button>
+                }
+              />
+            )}
+          </div>
+        ) : (
         <DataTableContainer>
           <thead>
             <DataTableHeaderRow>
@@ -463,6 +530,22 @@ export function InvoicesPage() {
             )}
           </tbody>
         </DataTableContainer>
+        )}
+
+        {isMobile && !uploadOpen && (
+          <button
+            type="button"
+            onClick={() => {
+              setUploadError(null);
+              setSelectedFiles([]);
+              setUploadOpen(true);
+            }}
+            className="fixed bottom-5 right-5 z-30 inline-flex items-center gap-2 rounded-full bg-[#14532D] px-4 py-3 text-xs font-semibold text-white shadow-lg hover:bg-[#166534]"
+          >
+            <Camera className="h-4 w-4" />
+            Scan Bill
+          </button>
+        )}
       </Card>
 
       {/* Upload Invoice Modal */}

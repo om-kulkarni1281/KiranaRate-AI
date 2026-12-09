@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { BookOpen, Download, Search } from "lucide-react";
 import { catalogApi, ledgerApi } from "@/lib/api";
+import { useIsMobile } from "@/lib/useIsMobile";
 import { formatInrFromPaise, formatShortDate } from "@/lib/format";
 import { StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,6 +15,7 @@ import { PageHeader } from "@/components/ui/page-header";
 const PAGE_SIZE = 25;
 
 export function PurchaseLedgerPage() {
+  const isMobile = useIsMobile();
   const [search, setSearch] = useState("");
   const [productId, setProductId] = useState<string>("ALL");
   const [supplierId, setSupplierId] = useState<string>("ALL");
@@ -200,6 +202,43 @@ export function PurchaseLedgerPage() {
           </div>
         </div>
 
+        {isMobile ? (
+          <div className="divide-y divide-slate-100">
+            {items.map((p) => (
+              <div key={p.id} className="p-4 space-y-1.5 text-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="font-semibold text-slate-900">{p.product_name}</div>
+                    <div className="text-[11px] text-slate-500">
+                      {p.supplier_name} · {formatShortDate(p.purchase_date)}
+                    </div>
+                  </div>
+                  <div className="text-right font-mono font-semibold text-slate-900">
+                    {formatInrFromPaise(p.net_amount_paise)}
+                  </div>
+                </div>
+                <div className="flex items-center justify-between text-[11px] text-slate-500">
+                  <span>
+                    {p.quantity} {p.unit} · Rate: {formatInrFromPaise(p.normalized_unit_price_paise)}
+                  </span>
+                  <Link
+                    to={`/invoices/${p.invoice_id}`}
+                    className="font-mono font-medium text-[#14532D] hover:underline"
+                  >
+                    {p.invoice_number ?? p.invoice_uid}
+                  </Link>
+                </div>
+              </div>
+            ))}
+            {!ledgerQuery.isLoading && items.length === 0 && (
+              <EmptyState
+                icon={BookOpen}
+                title="No purchase ledger records found"
+                description="Approve verified invoices in the Invoices workbench to post entries into the ledger."
+              />
+            )}
+          </div>
+        ) : (
         <DataTableContainer>
           <thead>
             <DataTableHeaderRow>
@@ -277,6 +316,7 @@ export function PurchaseLedgerPage() {
             )}
           </tbody>
         </DataTableContainer>
+        )}
 
         {/* Summary & Pagination Footer */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-5 py-3 text-xs text-slate-600">
