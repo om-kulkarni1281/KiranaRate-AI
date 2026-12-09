@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { DataTableContainer, DataTableHeaderRow, EmptyState } from "@/components/ui/data-table";
+import { TableSkeletonRows } from "@/components/ui/skeleton";
 import { PageHeader } from "@/components/ui/page-header";
 import { useToast } from "@/components/ui/toast";
 import { InvoiceStatusBadge } from "@/components/invoices/InvoiceStatusBadge";
@@ -344,13 +345,7 @@ export function InvoicesPage() {
             </DataTableHeaderRow>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {invoicesQuery.isLoading && (
-              <tr>
-                <td colSpan={8} className="px-5 py-10 text-center text-sm text-slate-500">
-                  Loading invoices...
-                </td>
-              </tr>
-            )}
+            {invoicesQuery.isLoading && <TableSkeletonRows cols={8} rows={5} />}
             {invoicesQuery.isError && (
               <tr>
                 <td colSpan={8} className="px-5 py-10 text-center text-sm text-rose-700">

@@ -189,7 +189,9 @@ describe("Phase 2 Production UI Foundation", () => {
 
     // Ensure zero preview mock figures leak into production Overview
     expect(screen.queryByText("₹2,84,650")).not.toBeInTheDocument();
-    expect(screen.getByText("₹0.00")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText("₹0.00")).toBeInTheDocument();
+    });
 
     const routeChecks: { link: string; heading: string }[] = [
       { link: "Invoices", heading: "Invoices" },

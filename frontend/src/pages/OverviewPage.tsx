@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -16,6 +17,7 @@ import {
   CheckCircle2,
   FileText,
   TrendingUp,
+  X,
 } from "lucide-react";
 import { intelligenceApi, invoicesApi } from "@/lib/api";
 import { formatInrFromPaise, formatShortDate } from "@/lib/format";
@@ -23,10 +25,18 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { StatusBadge } from "@/components/ui/badge";
 import { DataTableContainer, DataTableHeaderRow, EmptyState } from "@/components/ui/data-table";
 import { KpiStrip, type KpiMetricItem } from "@/components/ui/kpi-strip";
+import { KpiSkeletonStrip } from "@/components/ui/skeleton";
 import { PageHeader } from "@/components/ui/page-header";
 import { InvoiceStatusBadge } from "@/components/invoices/InvoiceStatusBadge";
 
 export function OverviewPage() {
+  const [onboardingDismissed, setOnboardingDismissed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem("kiranaiq_v2_onboarding_dismissed") === "1";
+    } catch {
+      return false;
+    }
+  });
   const overviewQuery = useQuery({
     queryKey: ["dashboard-overview", 30],
     queryFn: () => intelligenceApi.getOverview(30),
@@ -107,7 +117,66 @@ export function OverviewPage() {
         }
       />
 
-      <KpiStrip items={kpis} />
+      {overviewQuery.isLoading ? <KpiSkeletonStrip /> : <KpiStrip items={kpis} />}
+
+      {!onboardingDismissed && ov && ov.total_invoices_processed === 0 && (
+        <Card className="mt-5 border-[#14532D]/20 bg-[#F0FDF4]/50">
+          <CardHeader className="pb-2">
+            <div>
+              <CardTitle className="text-sm font-semibold text-slate-900">
+                Get Started with KiranaIQ
+              </CardTitle>
+              <CardDescription className="text-xs">
+                Complete these 3 steps to automate your wholesale bill tracking
+              </CardDescription>
+            </div>
+            <button
+              type="button"
+              aria-label="Dismiss onboarding guide"
+              onClick={() => {
+                setOnboardingDismissed(true);
+                try {
+                  window.localStorage.setItem("kiranaiq_v2_onboarding_dismissed", "1");
+                } catch {
+                  // Ignore storage errors
+                }
+              }}
+              className="rounded-md p-1 text-slate-400 hover:bg-white hover:text-slate-600"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </CardHeader>
+          <CardContent className="grid gap-3 text-xs sm:grid-cols-3">
+            <Link
+              to="/invoices"
+              className="rounded-lg border border-slate-200 bg-white p-3 transition-colors hover:border-[#14532D]/40"
+            >
+              <div className="font-semibold text-[#14532D]">1. Upload First Bill</div>
+              <p className="mt-0.5 text-slate-500">
+                Upload a photo or PDF wholesale invoice for AI line extraction.
+              </p>
+            </Link>
+            <Link
+              to="/settings"
+              className="rounded-lg border border-slate-200 bg-white p-3 transition-colors hover:border-[#14532D]/40"
+            >
+              <div className="font-semibold text-[#14532D]">2. Connect Telegram Bot</div>
+              <p className="mt-0.5 text-slate-500">
+                Link your Telegram once to send bills straight from your phone.
+              </p>
+            </Link>
+            <Link
+              to="/invoices"
+              className="rounded-lg border border-slate-200 bg-white p-3 transition-colors hover:border-[#14532D]/40"
+            >
+              <div className="font-semibold text-[#14532D]">3. Review &amp; Approve</div>
+              <p className="mt-0.5 text-slate-500">
+                Verify extracted quantities and totals to update your ledger.
+              </p>
+            </Link>
+          </CardContent>
+        </Card>
+      )}
 
       {fc && fc.historical_spend_paise > 0 && (
         <Card className="mt-5">
