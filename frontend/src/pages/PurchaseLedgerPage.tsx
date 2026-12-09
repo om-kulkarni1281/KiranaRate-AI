@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { BookOpen, Download, Search } from "lucide-react";
+import { BookOpen, Download, Printer, Search } from "lucide-react";
 import { catalogApi, ledgerApi } from "@/lib/api";
 import { useIsMobile } from "@/lib/useIsMobile";
 import { formatInrFromPaise, formatShortDate } from "@/lib/format";
@@ -74,6 +74,14 @@ export function PurchaseLedgerPage() {
               <Download className="h-3.5 w-3.5 text-[#14532D]" />
               Tally XML
             </a>
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="print:hidden inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              <Printer className="h-3.5 w-3.5 text-slate-500" />
+              Print
+            </button>
             <a
               href={ledgerApi.exportGstCsvUrl(filterParams)}
               className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50"
@@ -94,7 +102,7 @@ export function PurchaseLedgerPage() {
 
       <Card>
         {/* Filter & Sort Controls */}
-        <div className="space-y-3 border-b border-slate-200 px-5 py-4">
+        <div className="print:hidden space-y-3 border-b border-slate-200 px-5 py-4">
           <div className="flex flex-wrap items-center gap-2.5">
             <div className="relative w-full sm:w-60">
               <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
