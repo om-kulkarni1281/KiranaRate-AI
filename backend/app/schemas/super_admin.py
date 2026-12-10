@@ -59,6 +59,7 @@ class ShopListResponse(BaseModel):
 class ShopDetailOut(ShopSummaryOut):
     staff_count: int
     invoice_status_counts: Dict[str, int]
+    ai_total_tokens: int = 0
     telegram_chat_masked: Optional[str] = None
     recent_events: List[PlatformAuditItem] = Field(default_factory=list)
 

@@ -357,6 +357,18 @@ def get_shop_detail(
         ).all()
     )
 
+    ai_total_tokens = int(
+        db.scalar(
+            select(
+                func.coalesce(
+                    func.sum(func.coalesce(Invoice.ai_input_tokens, 0) + func.coalesce(Invoice.ai_output_tokens, 0)),
+                    0,
+                )
+            ).where(Invoice.store_id == shop_id)
+        )
+        or 0
+    )
+
     return ShopDetailOut(
         id=shop.id,
         name=shop.name,
@@ -372,6 +384,7 @@ def get_shop_detail(
         telegram_chat_masked=mask_chat_id(owner.telegram_chat_id) if owner else None,
         staff_count=staff_count,
         invoice_status_counts=inv_counts,
+        ai_total_tokens=ai_total_tokens,
         recent_events=_format_audit_items(db, recent_logs),
         created_at=shop.created_at,
     )

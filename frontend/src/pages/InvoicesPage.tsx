@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/lib/useIsMobile";
+import { checkImageQuality } from "@/lib/imageQuality";
 import { ApiError, catalogApi, invoicesApi } from "@/lib/api";
 import { enqueueOfflineUpload, flushOfflineUploads, listOfflineUploads } from "@/lib/offlineQueue";
 import { formatInrFromPaise, formatShortDate } from "@/lib/format";
@@ -49,6 +50,7 @@ export function InvoicesPage() {
   const [offlineQueuedCount, setOfflineQueuedCount] = useState(0);
   const [isSyncingQueue, setIsSyncingQueue] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
+  const [qualityWarning, setQualityWarning] = useState<string | null>(null);
 
   async function refreshOfflineQueueCount() {
     const queued = await listOfflineUploads();
@@ -189,6 +191,7 @@ export function InvoicesPage() {
 
   function handleFilesChange(fileList: FileList | null, append = false) {
     setUploadError(null);
+    setQualityWarning(null);
     if (!fileList || fileList.length === 0) {
       if (!append) setSelectedFiles([]);
       return;
@@ -208,6 +211,11 @@ export function InvoicesPage() {
       valid.push(file);
     }
     setSelectedFiles((prev) => (append ? [...prev, ...valid] : valid));
+    if (valid[0]) {
+      void checkImageQuality(valid[0]).then((msg) => {
+        if (msg) setQualityWarning(msg);
+      });
+    }
   }
 
   function submitUpload(e: React.FormEvent) {
@@ -577,6 +585,11 @@ export function InvoicesPage() {
                 className="mb-4 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700"
               >
                 {uploadError}
+              </div>
+            )}
+            {qualityWarning && !uploadError && (
+              <div className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                {qualityWarning}
               </div>
             )}
 

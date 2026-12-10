@@ -37,6 +37,8 @@ class ExtractedInvoiceData(BaseModel):
     total_amount: Optional[Decimal] = Field(default=None)
     tax_breakdown: Optional[Dict[str, Any]] = Field(default=None)
     lines: List[ExtractedLineItemData] = Field(default_factory=list)
+    ai_input_tokens: Optional[int] = Field(default=None)
+    ai_output_tokens: Optional[int] = Field(default=None)
 
 
 # ---------------------------------------------------------------------------

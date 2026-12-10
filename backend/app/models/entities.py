@@ -237,6 +237,8 @@ class Invoice(TimestampMixin, Base):
     total_paise: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     tax_breakdown_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     raw_ai_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    ai_input_tokens: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    ai_output_tokens: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
 
     retry_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)

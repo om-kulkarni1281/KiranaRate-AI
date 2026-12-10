@@ -166,6 +166,9 @@ class GeminiInvoiceExtractor:
             if parsed.tax_breakdown is not None:
                 non_null = {k: v for k, v in parsed.tax_breakdown.model_dump().items() if v is not None}
                 breakdown = non_null or None
+            usage = getattr(response, "usage_metadata", None)
+            in_tok = getattr(usage, "prompt_token_count", None) if usage is not None else None
+            out_tok = getattr(usage, "candidates_token_count", None) if usage is not None else None
             return ExtractedInvoiceData(
                 supplier_name=parsed.supplier_name,
                 invoice_number=parsed.invoice_number,
@@ -176,6 +179,8 @@ class GeminiInvoiceExtractor:
                 total_amount=parsed.total_amount,
                 tax_breakdown=breakdown,
                 lines=parsed.lines,
+                ai_input_tokens=int(in_tok) if in_tok is not None else None,
+                ai_output_tokens=int(out_tok) if out_tok is not None else None,
             )
         except Exception as exc:
             raise ExtractionError(

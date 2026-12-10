@@ -236,6 +236,8 @@ def scan_invoice_by_id(
             json.dumps(extracted.tax_breakdown) if extracted.tax_breakdown else None
         )
         invoice.raw_ai_json = extracted.model_dump_json()
+        invoice.ai_input_tokens = extracted.ai_input_tokens
+        invoice.ai_output_tokens = extracted.ai_output_tokens
         invoice.error_message = None
         # Strict rule: AI extraction ALWAYS enters human verification queue, never auto-approves
         invoice.status = InvoiceStatus.PENDING_REVIEW

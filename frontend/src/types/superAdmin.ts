@@ -57,6 +57,7 @@ export interface ShopDetail extends ShopSummary {
   staff_count: number;
   invoice_status_counts: Record<string, number>;
   telegram_chat_masked: string | null;
+  ai_total_tokens?: number;
   recent_events: PlatformAuditItem[];
 }
 

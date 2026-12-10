@@ -156,6 +156,12 @@ export function SuperAdminShopDetailPage() {
                   <span className="text-slate-500">Staff Accounts:</span>{" "}
                   <span className="font-mono text-slate-800">{shop.staff_count}</span>
                 </div>
+                <div>
+                  <span className="text-slate-500">AI Tokens Used:</span>{" "}
+                  <span className="font-mono text-slate-800">
+                    {(shop.ai_total_tokens ?? 0).toLocaleString()}
+                  </span>
+                </div>
               </CardContent>
             </Card>
 
