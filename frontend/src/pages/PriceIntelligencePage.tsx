@@ -473,6 +473,14 @@ export function PriceIntelligencePage() {
                             )}
                           </button>
                           <a
+                            href={`https://wa.me/?text=${encodeURIComponent(formattedText)}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex h-8 items-center gap-1 rounded-md bg-[#14532D] px-2.5 text-xs font-medium text-white hover:bg-[#166534]"
+                          >
+                            Share on WhatsApp
+                          </a>
+                          <a
                             href={`data:text/plain;charset=utf-8,${encodeURIComponent(formattedText)}`}
                             download={`PO_${order.supplier_name.replace(/[^a-z0-9]+/gi, "_")}.txt`}
                             className="inline-flex h-8 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"

@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Building2, Eye, Pencil, Plus, Search, X } from "lucide-react";
 import { catalogApi } from "@/lib/api";
+import { isValidGstin } from "@/lib/gstin";
 import { formatInrFromPaise, formatShortDate } from "@/lib/format";
 import { StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -170,7 +171,20 @@ export function SuppliersPage() {
                 <td className="px-5 py-3.5 font-medium text-slate-900">{s.name}</td>
                 <td className="px-4 py-3.5">
                   <div className="text-xs text-slate-700">{s.phone ?? "—"}</div>
-                  <div className="font-mono text-[11px] text-slate-500">{s.gstin ?? "No GSTIN"}</div>
+                  <div className="flex items-center gap-1.5 font-mono text-[11px] text-slate-500">
+                    <span>{s.gstin ?? "No GSTIN"}</span>
+                    {s.gstin && (
+                      <span
+                        className={`rounded px-1 py-0.2 text-[10px] font-medium ${
+                          isValidGstin(s.gstin)
+                            ? "bg-emerald-50 text-[#14532D]"
+                            : "bg-amber-50 text-amber-700"
+                        }`}
+                      >
+                        {isValidGstin(s.gstin) ? "Valid" : "Check"}
+                      </span>
+                    )}
+                  </div>
                 </td>
                 <td className="px-4 py-3.5 text-right font-mono text-xs text-slate-700">
                   {s.verified_invoices_count}
@@ -199,6 +213,18 @@ export function SuppliersPage() {
                 </td>
                 <td className="px-5 py-3.5 text-right">
                   <div className="inline-flex items-center gap-1.5">
+                    {(s.outstanding_paise ?? 0) > 0 && (
+                      <a
+                        href={`https://wa.me/${(s.phone ?? "").replace(/\D/g, "")}?text=${encodeURIComponent(
+                          `Namaste ${s.name}, pending Khata balance is ${formatInrFromPaise(s.outstanding_paise ?? 0)}.`,
+                        )}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex h-7 items-center rounded-md border border-emerald-200 bg-emerald-50 px-2.5 text-xs font-medium text-[#14532D] hover:bg-emerald-100"
+                      >
+                        WhatsApp
+                      </a>
+                    )}
                     <Button
                       variant="outline"
                       className="h-7 px-2.5 text-xs"

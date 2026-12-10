@@ -19,6 +19,7 @@ import {
   X,
 } from "lucide-react";
 import { useAuth } from "@/app/AuthContext";
+import { useI18n } from "@/lib/i18n";
 import { ChangePasswordModal } from "@/components/auth/ChangePasswordModal";
 import { authApi } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -27,19 +28,20 @@ const SIDEBAR_STORAGE_KEY = "kiranaiq_v2_sidebar_collapsed";
 
 export interface AppNavItem {
   label: string;
+  labelKey: string;
   to: string;
   icon: React.ComponentType<{ className?: string }>;
 }
 
 export const APP_NAV_ITEMS: AppNavItem[] = [
-  { label: "Overview", to: "/", icon: LayoutDashboard },
-  { label: "Invoices", to: "/invoices", icon: FileText },
-  { label: "Products", to: "/products", icon: Package },
-  { label: "Suppliers", to: "/suppliers", icon: Building2 },
-  { label: "Price Intelligence", to: "/intelligence", icon: LineChart },
-  { label: "Purchase Ledger", to: "/ledger", icon: BookOpen },
-  { label: "Alerts", to: "/alerts", icon: AlertTriangle },
-  { label: "Settings", to: "/settings", icon: Settings },
+  { label: "Overview", labelKey: "nav.overview", to: "/", icon: LayoutDashboard },
+  { label: "Invoices", labelKey: "nav.invoices", to: "/invoices", icon: FileText },
+  { label: "Products", labelKey: "nav.products", to: "/products", icon: Package },
+  { label: "Suppliers", labelKey: "nav.suppliers", to: "/suppliers", icon: Building2 },
+  { label: "Price Intelligence", labelKey: "nav.intelligence", to: "/intelligence", icon: LineChart },
+  { label: "Purchase Ledger", labelKey: "nav.ledger", to: "/ledger", icon: BookOpen },
+  { label: "Alerts", labelKey: "nav.alerts", to: "/alerts", icon: AlertTriangle },
+  { label: "Settings", labelKey: "nav.settings", to: "/settings", icon: Settings },
 ];
 
 function getInitialCollapsedState(): boolean {
@@ -55,6 +57,7 @@ function getInitialCollapsedState(): boolean {
 
 export function AppShell() {
   const { user, logout, impersonating, impersonatedStoreName, refreshStatus } = useAuth();
+  const { t } = useI18n();
   const location = useLocation();
   const navigate = useNavigate();
   const [collapsed, setCollapsed] = useState<boolean>(getInitialCollapsedState);
@@ -156,13 +159,13 @@ export function AppShell() {
               active ? "text-[#14532D]" : "text-slate-500 group-hover:text-slate-700",
             )}
           />
-          {!isCompact && <span className="truncate">{item.label}</span>}
+          {!isCompact && <span className="truncate">{t(item.labelKey, item.label)}</span>}
           {isCompact && (
             <span
               role="tooltip"
               className="pointer-events-none absolute left-full z-40 ml-2.5 hidden whitespace-nowrap rounded-md bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-white shadow-md group-hover:block"
             >
-              {item.label}
+              {t(item.labelKey, item.label)}
             </span>
           )}
         </Link>

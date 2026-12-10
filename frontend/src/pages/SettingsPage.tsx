@@ -14,6 +14,7 @@ import {
   Unlink,
 } from "lucide-react";
 import { useAuth } from "@/app/AuthContext";
+import { useI18n, type AppLanguage } from "@/lib/i18n";
 import { ApiError, authApi, notificationsApi } from "@/lib/api";
 import { formatShortDate, inputToPaise, paiseToInput } from "@/lib/format";
 import type { NotificationFrequency, TelegramLinkTokenResponse } from "@/types/notifications";
@@ -25,6 +26,7 @@ import { PageHeader } from "@/components/ui/page-header";
 
 export function SettingsPage() {
   const { user, logout, refreshStatus } = useAuth();
+  const { lang, setLang } = useI18n();
   const queryClient = useQueryClient();
 
   const isOwnerOrAdmin = (user?.role ?? "ADMIN").toUpperCase() !== "STAFF";
@@ -300,6 +302,31 @@ export function SettingsPage() {
               <div>
                 <dt className="text-xs text-slate-500">Session Protection</dt>
                 <dd className="mt-0.5 text-xs text-slate-700">HTTP-Only Cookie + CSRF</dd>
+              </div>
+              <div className="sm:col-span-2 pt-1">
+                <dt className="text-xs text-slate-500 mb-1.5">Display Language</dt>
+                <dd className="flex flex-wrap gap-1.5">
+                  {(
+                    [
+                      ["en", "English"],
+                      ["hi", "हिंदी"],
+                      ["mr", "मराठी"],
+                    ] as Array<[AppLanguage, string]>
+                  ).map(([code, label]) => (
+                    <button
+                      key={code}
+                      type="button"
+                      onClick={() => setLang(code)}
+                      className={`rounded-md border px-2.5 py-1 text-xs font-medium ${
+                        lang === code
+                          ? "border-[#14532D]/40 bg-[#F0FDF4] text-[#14532D]"
+                          : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </dd>
               </div>
             </dl>
 

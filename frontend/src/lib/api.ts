@@ -338,6 +338,20 @@ export const catalogApi = {
 };
 
 export const ledgerApi = {
+  getItcSummary: (monthYm?: string) => {
+    const qs = monthYm ? `?month_ym=${encodeURIComponent(monthYm)}` : "";
+    return apiFetch<{
+      month_ym: string;
+      invoice_count: number;
+      taxable_paise: number;
+      cgst_paise: number;
+      sgst_paise: number;
+      igst_paise: number;
+      cess_paise: number;
+      total_tax_paise: number;
+      total_invoice_paise: number;
+    }>(`/api/v1/purchases/itc-summary${qs}`);
+  },
   listPurchases: (params: {
     productId?: number;
     supplierId?: number;

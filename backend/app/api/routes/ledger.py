@@ -448,3 +448,63 @@ def export_tally_vouchers_xml(
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+
+@router.get("/itc-summary")
+def get_monthly_itc_summary(
+    month_ym: Optional[str] = Query(default=None, pattern=r"^\d{4}-\d{2}$"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_current_user),
+) -> dict[str, object]:
+    """Return monthly GST Input Tax Credit (ITC) breakdown for posted invoices."""
+    target_ym = month_ym or date.today().strftime("%Y-%m")
+    yr, mo = map(int, target_ym.split("-"))
+    start_dt = date(yr, mo, 1)
+    end_dt = date(yr + 1, 1, 1) if mo == 12 else date(yr, mo + 1, 1)
+
+    stmt = select(Invoice).where(
+        Invoice.status.in_([InvoiceStatus.APPROVED, InvoiceStatus.POSTED]),
+        Invoice.invoice_date >= start_dt,
+        Invoice.invoice_date < end_dt,
+    )
+    if current_user.store_id is not None:
+        stmt = stmt.where(Invoice.store_id == current_user.store_id)
+
+    invoices = list(db.scalars(stmt).all())
+    cgst_p = 0
+    sgst_p = 0
+    igst_p = 0
+    cess_p = 0
+    total_tax_p = 0
+    taxable_p = 0
+    total_inv_p = 0
+
+    for inv in invoices:
+        t_p = int(inv.total_paise or 0)
+        tx_p = int(inv.tax_paise or 0)
+        sub_p = int(inv.subtotal_paise) if inv.subtotal_paise is not None else max(0, t_p - tx_p)
+        total_inv_p += t_p
+        total_tax_p += tx_p
+        taxable_p += sub_p
+        if inv.tax_breakdown_json:
+            try:
+                tb = json.loads(inv.tax_breakdown_json)
+                if isinstance(tb, dict):
+                    cgst_p += int(round(float(tb.get("cgst") or 0) * 100))
+                    sgst_p += int(round(float(tb.get("sgst") or 0) * 100))
+                    igst_p += int(round(float(tb.get("igst") or 0) * 100))
+                    cess_p += int(round(float(tb.get("cess") or 0) * 100))
+            except Exception:
+                pass
+
+    return {
+        "month_ym": target_ym,
+        "invoice_count": len(invoices),
+        "taxable_paise": taxable_p,
+        "cgst_paise": cgst_p,
+        "sgst_paise": sgst_p,
+        "igst_paise": igst_p,
+        "cess_paise": cess_p,
+        "total_tax_paise": total_tax_p,
+        "total_invoice_paise": total_inv_p,
+    }

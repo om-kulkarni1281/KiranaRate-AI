@@ -60,6 +60,12 @@ export function PurchaseLedgerPage() {
   const total = ledgerQuery.data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
+  const itcQuery = useQuery({
+    queryKey: ["ledger-itc-summary"],
+    queryFn: () => ledgerApi.getItcSummary(),
+  });
+  const itc = itcQuery.data;
+
   return (
     <div>
       <PageHeader
@@ -100,6 +106,32 @@ export function PurchaseLedgerPage() {
       />
 
       <Card>
+        {itc && itc.invoice_count > 0 && (
+          <div className="grid grid-cols-2 gap-3 border-b border-slate-200 bg-slate-50/70 px-5 py-3 text-xs sm:grid-cols-5">
+            <div>
+              <div className="text-[11px] text-slate-500">ITC Month ({itc.month_ym})</div>
+              <div className="font-mono font-semibold text-slate-900">{itc.invoice_count} posted</div>
+            </div>
+            <div>
+              <div className="text-[11px] text-slate-500">Taxable Value</div>
+              <div className="font-mono font-semibold text-slate-900">{formatInrFromPaise(itc.taxable_paise)}</div>
+            </div>
+            <div>
+              <div className="text-[11px] text-slate-500">CGST / SGST</div>
+              <div className="font-mono font-semibold text-slate-900">
+                {formatInrFromPaise(itc.cgst_paise)} / {formatInrFromPaise(itc.sgst_paise)}
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] text-slate-500">IGST</div>
+              <div className="font-mono font-semibold text-slate-900">{formatInrFromPaise(itc.igst_paise)}</div>
+            </div>
+            <div>
+              <div className="text-[11px] text-slate-500">Total Input GST</div>
+              <div className="font-mono font-semibold text-[#14532D]">{formatInrFromPaise(itc.total_tax_paise)}</div>
+            </div>
+          </div>
+        )}
         {/* Filter & Sort Controls */}
         <div className="print:hidden space-y-3 border-b border-slate-200 px-5 py-4">
           <div className="flex flex-wrap items-center gap-2.5">
