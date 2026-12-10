@@ -16,7 +16,9 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.models import Invoice, InvoiceStatus
+from app.services.storage import LocalStorageBackend, StorageBackend, get_storage_backend
 from app.services.subscription_service import (
     enforce_invoice_upload_quota,
     increment_invoice_usage,
@@ -196,6 +198,7 @@ def ingest_invoice_bytes(
     source: str = "WEB",
     source_ref: Optional[str] = None,
     store_id: Optional[int] = None,
+    storage_backend: Optional[StorageBackend] = None,
 ) -> Invoice:
     """Persist validated invoice image and insert a QUEUED Invoice row."""
     image_hash = compute_sha256(raw_bytes)
@@ -219,9 +222,13 @@ def ingest_invoice_bytes(
     ext = _MIME_TO_EXT.get(mime_type, ".jpg")
     filename = f"{invoice_uid}{ext}"
 
-    storage_dir.mkdir(parents=True, exist_ok=True)
-    target_path = resolve_stored_image_path(storage_dir, filename)
-    target_path.write_bytes(raw_bytes)
+    if storage_backend is not None:
+        backend = storage_backend
+    elif get_settings().storage_backend.strip().lower() == "s3":
+        backend = get_storage_backend()
+    else:
+        backend = LocalStorageBackend(storage_dir)
+    backend.put_bytes(filename, raw_bytes, content_type=mime_type)
 
     invoice = Invoice(
         store_id=store_id,
@@ -243,12 +250,12 @@ def ingest_invoice_bytes(
         return invoice
     except IntegrityError as exc:
         db.rollback()
-        target_path.unlink(missing_ok=True)
+        backend.delete(filename)
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Duplicate invoice image detected.",
         ) from exc
     except Exception:
         db.rollback()
-        target_path.unlink(missing_ok=True)
+        backend.delete(filename)
         raise

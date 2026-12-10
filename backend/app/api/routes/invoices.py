@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Dict, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Request, UploadFile, status
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
@@ -33,6 +33,7 @@ from app.services.invoice_intake import (
 )
 from app.services.notification_service import process_alerts_and_enqueue_after_posting
 from app.services.scan_worker import scan_invoice_by_id
+from app.services.storage import get_storage_backend
 from app.services.sku_matcher import (
     build_sku_memory_lookup,
     propose_new_sku_for_line,
@@ -437,13 +438,34 @@ def get_invoice_image(
     db: Session = Depends(get_db),
     cfg: Settings = Depends(get_app_settings),
     _user: User = Depends(require_current_user),
-) -> FileResponse:
+) -> Response:
     img_stmt = select(Invoice).where(Invoice.id == invoice_id)
     if _user.store_id is not None:
         img_stmt = img_stmt.where(Invoice.store_id == _user.store_id)
     inv = db.scalar(img_stmt)
     if inv is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found.")
+
+    security_headers = {
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN",
+        "Content-Security-Policy": (
+            "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; "
+            "img-src 'self' blob: data:; object-src 'self'; frame-ancestors 'self'"
+        ),
+        "Cache-Control": "private, max-age=300",
+    }
+
+    if cfg.storage_backend.strip().lower() == "s3":
+        backend = get_storage_backend(cfg)
+        try:
+            payload = backend.get_bytes(inv.image_path)
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Stored invoice image file is missing.",
+            ) from exc
+        return Response(content=payload, media_type=inv.mime_type, headers=security_headers)
 
     image_path = resolve_stored_image_path(cfg.storage_path, inv.image_path)
     if not image_path.is_file():
@@ -455,15 +477,7 @@ def get_invoice_image(
     return FileResponse(
         path=str(image_path),
         media_type=inv.mime_type,
-        headers={
-            "X-Content-Type-Options": "nosniff",
-            "X-Frame-Options": "SAMEORIGIN",
-            "Content-Security-Policy": (
-                "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; "
-                "img-src 'self' blob: data:; object-src 'self'; frame-ancestors 'self'"
-            ),
-            "Cache-Control": "private, max-age=300",
-        },
+        headers=security_headers,
     )
 
 

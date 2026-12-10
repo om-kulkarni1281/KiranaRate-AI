@@ -35,6 +35,13 @@ class Settings(BaseSettings):
     # Isolated V2 DB & Storage so V1 artifacts remain untouched
     v2_database_url: str = f"sqlite:///{(PROJECT_ROOT / 'data' / 'kiranaiq_v2.db').as_posix()}"
     v2_storage_dir: str = str(PROJECT_ROOT / "storage" / "invoices")
+    storage_backend: str = "local"  # "local" | "s3"
+    s3_endpoint_url: str = ""
+    s3_bucket: str = ""
+    s3_region: str = "auto"
+    s3_access_key_id: str = ""
+    s3_secret_access_key: str = ""
+    s3_prefix: str = "invoices"
     max_upload_size_mb: int = 5
 
     # CORS origins for Vite frontend

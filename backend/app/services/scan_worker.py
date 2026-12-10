@@ -13,11 +13,13 @@ from typing import Optional
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.core.config import get_settings
 from app.core.metrics import runtime_metrics
 from app.models import Invoice, InvoiceLine, InvoiceStatus, Product, Supplier
 from app.providers.ai import ExtractionError, InvoiceExtractor, decimal_to_paise
 from app.services.image_preprocess import preprocess_invoice_image
 from app.services.invoice_intake import resolve_stored_image_path
+from app.services.storage import LocalStorageBackend, get_storage_backend
 from app.services.sku_matcher import (
     build_sku_memory_lookup,
     normalize_supplier_name,
@@ -101,8 +103,11 @@ def scan_invoice_by_id(
 
     # Step 2: Read image & invoke AI provider OUTSIDE database transaction
     try:
-        image_file = resolve_stored_image_path(storage_dir, image_rel_path)
-        image_bytes = image_file.read_bytes()
+        cfg = get_settings()
+        if cfg.storage_backend.strip().lower() == "s3":
+            image_bytes = get_storage_backend(cfg).get_bytes(image_rel_path)
+        else:
+            image_bytes = LocalStorageBackend(storage_dir).get_bytes(image_rel_path)
     except Exception as exc:
         logger.warning("Invoice %s image read failure: %s", invoice_id, exc)
         with session_factory() as db:
