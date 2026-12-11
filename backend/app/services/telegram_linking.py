@@ -101,8 +101,13 @@ def get_active_owner_and_preference(
     """Return the active store owner account and ensure default preferences exist."""
     stmt = select(User).where(User.is_active.is_(True))
     if store_id is not None:
-        stmt = stmt.where(User.store_id == store_id)
-    user = db.scalar(stmt.order_by(User.id.asc()))
+        stmt = stmt.where(User.store_id == store_id).order_by(
+            (User.role == "SUPER_ADMIN").asc(),
+            User.id.asc(),
+        )
+    else:
+        stmt = stmt.where(User.role != "SUPER_ADMIN").order_by(User.id.asc())
+    user = db.scalar(stmt)
     if user is None:
         return None
     pref = get_or_create_preferences(db, user_id=user.id, cfg=cfg)
@@ -215,6 +220,22 @@ def consume_telegram_link_token(
     if user is None:
         db.rollback()
         return False, "Associated owner account is inactive or missing.", None
+
+    if (user.role or "").upper() == "SUPER_ADMIN":
+        db.rollback()
+        record_audit_event(
+            db,
+            event_type="telegram_link_failed",
+            user_id=user.id,
+            store_id=user.store_id,
+            details={"reason": "super_admin_not_eligible"},
+        )
+        db.commit()
+        return (
+            False,
+            "Super Admin accounts cannot be linked for store invoice intake. Connect a Store Owner account instead.",
+            None,
+        )
 
     if user.store_id is not None:
         store = db.scalar(select(Store).where(Store.id == user.store_id))

@@ -30,6 +30,7 @@ export function SettingsPage() {
   const queryClient = useQueryClient();
 
   const isOwnerOrAdmin = (user?.role ?? "ADMIN").toUpperCase() !== "STAFF";
+  const isSuperAdmin = (user?.role ?? "").toUpperCase() === "SUPER_ADMIN";
   const [staffFullName, setStaffFullName] = useState("");
   const [staffUsername, setStaffUsername] = useState("");
   const [staffEmail, setStaffEmail] = useState("");
@@ -538,18 +539,24 @@ export function SettingsPage() {
             )}
 
             <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4">
-              <Button
-                type="button"
-                variant="primary"
-                size="sm"
-                disabled={issueTokenMut.isPending}
-                onClick={() => issueTokenMut.mutate()}
-              >
-                <Link2 className="h-3.5 w-3.5" />
-                {pref?.telegram_connected ? "Relink Telegram" : "Connect Telegram"}
-              </Button>
+              {isSuperAdmin ? (
+                <p className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+                  Super Admin accounts do not require store-level Telegram invoice linking. Store Owners connect their own Telegram accounts in Shop Settings, while platform operational alerts are configured in Super Admin Settings.
+                </p>
+              ) : (
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  disabled={issueTokenMut.isPending}
+                  onClick={() => issueTokenMut.mutate()}
+                >
+                  <Link2 className="h-3.5 w-3.5" />
+                  {pref?.telegram_connected ? "Relink Telegram" : "Connect Telegram"}
+                </Button>
+              )}
 
-              {issuedToken && (
+              {!isSuperAdmin && issuedToken && (
                 <Button
                   type="button"
                   variant="outline"

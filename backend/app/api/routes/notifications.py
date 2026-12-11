@@ -403,6 +403,14 @@ def generate_telegram_link_token(
     cfg: Settings = Depends(get_app_settings),
     user: User = Depends(require_current_user),
 ) -> TelegramLinkTokenResponse:
+    if (user.role or "").upper() == "SUPER_ADMIN":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                "Super Admin accounts do not use store-level Telegram invoice linking. "
+                "Connect a Store Owner account instead, or configure Admin Telegram Alerts in Platform Settings."
+            ),
+        )
     enforce_rate_limit(
         request,
         scope="telegram_link_token",
@@ -435,6 +443,11 @@ def poll_telegram_updates_for_link(
     user: User = Depends(require_current_user),
 ) -> TelegramVerifyUpdatesResponse:
     """Optional local-dev helper that inspects bot getUpdates for a valid /start token."""
+    if (user.role or "").upper() == "SUPER_ADMIN":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Super Admin accounts do not use store-level Telegram invoice linking.",
+        )
     provider = _get_notification_provider(request)
     if not isinstance(provider, TelegramNotificationProvider):
         return TelegramVerifyUpdatesResponse(

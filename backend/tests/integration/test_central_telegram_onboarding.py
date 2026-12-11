@@ -368,3 +368,155 @@ def test_central_telegram_multi_shop_onboarding_routing_and_super_admin_controls
     assert any(p["payment_reference"] == "UTR99887766" for p in listed_pay.json())
 
     eng.dispose()
+
+
+def test_super_admin_separated_from_store_telegram_linking(tmp_path: Path) -> None:
+    from app.core.database import Base
+    from app.core.security import hash_password
+    from app.main import create_app
+    from app.models import Store
+    from app.services.telegram_linking import get_active_owner_and_preference, issue_telegram_link_token
+
+    db_file = tmp_path / "sep.db"
+    cfg = Settings(
+        v2_database_url=f"sqlite:///{db_file.as_posix()}",
+        v2_storage_dir=str(tmp_path / "vault"),
+        secret_key="super-secret-separation-key",
+        rate_limit_enabled=False,
+    )
+    eng = build_engine(cfg.v2_database_url)
+    Base.metadata.create_all(eng)
+    sf = build_session_factory(eng)
+    app = create_app(cfg)
+    client = TestClient(app)
+
+    with sf() as db:
+        sa_store = Store(name="Platform Store", owner_name="Platform Admin", is_active=True)
+        owner_store = Store(name="Real Kirana Store", owner_name="Real Owner", is_active=True)
+        db.add_all([sa_store, owner_store])
+        db.flush()
+
+        sa = User(
+            username="platform_sa",
+            email="platform_sa@example.com",
+            owner_name="Platform Admin",
+            role="SUPER_ADMIN",
+            store_id=sa_store.id,
+            password_hash=hash_password("SuperPass!123"),
+            is_active=True,
+            telegram_chat_id="999888777",
+        )
+        owner = User(
+            username="real_owner",
+            email="real_owner@example.com",
+            owner_name="Real Owner",
+            role="STORE_OWNER",
+            store_id=owner_store.id,
+            password_hash=hash_password("OwnerPass!123"),
+            is_active=True,
+        )
+        db.add_all([sa, owner])
+        db.commit()
+        sa_id = sa.id
+        owner_store_id = owner_store.id
+
+        # issue_telegram_link_token + consume_telegram_link_token blocks SUPER_ADMIN
+        sa_raw_tok, _ = issue_telegram_link_token(db, user_id=sa_id, ttl_minutes=10)
+        ok, msg, linked = consume_telegram_link_token(
+            db, raw_token=sa_raw_tok, chat_id="123456789", username="sa_tg"
+        )
+        assert ok is False
+        assert "Super Admin" in msg
+        assert linked is None
+
+        # get_active_owner_and_preference with store_id=None excludes SUPER_ADMIN
+        picked = get_active_owner_and_preference(db, cfg, store_id=None)
+        assert picked is not None
+        assert picked[0].role == "STORE_OWNER"
+        assert picked[0].store_id == owner_store_id
+
+    # Login as SUPER_ADMIN
+    login_sa = client.post(
+        "/api/v1/auth/login",
+        headers={"X-CSRF-Token": _csrf(client)},
+        json={"identifier": "platform_sa", "password": "SuperPass!123"},
+    )
+    assert login_sa.status_code == 200
+    csrf_sa = _csrf(client)
+
+    # Super Admin can operate admin panel without needing Telegram link
+    assert client.get("/api/v1/super-admin/overview").status_code == 200
+    assert client.get("/api/v1/super-admin/telegram").status_code == 200
+
+    # Super Admin cannot generate store-level Telegram link token or verify updates
+    gen_res = client.post(
+        "/api/v1/notifications/telegram/link-token",
+        headers={"X-CSRF-Token": csrf_sa},
+    )
+    assert gen_res.status_code == 403
+
+    verify_res = client.post(
+        "/api/v1/notifications/telegram/verify-updates",
+        headers={"X-CSRF-Token": csrf_sa},
+    )
+    assert verify_res.status_code == 403
+
+    # Super Admin CAN safely disconnect an existing legacy Telegram link
+    del_res = client.delete(
+        "/api/v1/notifications/telegram/link",
+        headers={"X-CSRF-Token": csrf_sa},
+    )
+    assert del_res.status_code == 200
+    assert del_res.json()["telegram_connected"] is False
+
+    # Admin panel continues working with no Telegram link
+    assert client.get("/api/v1/super-admin/overview").status_code == 200
+
+    # Store Owner can still connect, disconnect, and relink Telegram
+    login_owner = client.post(
+        "/api/v1/auth/login",
+        headers={"X-CSRF-Token": _csrf(client)},
+        json={"identifier": "real_owner", "password": "OwnerPass!123"},
+    )
+    assert login_owner.status_code == 200
+    csrf_owner = _csrf(client)
+    tok_res = client.post(
+        "/api/v1/notifications/telegram/link-token",
+        headers={"X-CSRF-Token": csrf_owner},
+    )
+    assert tok_res.status_code == 200
+    raw_owner_tok = tok_res.json()["verification_token"]
+
+    with sf() as db:
+        ok, _, linked_owner = consume_telegram_link_token(
+            db, raw_token=raw_owner_tok, chat_id="555000111", username="real_owner_tg"
+        )
+        assert ok is True
+        assert linked_owner is not None
+        assert linked_owner.store_id == owner_store_id
+
+    # Disconnect and relink for Store Owner
+    unlink_owner = client.delete(
+        "/api/v1/notifications/telegram/link",
+        headers={"X-CSRF-Token": csrf_owner},
+    )
+    assert unlink_owner.status_code == 200
+    assert unlink_owner.json()["telegram_connected"] is False
+
+    tok_res2 = client.post(
+        "/api/v1/notifications/telegram/link-token",
+        headers={"X-CSRF-Token": csrf_owner},
+    )
+    assert tok_res2.status_code == 200
+    with sf() as db:
+        ok2, _, linked_owner2 = consume_telegram_link_token(
+            db,
+            raw_token=tok_res2.json()["verification_token"],
+            chat_id="555000222",
+            username="real_owner_tg2",
+        )
+        assert ok2 is True
+        assert linked_owner2 is not None
+        assert linked_owner2.telegram_chat_id == "555000222"
+
+    eng.dispose()
