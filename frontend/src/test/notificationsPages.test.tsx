@@ -353,4 +353,161 @@ describe("Phase 5 Alerts & Settings Notifications UI", () => {
       expect(screen.getByText("Notification preferences saved.")).toBeInTheDocument();
     });
   });
+
+  it("shows automatic first-login Telegram popup for new Store Owner and closes on Do This Later", async () => {
+    window.history.pushState({}, "", "/");
+    let deferred = false;
+    const openSpy = vi.spyOn(window, "open").mockImplementation(() => null);
+
+    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+
+      if (url.endsWith("/api/v1/auth/status")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              needs_setup: false,
+              authenticated: true,
+              user: {
+                id: 10,
+                username: "new_owner",
+                email: "new@store.in",
+                role: "STORE_OWNER",
+                is_active: true,
+                created_at: "2026-12-11T00:00:00Z",
+              },
+              csrf_token: "csrf-new",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+
+      if (url.endsWith("/api/v1/notifications/preferences")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              telegram_enabled: true,
+              min_price_diff_pct: "2.00",
+              min_price_diff_paise: 100,
+              frequency: "IMMEDIATE",
+              preferred_categories: [],
+              quiet_hours_enabled: false,
+              quiet_hours_start: "22:00",
+              quiet_hours_end: "07:00",
+              timezone_name: "Asia/Kolkata",
+              max_alerts_per_day: 10,
+              telegram_connected: false,
+              telegram_username: null,
+              telegram_chat_masked: null,
+              telegram_linked_at: null,
+              notification_provider: "telegram",
+              bot_token_configured: true,
+              webhook_secret_configured: false,
+              bot_username: "KiranaIQ_Omkulkarni_bot",
+              available_categories: [],
+              show_telegram_onboarding_modal: !deferred,
+              telegram_onboarding_deferred: deferred,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+
+      if (url.endsWith("/api/v1/notifications/telegram/link-token") && method === "POST") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              verification_token: "KRIQ_firstlogin123",
+              start_command: "/start KRIQ_firstlogin123",
+              expires_at: "2026-12-11T23:59:00Z",
+              bot_username: "KiranaIQ_Omkulkarni_bot",
+              deep_link_url: "https://t.me/KiranaIQ_Omkulkarni_bot?start=KRIQ_firstlogin123",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+
+      if (url.endsWith("/api/v1/notifications/telegram/onboarding/defer") && method === "POST") {
+        deferred = true;
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              telegram_enabled: true,
+              min_price_diff_pct: "2.00",
+              min_price_diff_paise: 100,
+              frequency: "IMMEDIATE",
+              preferred_categories: [],
+              quiet_hours_enabled: false,
+              quiet_hours_start: "22:00",
+              quiet_hours_end: "07:00",
+              timezone_name: "Asia/Kolkata",
+              max_alerts_per_day: 10,
+              telegram_connected: false,
+              telegram_username: null,
+              telegram_chat_masked: null,
+              telegram_linked_at: null,
+              notification_provider: "telegram",
+              bot_token_configured: true,
+              webhook_secret_configured: false,
+              bot_username: "KiranaIQ_Omkulkarni_bot",
+              available_categories: [],
+              show_telegram_onboarding_modal: false,
+              telegram_onboarding_deferred: true,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+
+      if (url.includes("/api/v1/dashboard/overview")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              lookback_days: 30,
+              total_verified_purchases_paise: 0,
+              total_verified_purchases_count: 0,
+              total_invoices_processed: 0,
+              pending_review_invoices: 0,
+              posted_invoices_count: 0,
+              active_suppliers_count: 0,
+              tracked_products_count: 0,
+              spend_trend: [],
+              supplier_insights: [],
+              meaningful_price_differences: [],
+              disclaimer: "Historical rates only.",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+
+      return Promise.resolve(new Response(JSON.stringify({ items: [], total: 0 }), { status: 200 }));
+    });
+
+    render(<App />);
+    const user = userEvent.setup();
+
+    await waitFor(() => {
+      expect(screen.getByRole("dialog", { name: "Connect Your Telegram" })).toBeInTheDocument();
+    });
+    expect(screen.queryByText("Shop Setup Progress")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Connect Telegram" }));
+    await waitFor(() => {
+      expect(openSpy).toHaveBeenCalledWith(
+        "https://t.me/KiranaIQ_Omkulkarni_bot?start=KRIQ_firstlogin123",
+        "_blank",
+        "noopener,noreferrer",
+      );
+    });
+
+    await user.click(screen.getByRole("button", { name: "Do This Later" }));
+    await waitFor(() => {
+      expect(deferred).toBe(true);
+      expect(screen.queryByRole("dialog", { name: "Connect Your Telegram" })).not.toBeInTheDocument();
+    });
+  });
 });

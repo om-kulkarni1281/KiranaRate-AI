@@ -571,6 +571,10 @@ export const notificationsApi = {
     apiFetch<NotificationPreference>("/api/v1/notifications/telegram/link", {
       method: "DELETE",
     }),
+  deferTelegramOnboarding: () =>
+    apiFetch<NotificationPreference>("/api/v1/notifications/telegram/onboarding/defer", {
+      method: "POST",
+    }),
   sendTest: () =>
     apiFetch<TestNotificationResponse>("/api/v1/notifications/test", {
       method: "POST",

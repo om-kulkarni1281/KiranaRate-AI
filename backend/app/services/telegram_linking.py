@@ -13,13 +13,14 @@ from pathlib import Path
 from typing import List, Optional, Tuple
 
 from fastapi import HTTPException
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import Settings
 from app.models import (
     NotificationFrequency,
     NotificationPreference,
+    SecurityAuditLog,
     Store,
     TelegramLinkToken,
     User,
@@ -527,3 +528,73 @@ def unlink_telegram_account(db: Session, *, user: User) -> User:
     db.commit()
     db.refresh(user)
     return user
+
+
+def get_telegram_onboarding_state(db: Session, *, user: User) -> Tuple[bool, bool]:
+    """
+    Return `(show_telegram_onboarding_modal, telegram_onboarding_deferred)` backed by
+    `AuditEvent` + `User.telegram_chat_id` (no schema migration required).
+
+    - Super Admin, Staff, Admin (initial setup), and already-linked users never see the modal.
+    - Users who clicked "Do This Later" (`telegram_onboarding_deferred`) never see the modal again.
+    - Existing users with > 1 `login_success` or without `store_registered` never see the modal.
+    - Newly registered Store Owners on their very first login (until linked or deferred) see it.
+    """
+    if (user.role or "").upper() != "STORE_OWNER":
+        return False, False
+    if (user.telegram_chat_id or "").strip():
+        return False, False
+
+    is_deferred = (
+        db.scalar(
+            select(SecurityAuditLog.id).where(
+                SecurityAuditLog.user_id == user.id,
+                SecurityAuditLog.event_type == "telegram_onboarding_deferred",
+            )
+        )
+        is not None
+    )
+    if is_deferred:
+        return False, True
+
+    has_registered = (
+        db.scalar(
+            select(SecurityAuditLog.id).where(
+                SecurityAuditLog.user_id == user.id,
+                SecurityAuditLog.event_type == "store_registered",
+            )
+        )
+        is not None
+    )
+    if not has_registered:
+        return False, False
+
+    login_count = int(
+        db.scalar(
+            select(func.count(SecurityAuditLog.id)).where(
+                SecurityAuditLog.user_id == user.id,
+                SecurityAuditLog.event_type == "login_success",
+            )
+        )
+        or 0
+    )
+    return (login_count == 1), False
+
+
+def defer_telegram_onboarding(db: Session, *, user: User) -> None:
+    """Persist 'Do This Later' in security_audit_logs so the first-login modal does not reappear."""
+    existing = db.scalar(
+        select(SecurityAuditLog.id).where(
+            SecurityAuditLog.user_id == user.id,
+            SecurityAuditLog.event_type == "telegram_onboarding_deferred",
+        )
+    )
+    if existing is None:
+        record_audit_event(
+            db,
+            event_type="telegram_onboarding_deferred",
+            user_id=user.id,
+            store_id=user.store_id,
+            details={"action": "do_this_later"},
+        )
+        db.commit()

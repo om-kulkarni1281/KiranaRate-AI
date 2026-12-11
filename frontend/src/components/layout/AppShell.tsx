@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle,
   BookOpen,
@@ -21,7 +22,8 @@ import {
 import { useAuth } from "@/app/AuthContext";
 import { useI18n } from "@/lib/i18n";
 import { ChangePasswordModal } from "@/components/auth/ChangePasswordModal";
-import { authApi } from "@/lib/api";
+import { FirstLoginTelegramModal } from "@/components/telegram/FirstLoginTelegramModal";
+import { authApi, notificationsApi } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 const SIDEBAR_STORAGE_KEY = "kiranaiq_v2_sidebar_collapsed";
@@ -64,7 +66,21 @@ export function AppShell() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [changePasswordOpen, setChangePasswordOpen] = useState(false);
+  const [telegramModalDismissed, setTelegramModalDismissed] = useState(false);
   const profileMenuRef = useRef<HTMLDivElement>(null);
+
+  const isStoreOwner = (user?.role ?? "").toUpperCase() === "STORE_OWNER";
+  const prefQuery = useQuery({
+    queryKey: ["notification-preferences"],
+    queryFn: notificationsApi.getPreferences,
+    enabled: isStoreOwner && !impersonating,
+    retry: false,
+  });
+  const showFirstLoginTelegramModal =
+    isStoreOwner &&
+    !impersonating &&
+    !telegramModalDismissed &&
+    Boolean(prefQuery.data?.show_telegram_onboarding_modal);
 
   useEffect(() => {
     try {
@@ -432,6 +448,12 @@ export function AppShell() {
       <ChangePasswordModal
         open={changePasswordOpen}
         onClose={() => setChangePasswordOpen(false)}
+      />
+
+      <FirstLoginTelegramModal
+        open={showFirstLoginTelegramModal}
+        pref={prefQuery.data}
+        onDismissed={() => setTelegramModalDismissed(true)}
       />
     </div>
   );

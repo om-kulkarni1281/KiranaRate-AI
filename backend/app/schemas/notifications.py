@@ -100,6 +100,8 @@ class NotificationPreferenceOut(BaseModel):
     webhook_secret_configured: bool
     bot_username: Optional[str] = None
     available_categories: List[str]
+    show_telegram_onboarding_modal: bool = False
+    telegram_onboarding_deferred: bool = False
 
 
 class NotificationPreferenceUpdateRequest(BaseModel):

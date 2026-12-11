@@ -323,6 +323,18 @@ export function TelegramOnboardingCard({
       </CardHeader>
 
       <CardContent className="space-y-4 text-sm">
+        {!welcomeMode && pref?.telegram_onboarding_deferred && !pref?.telegram_connected && (
+          <div
+            role="note"
+            className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900"
+          >
+            <Clock className="h-3.5 w-3.5 shrink-0 text-amber-700" />
+            <span>
+              Telegram setup was skipped earlier. Connect anytime to send bills directly from your phone.
+            </span>
+          </div>
+        )}
+
         {feedback && (
           <div
             role="status"

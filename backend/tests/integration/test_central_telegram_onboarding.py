@@ -522,3 +522,164 @@ def test_super_admin_separated_from_store_telegram_linking(tmp_path: Path) -> No
         assert linked_owner2.telegram_chat_id == "555000222"
 
     eng.dispose()
+
+
+def test_first_login_telegram_onboarding_lifecycle(tmp_path: Path) -> None:
+    from app.core.database import Base
+    from app.main import create_app
+    from app.models import Store
+
+    db_file = tmp_path / "onboarding.db"
+    cfg = Settings(
+        v2_database_url=f"sqlite:///{db_file.as_posix()}",
+        v2_storage_dir=str(tmp_path / "vault"),
+        secret_key="first-login-onboarding-secret",
+        rate_limit_enabled=False,
+        allow_self_registration=True,
+        telegram_bot_username="KiranaIQ_Omkulkarni_bot",
+    )
+    eng = build_engine(cfg.v2_database_url)
+    Base.metadata.create_all(eng)
+    app = create_app(cfg)
+
+    # Seed an existing ADMIN and SUPER_ADMIN who should never see the Store Owner popup
+    with build_session_factory(eng)() as db:
+        from app.core.security import hash_password
+
+        s0 = Store(name="Existing Store", owner_name="Existing Admin", is_active=True)
+        db.add(s0)
+        db.flush()
+        db.add_all(
+            [
+                User(
+                    username="existing_admin",
+                    email="existing@example.com",
+                    owner_name="Existing Admin",
+                    role="ADMIN",
+                    store_id=s0.id,
+                    password_hash=hash_password("ExistingPass123"),
+                    is_active=True,
+                ),
+                User(
+                    username="platform_admin",
+                    email="sa@example.com",
+                    owner_name="Platform SA",
+                    role="SUPER_ADMIN",
+                    store_id=s0.id,
+                    password_hash=hash_password("SuperPass123"),
+                    is_active=True,
+                ),
+            ]
+        )
+        db.commit()
+
+    # 1. Existing ADMIN and SUPER_ADMIN never get show_telegram_onboarding_modal=True
+    for ident, pwd in [("existing_admin", "ExistingPass123"), ("platform_admin", "SuperPass123")]:
+        c = TestClient(app)
+        assert (
+            c.post(
+                "/api/v1/auth/login",
+                headers={"X-CSRF-Token": _csrf(c)},
+                json={"identifier": ident, "password": pwd},
+            ).status_code
+            == 200
+        )
+        pref = c.get("/api/v1/notifications/preferences").json()
+        assert pref["show_telegram_onboarding_modal"] is False
+
+    # 2. New Store Owner A: registers -> first login shows modal -> Do This Later persists across refreshes & 2nd login
+    c_a = TestClient(app)
+    reg_a = c_a.post(
+        "/api/v1/auth/register",
+        headers={"X-CSRF-Token": _csrf(c_a)},
+        json={
+            "store_name": "Asha Kirana",
+            "owner_name": "Asha",
+            "username": "asha_owner",
+            "email": "asha@example.com",
+            "password": "StrongPassword123",
+            "confirm_password": "StrongPassword123",
+        },
+    )
+    assert reg_a.status_code == 201
+    assert (
+        c_a.post(
+            "/api/v1/auth/login",
+            headers={"X-CSRF-Token": _csrf(c_a)},
+            json={"identifier": "asha_owner", "password": "StrongPassword123"},
+        ).status_code
+        == 200
+    )
+    pref_a1 = c_a.get("/api/v1/notifications/preferences").json()
+    assert pref_a1["show_telegram_onboarding_modal"] is True
+    assert pref_a1["telegram_onboarding_deferred"] is False
+
+    # Simulated page refresh still shows modal until deferred or linked
+    assert c_a.get("/api/v1/notifications/preferences").json()["show_telegram_onboarding_modal"] is True
+
+    # Click "Do This Later"
+    defer_res = c_a.post(
+        "/api/v1/notifications/telegram/onboarding/defer",
+        headers={"X-CSRF-Token": _csrf(c_a)},
+    )
+    assert defer_res.status_code == 200
+    assert defer_res.json()["show_telegram_onboarding_modal"] is False
+    assert defer_res.json()["telegram_onboarding_deferred"] is True
+
+    # Subsequent login never forces popup again
+    c_a2 = TestClient(app)
+    assert (
+        c_a2.post(
+            "/api/v1/auth/login",
+            headers={"X-CSRF-Token": _csrf(c_a2)},
+            json={"identifier": "asha_owner", "password": "StrongPassword123"},
+        ).status_code
+        == 200
+    )
+    pref_a2 = c_a2.get("/api/v1/notifications/preferences").json()
+    assert pref_a2["show_telegram_onboarding_modal"] is False
+    assert pref_a2["telegram_onboarding_deferred"] is True
+
+    # 3. New Store Owner B: registers -> first login shows modal -> links Telegram -> modal never appears again
+    c_b = TestClient(app)
+    assert (
+        c_b.post(
+            "/api/v1/auth/register",
+            headers={"X-CSRF-Token": _csrf(c_b)},
+            json={
+                "store_name": "Bharat Mart",
+                "owner_name": "Bharat",
+                "username": "bharat_owner",
+                "email": "bharat@example.com",
+                "password": "StrongPassword123",
+                "confirm_password": "StrongPassword123",
+            },
+        ).status_code
+        == 201
+    )
+    assert (
+        c_b.post(
+            "/api/v1/auth/login",
+            headers={"X-CSRF-Token": _csrf(c_b)},
+            json={"identifier": "bharat_owner", "password": "StrongPassword123"},
+        ).status_code
+        == 200
+    )
+    assert c_b.get("/api/v1/notifications/preferences").json()["show_telegram_onboarding_modal"] is True
+    tok_b = c_b.post(
+        "/api/v1/notifications/telegram/link-token",
+        headers={"X-CSRF-Token": _csrf(c_b)},
+    ).json()["verification_token"]
+
+    with build_session_factory(eng)() as db:
+        ok_b, _, _ = consume_telegram_link_token(
+            db, raw_token=tok_b, chat_id="777111222", username="bharat_tg"
+        )
+        assert ok_b is True
+
+    pref_b_linked = c_b.get("/api/v1/notifications/preferences").json()
+    assert pref_b_linked["telegram_connected"] is True
+    assert pref_b_linked["show_telegram_onboarding_modal"] is False
+    assert pref_b_linked["telegram_onboarding_deferred"] is False
+
+    eng.dispose()

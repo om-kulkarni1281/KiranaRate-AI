@@ -87,6 +87,8 @@ export interface NotificationPreference {
   webhook_secret_configured: boolean;
   bot_username: string | null;
   available_categories: string[];
+  show_telegram_onboarding_modal?: boolean;
+  telegram_onboarding_deferred?: boolean;
 }
 
 export interface NotificationPreferenceUpdatePayload {

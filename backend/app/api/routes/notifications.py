@@ -57,8 +57,10 @@ from app.services.notification_service import (
 from app.services.procurement_intel import HISTORICAL_DISCLAIMER
 from app.services.telegram_linking import (
     consume_telegram_link_token,
+    defer_telegram_onboarding,
     extract_link_token_from_text,
     get_or_create_preferences,
+    get_telegram_onboarding_state,
     issue_telegram_link_token,
     mask_chat_id,
     parse_categories_json,
@@ -152,6 +154,8 @@ def _build_preference_out(
     if bot_username is None and cfg.notification_provider.lower() == "mock":
         bot_username = provider.get_bot_username()
 
+    show_modal, deferred = get_telegram_onboarding_state(db, user=user)
+
     return NotificationPreferenceOut(
         telegram_enabled=pref.telegram_enabled,
         min_price_diff_pct=pref.min_price_diff_pct,
@@ -172,6 +176,8 @@ def _build_preference_out(
         webhook_secret_configured=bool(cfg.telegram_webhook_secret.strip()),
         bot_username=bot_username,
         available_categories=available_categories,
+        show_telegram_onboarding_modal=show_modal,
+        telegram_onboarding_deferred=deferred,
     )
 
 
@@ -545,6 +551,23 @@ def disconnect_telegram(
     )
     return _build_preference_out(
         db, user=updated, cfg=cfg, provider=_get_notification_provider(request)
+    )
+
+
+@router.post(
+    "/notifications/telegram/onboarding/defer",
+    response_model=NotificationPreferenceOut,
+    dependencies=[Depends(require_csrf)],
+)
+def defer_telegram_onboarding_route(
+    request: Request,
+    db: Session = Depends(get_db),
+    cfg: Settings = Depends(get_app_settings),
+    user: User = Depends(require_current_user),
+) -> NotificationPreferenceOut:
+    defer_telegram_onboarding(db, user=user)
+    return _build_preference_out(
+        db, user=user, cfg=cfg, provider=_get_notification_provider(request)
     )
 
 
