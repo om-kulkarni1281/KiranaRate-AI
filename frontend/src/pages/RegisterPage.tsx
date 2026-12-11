@@ -73,6 +73,7 @@ export function RegisterPage() {
         replace: true,
         state: {
           registeredMessage: `Account created for ${storeName.trim()}. Sign in to continue.`,
+          justRegistered: true,
         },
       });
     } catch (err) {

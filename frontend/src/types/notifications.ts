@@ -106,6 +106,7 @@ export interface TelegramLinkTokenResponse {
   start_command: string;
   expires_at: string;
   bot_username: string | null;
+  deep_link_url?: string | null;
 }
 
 export interface TelegramVerifyUpdatesResponse {

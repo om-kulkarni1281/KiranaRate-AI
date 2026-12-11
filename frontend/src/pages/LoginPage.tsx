@@ -13,6 +13,8 @@ export function LoginPage() {
   const location = useLocation();
   const registeredMessage =
     (location.state as { registeredMessage?: string } | null)?.registeredMessage ?? null;
+  const justRegistered =
+    Boolean((location.state as { justRegistered?: boolean } | null)?.justRegistered);
 
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
@@ -32,7 +34,10 @@ export function LoginPage() {
       await refreshStatus();
       const target =
         (authRes.user?.role ?? "").toUpperCase() === "SUPER_ADMIN" ? "/super-admin" : "/";
-      navigate(target, { replace: true });
+      navigate(target, {
+        replace: true,
+        state: justRegistered && target === "/" ? { showTelegramWelcome: true } : undefined,
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Invalid username/email or password.");
     } finally {

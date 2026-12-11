@@ -131,6 +131,7 @@ class TelegramLinkTokenResponse(BaseModel):
     start_command: str
     expires_at: datetime
     bot_username: Optional[str] = None
+    deep_link_url: Optional[str] = None
 
 
 class TelegramVerifyUpdatesResponse(BaseModel):

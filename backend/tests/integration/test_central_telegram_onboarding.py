@@ -383,6 +383,7 @@ def test_super_admin_separated_from_store_telegram_linking(tmp_path: Path) -> No
         v2_storage_dir=str(tmp_path / "vault"),
         secret_key="super-secret-separation-key",
         rate_limit_enabled=False,
+        telegram_bot_username="KiranaIQ_Omkulkarni_bot",
     )
     eng = build_engine(cfg.v2_database_url)
     Base.metadata.create_all(eng)
@@ -486,6 +487,7 @@ def test_super_admin_separated_from_store_telegram_linking(tmp_path: Path) -> No
     )
     assert tok_res.status_code == 200
     raw_owner_tok = tok_res.json()["verification_token"]
+    assert tok_res.json()["deep_link_url"] == f"https://t.me/KiranaIQ_Omkulkarni_bot?start={raw_owner_tok}"
 
     with sf() as db:
         ok, _, linked_owner = consume_telegram_link_token(

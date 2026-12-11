@@ -423,12 +423,17 @@ def generate_telegram_link_token(
         ttl_minutes=cfg.telegram_link_ttl_minutes,
     )
     provider = _get_notification_provider(request)
-    bot_username = cfg.telegram_bot_username.strip() or provider.get_bot_username()
+    raw_bot_username = cfg.telegram_bot_username.strip() or provider.get_bot_username() or ""
+    bot_username = raw_bot_username.lstrip("@").strip() or None
+    deep_link_url = (
+        f"https://t.me/{bot_username}?start={raw_token}" if bot_username else None
+    )
     return TelegramLinkTokenResponse(
         verification_token=raw_token,
         start_command=f"/start {raw_token}",
         expires_at=expires_at,
         bot_username=bot_username,
+        deep_link_url=deep_link_url,
     )
 
 
@@ -448,6 +453,15 @@ def poll_telegram_updates_for_link(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Super Admin accounts do not use store-level Telegram invoice linking.",
         )
+    db.refresh(user)
+    if (user.telegram_chat_id or "").strip():
+        return TelegramVerifyUpdatesResponse(
+            linked=True,
+            telegram_username=user.telegram_username,
+            telegram_chat_masked=mask_chat_id(user.telegram_chat_id),
+            message="Telegram Connected Successfully!",
+        )
+
     provider = _get_notification_provider(request)
     if not isinstance(provider, TelegramNotificationProvider):
         return TelegramVerifyUpdatesResponse(
@@ -498,7 +512,7 @@ def poll_telegram_updates_for_link(
                 linked=True,
                 telegram_username=linked_user.telegram_username,
                 telegram_chat_masked=mask_chat_id(linked_user.telegram_chat_id),
-                message="Telegram account verified and linked successfully.",
+                message="Telegram Connected Successfully!",
             )
 
     return TelegramVerifyUpdatesResponse(

@@ -23,6 +23,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { PageHeader } from "@/components/ui/page-header";
+import { TelegramOnboardingCard } from "@/components/telegram/TelegramOnboardingCard";
 
 export function SettingsPage() {
   const { user, logout, refreshStatus } = useAuth();
@@ -465,6 +466,7 @@ export function SettingsPage() {
 
       {/* Phase 5: Telegram Bot Connection & Notification Preferences */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        {isSuperAdmin ? (
         <Card>
           <CardHeader>
             <div className="flex items-center gap-2">
@@ -472,7 +474,7 @@ export function SettingsPage() {
               <div>
                 <CardTitle>Telegram Bot Connection</CardTitle>
                 <CardDescription>
-                  Secure account linking using single-use expiring verification tokens
+                  Platform Admin accounts do not use store-level Telegram invoice linking
                 </CardDescription>
               </div>
             </div>
@@ -595,6 +597,9 @@ export function SettingsPage() {
             </div>
           </CardContent>
         </Card>
+        ) : (
+          <TelegramOnboardingCard pref={pref} />
+        )}
 
         <Card>
           <CardHeader>

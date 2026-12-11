@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   Area,
@@ -15,11 +15,13 @@ import {
   ArrowUpRight,
   Building2,
   CheckCircle2,
+  Clock,
   FileText,
+  Sparkles,
   TrendingUp,
-  X,
 } from "lucide-react";
-import { intelligenceApi, invoicesApi } from "@/lib/api";
+import { useAuth } from "@/app/AuthContext";
+import { intelligenceApi, invoicesApi, notificationsApi } from "@/lib/api";
 import { formatInrFromPaise, formatShortDate } from "@/lib/format";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { StatusBadge } from "@/components/ui/badge";
@@ -28,11 +30,18 @@ import { KpiStrip, type KpiMetricItem } from "@/components/ui/kpi-strip";
 import { KpiSkeletonStrip } from "@/components/ui/skeleton";
 import { PageHeader } from "@/components/ui/page-header";
 import { InvoiceStatusBadge } from "@/components/invoices/InvoiceStatusBadge";
+import { TelegramOnboardingCard } from "@/components/telegram/TelegramOnboardingCard";
 
 export function OverviewPage() {
-  const [onboardingDismissed, setOnboardingDismissed] = useState<boolean>(() => {
+  const { user } = useAuth();
+  const location = useLocation();
+  const isSuperAdmin = (user?.role ?? "").toUpperCase() === "SUPER_ADMIN";
+  const showTelegramWelcome = Boolean(
+    (location.state as { showTelegramWelcome?: boolean } | null)?.showTelegramWelcome,
+  );
+  const [telegramDeferred, setTelegramDeferred] = useState<boolean>(() => {
     try {
-      return window.localStorage.getItem("kiranaiq_v2_onboarding_dismissed") === "1";
+      return window.localStorage.getItem("kiranaiq_v2_tg_deferred") === "1";
     } catch {
       return false;
     }
@@ -45,6 +54,12 @@ export function OverviewPage() {
   const invoicesQuery = useQuery({
     queryKey: ["invoices", "overview"],
     queryFn: () => invoicesApi.list({ limit: 5 }),
+  });
+
+  const prefQuery = useQuery({
+    queryKey: ["notification-preferences"],
+    queryFn: notificationsApi.getPreferences,
+    enabled: !isSuperAdmin,
   });
 
   const forecastQuery = useQuery({
@@ -66,7 +81,25 @@ export function OverviewPage() {
   const usage = usageQuery.data;
   const digest = digestQuery.data;
   const fc = forecastQuery.data;
+  const pref = prefQuery.data;
   const recentItems = invoicesQuery.data?.items ?? [];
+
+  const telegramConnected = Boolean(pref?.telegram_connected);
+  const firstBillReceived =
+    (ov?.total_invoices_processed ?? 0) > 0 || recentItems.length > 0;
+  const firstInvoiceApproved = (ov?.posted_invoices_count ?? 0) > 0;
+  const allMilestonesComplete =
+    telegramConnected && firstBillReceived && firstInvoiceApproved;
+  const latestBill = recentItems[0];
+
+  const handleDeferTelegram = () => {
+    setTelegramDeferred(true);
+    try {
+      window.localStorage.setItem("kiranaiq_v2_tg_deferred", "1");
+    } catch {
+      // Ignore storage errors
+    }
+  };
 
   const kpis: KpiMetricItem[] = [
     {
@@ -118,63 +151,159 @@ export function OverviewPage() {
 
       {overviewQuery.isLoading ? <KpiSkeletonStrip /> : <KpiStrip items={kpis} />}
 
-      {!onboardingDismissed && ov && ov.total_invoices_processed === 0 && (
-        <Card className="mt-5 border-[#14532D]/20 bg-[#F0FDF4]/50">
-          <CardHeader className="pb-2">
-            <div>
-              <CardTitle className="text-sm font-semibold text-slate-900">
-                Get Started with KiranaIQ
-              </CardTitle>
-              <CardDescription className="text-xs">
-                Complete these 3 steps to automate your wholesale bill tracking
-              </CardDescription>
-            </div>
-            <button
-              type="button"
-              aria-label="Dismiss onboarding guide"
-              onClick={() => {
-                setOnboardingDismissed(true);
-                try {
-                  window.localStorage.setItem("kiranaiq_v2_onboarding_dismissed", "1");
-                } catch {
-                  // Ignore storage errors
-                }
-              }}
-              className="rounded-md p-1 text-slate-400 hover:bg-white hover:text-slate-600"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </CardHeader>
-          <CardContent className="grid gap-3 text-xs sm:grid-cols-3">
-            <Link
-              to="/invoices"
-              className="rounded-lg border border-slate-200 bg-white p-3 transition-colors hover:border-[#14532D]/40"
-            >
-              <div className="font-semibold text-[#14532D]">1. Upload First Bill</div>
-              <p className="mt-0.5 text-slate-500">
-                Upload a photo or PDF wholesale invoice for AI line extraction.
-              </p>
-            </Link>
-            <Link
-              to="/settings"
-              className="rounded-lg border border-slate-200 bg-white p-3 transition-colors hover:border-[#14532D]/40"
-            >
-              <div className="font-semibold text-[#14532D]">2. Connect Telegram Bot</div>
-              <p className="mt-0.5 text-slate-500">
-                Link your Telegram once to send bills straight from your phone.
-              </p>
-            </Link>
-            <Link
-              to="/invoices"
-              className="rounded-lg border border-slate-200 bg-white p-3 transition-colors hover:border-[#14532D]/40"
-            >
-              <div className="font-semibold text-[#14532D]">3. Review &amp; Approve</div>
-              <p className="mt-0.5 text-slate-500">
-                Verify extracted quantities and totals to update your ledger.
-              </p>
-            </Link>
-          </CardContent>
-        </Card>
+      {!isSuperAdmin && !allMilestonesComplete && (
+        <div className="mt-5 space-y-4">
+          {!telegramConnected && (showTelegramWelcome || !telegramDeferred) && (
+            <TelegramOnboardingCard
+              pref={pref}
+              welcomeMode={showTelegramWelcome}
+              onDoLater={handleDeferTelegram}
+            />
+          )}
+
+          {firstBillReceived && !firstInvoiceApproved && latestBill && (
+            <Card className="border-emerald-200 bg-emerald-50/60">
+              <CardContent className="flex flex-wrap items-center justify-between gap-3 py-3.5">
+                <div className="flex items-start gap-3">
+                  <Sparkles className="mt-0.5 h-5 w-5 shrink-0 text-[#14532D]" />
+                  <div className="space-y-1 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-semibold text-slate-900">
+                        Your First Bill Has Arrived!
+                      </span>
+                      <InvoiceStatusBadge status={latestBill.status} />
+                    </div>
+                    <p className="text-slate-600">
+                      Invoice{" "}
+                      <span className="font-mono font-medium text-slate-900">
+                        {latestBill.invoice_uid}
+                      </span>
+                      {latestBill.supplier_name
+                        ? ` from ${latestBill.supplier_name}`
+                        : ""}{" "}
+                      is ready for human verification before ledger posting.
+                    </p>
+                  </div>
+                </div>
+                <Link
+                  to={`/invoices/${latestBill.id}/review`}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#14532D] px-3 text-xs font-medium text-white transition-colors hover:bg-[#114224]"
+                >
+                  Review Invoice
+                  <ArrowUpRight className="h-3.5 w-3.5" />
+                </Link>
+              </CardContent>
+            </Card>
+          )}
+
+          <Card>
+            <CardHeader className="pb-2">
+              <div>
+                <CardTitle className="text-sm font-semibold text-slate-900">
+                  Shop Setup Progress
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  {!telegramConnected
+                    ? "Connect Telegram once to send bills straight from your phone."
+                    : !firstBillReceived
+                      ? "Send your first purchase bill photo or PDF to @KiranaIQ_Omkulkarni_bot."
+                      : "Verify and approve your first invoice to post it to the Purchase Ledger."}
+                </CardDescription>
+              </div>
+              {!telegramConnected && telegramDeferred ? (
+                <Link
+                  to="/settings"
+                  className="inline-flex h-7 items-center gap-1 rounded-md bg-[#14532D] px-2.5 text-xs font-medium text-white hover:bg-[#114224]"
+                >
+                  Connect Telegram
+                </Link>
+              ) : !firstBillReceived ? (
+                <Link
+                  to="/invoices"
+                  className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  Upload Bill
+                </Link>
+              ) : (
+                <Link
+                  to={latestBill ? `/invoices/${latestBill.id}/review` : "/invoices"}
+                  className="inline-flex h-7 items-center gap-1 rounded-md bg-[#14532D] px-2.5 text-xs font-medium text-white hover:bg-[#114224]"
+                >
+                  Review Invoice
+                </Link>
+              )}
+            </CardHeader>
+            <CardContent className="grid grid-cols-2 gap-2.5 text-xs sm:grid-cols-4">
+              <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50/50 p-2.5">
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-[#14532D]" />
+                <div>
+                  <div className="font-semibold text-slate-900">Account Created</div>
+                  <div className="text-[11px] text-emerald-700">Completed</div>
+                </div>
+              </div>
+              <Link
+                to="/settings"
+                className={`flex items-center gap-2 rounded-lg border p-2.5 transition-colors ${
+                  telegramConnected
+                    ? "border-emerald-200 bg-emerald-50/50"
+                    : "border-slate-200 bg-white hover:border-[#14532D]/40"
+                }`}
+              >
+                {telegramConnected ? (
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-[#14532D]" />
+                ) : (
+                  <Clock className="h-4 w-4 shrink-0 text-amber-600" />
+                )}
+                <div>
+                  <div className="font-semibold text-slate-900">Telegram Setup</div>
+                  <div className="text-[11px] text-slate-500">
+                    {telegramConnected ? "Completed" : "Pending"}
+                  </div>
+                </div>
+              </Link>
+              <Link
+                to="/invoices"
+                className={`flex items-center gap-2 rounded-lg border p-2.5 transition-colors ${
+                  firstBillReceived
+                    ? "border-emerald-200 bg-emerald-50/50"
+                    : "border-slate-200 bg-white hover:border-[#14532D]/40"
+                }`}
+              >
+                {firstBillReceived ? (
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-[#14532D]" />
+                ) : (
+                  <Clock className="h-4 w-4 shrink-0 text-slate-400" />
+                )}
+                <div>
+                  <div className="font-semibold text-slate-900">First Bill</div>
+                  <div className="text-[11px] text-slate-500">
+                    {firstBillReceived ? "Received" : "Pending"}
+                  </div>
+                </div>
+              </Link>
+              <Link
+                to={latestBill ? `/invoices/${latestBill.id}/review` : "/invoices"}
+                className={`flex items-center gap-2 rounded-lg border p-2.5 transition-colors ${
+                  firstInvoiceApproved
+                    ? "border-emerald-200 bg-emerald-50/50"
+                    : "border-slate-200 bg-white hover:border-[#14532D]/40"
+                }`}
+              >
+                {firstInvoiceApproved ? (
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-[#14532D]" />
+                ) : (
+                  <Clock className="h-4 w-4 shrink-0 text-slate-400" />
+                )}
+                <div>
+                  <div className="font-semibold text-slate-900">First Approval</div>
+                  <div className="text-[11px] text-slate-500">
+                    {firstInvoiceApproved ? "Completed" : "Pending"}
+                  </div>
+                </div>
+              </Link>
+            </CardContent>
+          </Card>
+        </div>
       )}
 
       {fc && fc.historical_spend_paise > 0 && (

@@ -323,14 +323,21 @@ describe("Phase 5 Alerts & Settings Notifications UI", () => {
     render(<App />);
     const user = userEvent.setup();
 
+    const openSpy = vi.spyOn(window, "open").mockImplementation(() => null);
+
     await waitFor(() => {
-      expect(screen.getByText("Telegram Bot Connection")).toBeInTheDocument();
+      expect(screen.getByText("Connect Your Telegram")).toBeInTheDocument();
       expect(screen.getByText(/@ramesh_kirana/)).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole("button", { name: "Relink Telegram" }));
     await waitFor(() => {
       expect(screen.getByText("/start KRIQ_testtoken123")).toBeInTheDocument();
+      expect(openSpy).toHaveBeenCalledWith(
+        "https://t.me/KiranaIQMockBot?start=KRIQ_testtoken123",
+        "_blank",
+        "noopener,noreferrer",
+      );
     });
 
     await user.click(screen.getByRole("button", { name: "Send Test Notification" }));
