@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
 export function LoginPage() {
-  const { needsSetup, authenticated, allowSelfRegistration, refreshStatus } = useAuth();
+  const { loading, statusError, needsSetup, authenticated, allowSelfRegistration, user, refreshStatus } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const registeredMessage =
@@ -22,8 +22,19 @@ export function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  if (needsSetup) return <Navigate to="/setup" replace />;
-  if (authenticated) return <Navigate to="/" replace />;
+  if (loading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background text-sm text-muted-foreground">
+        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+        Checking session...
+      </div>
+    );
+  }
+
+  if (authenticated) {
+    const target = (user?.role ?? "").toUpperCase() === "SUPER_ADMIN" ? "/super-admin" : "/";
+    return <Navigate to={target} replace />;
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -53,6 +64,22 @@ export function LoginPage() {
           Sign in to KiranaIQ to manage your store procurement.
         </p>
       </div>
+
+      {statusError && (
+        <div
+          role="alert"
+          className="mb-4 flex items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-900"
+        >
+          <span>{statusError}</span>
+          <button
+            type="button"
+            onClick={() => void refreshStatus()}
+            className="shrink-0 font-semibold text-amber-950 underline"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       {registeredMessage && (
         <div
@@ -133,13 +160,22 @@ export function LoginPage() {
         </Button>
       </form>
 
-      {allowSelfRegistration && (
+      {needsSetup ? (
         <p className="mt-6 border-t border-slate-100 pt-5 text-center text-xs text-slate-500">
-          Don&apos;t have an account?{" "}
-          <Link to="/register" className="font-semibold text-[#14532D] hover:underline">
-            Create Account
+          First time here?{" "}
+          <Link to="/setup" className="font-semibold text-[#14532D] hover:underline">
+            Create Admin Account
           </Link>
         </p>
+      ) : (
+        allowSelfRegistration && (
+          <p className="mt-6 border-t border-slate-100 pt-5 text-center text-xs text-slate-500">
+            Don&apos;t have an account?{" "}
+            <Link to="/register" className="font-semibold text-[#14532D] hover:underline">
+              Create Account
+            </Link>
+          </p>
+        )
       )}
     </AuthLayout>
   );

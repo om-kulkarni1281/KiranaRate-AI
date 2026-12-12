@@ -72,8 +72,30 @@ const queryClient = new QueryClient({
   },
 });
 
+function AuthStatusFallback({
+  message,
+  onRetry,
+}: {
+  message: string;
+  onRetry: () => void;
+}) {
+  return (
+    <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-background p-6 text-center">
+      <p className="text-sm font-medium text-foreground">Unable to connect to KiranaIQ</p>
+      <p className="max-w-md text-xs text-muted-foreground">{message}</p>
+      <button
+        type="button"
+        onClick={onRetry}
+        className="rounded-md bg-[#14532D] px-4 py-2 text-xs font-medium text-white hover:bg-[#114224]"
+      >
+        Retry
+      </button>
+    </div>
+  );
+}
+
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
-  const { loading, needsSetup, authenticated, user } = useAuth();
+  const { loading, statusError, needsSetup, authenticated, user, refreshStatus } = useAuth();
 
   if (loading) {
     return (
@@ -81,6 +103,9 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
         Loading workspace...
       </div>
     );
+  }
+  if (statusError && !authenticated) {
+    return <AuthStatusFallback message={statusError} onRetry={() => void refreshStatus()} />;
   }
   if (needsSetup) return <Navigate to="/setup" replace />;
   if (!authenticated) return <Navigate to="/login" replace />;
@@ -91,7 +116,7 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 }
 
 function SuperAdminRoute({ children }: { children: React.ReactNode }) {
-  const { loading, needsSetup, authenticated, user } = useAuth();
+  const { loading, statusError, needsSetup, authenticated, user, refreshStatus } = useAuth();
 
   if (loading) {
     return (
@@ -99,6 +124,9 @@ function SuperAdminRoute({ children }: { children: React.ReactNode }) {
         Loading admin console...
       </div>
     );
+  }
+  if (statusError && !authenticated) {
+    return <AuthStatusFallback message={statusError} onRetry={() => void refreshStatus()} />;
   }
   if (needsSetup) return <Navigate to="/setup" replace />;
   if (!authenticated) return <Navigate to="/login" replace />;

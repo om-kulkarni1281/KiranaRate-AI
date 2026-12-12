@@ -248,4 +248,70 @@ describe("Phase 1 Authentication & Routing into Production Shell", () => {
       expect(screen.getByRole("alert")).toHaveTextContent("Invalid username/email or password.");
     });
   });
+
+  it("allows navigating between Create Admin Account and Sign In when needs_setup is true and preserves /setup on refresh", async () => {
+    window.history.pushState({}, "", "/setup");
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          needs_setup: true,
+          authenticated: false,
+          user: null,
+          csrf_token: "csrf-setup",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+
+    render(<App />);
+    const user = userEvent.setup();
+
+    await waitFor(() => {
+      expect(screen.getByText("Create Admin Account")).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Sign In" })).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("link", { name: "Sign In" }));
+    await waitFor(() => {
+      expect(screen.getByText("Welcome back")).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Create Admin Account" })).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("link", { name: "Create Admin Account" }));
+    await waitFor(() => {
+      expect(screen.getByText("Create Admin Account")).toBeInTheDocument();
+    });
+  });
+
+  it("redirects /setup to Sign In when an admin/account already exists", async () => {
+    window.history.pushState({}, "", "/setup");
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          needs_setup: false,
+          authenticated: false,
+          user: null,
+          csrf_token: "csrf-existing",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Welcome back")).toBeInTheDocument();
+    });
+  });
+
+  it("shows retry fallback when /auth/status fails", async () => {
+    vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(new Error("Service unavailable"));
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Unable to connect to KiranaIQ")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    });
+  });
 });
