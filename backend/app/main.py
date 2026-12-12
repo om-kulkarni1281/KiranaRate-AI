@@ -39,6 +39,8 @@ from app.services.scan_worker import recover_interrupted_scans
 from app.services.telegram_linking import process_telegram_updates_once
 
 logger = logging.getLogger(__name__)
+if logging.getLogger("app").level == logging.NOTSET:
+    logging.getLogger("app").setLevel(logging.INFO)
 
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):

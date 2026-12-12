@@ -290,3 +290,119 @@ def test_otp_attempt_limit_expired_cooldown_and_delivery_failures(tmp_path: Path
             json={"email": "unknown@kiranaiq.in"},
         )
         assert unconf_res.status_code == 503
+
+
+def test_smtp_email_provider_starttls_ssl_refused_and_safe_logging(monkeypatch, caplog) -> None:
+    import logging
+    import smtplib
+
+    from app.services.email_service import EmailDeliveryError, SmtpEmailProvider
+
+    events: list[tuple[str, object]] = []
+
+    class _FakeSmtp:
+        def __init__(self, host: str, port: int, timeout: int = 15, context=None) -> None:
+            events.append(("init", (host, port, timeout, context is not None)))
+            self.refused: dict[str, tuple[int, bytes]] = {}
+            self.fail_auth = False
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+        def ehlo(self) -> None:
+            events.append(("ehlo", None))
+
+        def starttls(self, context=None) -> None:
+            events.append(("starttls", context is not None))
+
+        def login(self, user: str, password: str) -> None:
+            if self.fail_auth:
+                raise smtplib.SMTPAuthenticationError(535, b"5.7.8 Authentication failed")
+            events.append(("login", (user, password)))
+
+        def send_message(self, msg):
+            events.append(("send", (msg["From"], msg["To"], msg["Subject"])))
+            return self.refused
+
+    monkeypatch.setattr(smtplib, "SMTP", _FakeSmtp)
+    monkeypatch.setattr(smtplib, "SMTP_SSL", _FakeSmtp)
+
+    cfg = Settings(
+        app_env="test",
+        smtp_host=" smtp.gmail.com ",
+        smtp_port=587,
+        smtp_username=" sender@gmail.com ",
+        smtp_password=" app-pass-secret ",
+        smtp_from_email="",
+        smtp_use_tls=True,
+    )
+    provider = SmtpEmailProvider(cfg)
+    assert provider.is_configured() is True
+
+    email_logger = logging.getLogger("app.services.email_service")
+    email_logger.disabled = False
+    logging.getLogger("app").disabled = False
+    with caplog.at_level(logging.INFO, logger="app.services.email_service"):
+        provider.send_password_reset_otp(
+            to_email="owner@kiranaiq.in",
+            recipient_name="Om",
+            otp_code="654321",
+            ttl_minutes=10,
+        )
+
+    assert ("starttls", True) in events
+    assert ("login", ("sender@gmail.com", "app-pass-secret")) in events
+    assert any(k == "send" and v[1] == "owner@kiranaiq.in" for k, v in events)
+    assert "654321" not in caplog.text
+    assert "app-pass-secret" not in caplog.text
+    assert "SMTP password reset OTP email sent successfully" in caplog.text
+
+    # Refused recipient raises EmailDeliveryError
+    class _RefusingSmtp(_FakeSmtp):
+        def send_message(self, msg):
+            return {"owner@kiranaiq.in": (550, b"5.1.1 User unknown")}
+
+    monkeypatch.setattr(smtplib, "SMTP_SSL", _RefusingSmtp)
+    ssl_cfg = Settings(
+        app_env="test",
+        smtp_host="smtp.gmail.com",
+        smtp_port=465,
+        smtp_username="sender@gmail.com",
+        smtp_password="app-pass-secret",
+        smtp_from_email="sender@gmail.com",
+        smtp_use_tls=True,
+    )
+    ssl_provider = SmtpEmailProvider(ssl_cfg)
+    try:
+        ssl_provider.send_password_reset_otp(
+            to_email="owner@kiranaiq.in",
+            recipient_name="Om",
+            otp_code="654321",
+            ttl_minutes=10,
+        )
+        raise AssertionError("Expected EmailDeliveryError for refused recipient")
+    except EmailDeliveryError:
+        pass
+
+    # Authentication error raises EmailDeliveryError without exposing password
+    class _BadAuthSmtp(_FakeSmtp):
+        def login(self, user: str, password: str) -> None:
+            raise smtplib.SMTPAuthenticationError(535, b"5.7.8 Bad credentials")
+
+    monkeypatch.setattr(smtplib, "SMTP", _BadAuthSmtp)
+    caplog.clear()
+    try:
+        provider.send_password_reset_otp(
+            to_email="owner@kiranaiq.in",
+            recipient_name="Om",
+            otp_code="654321",
+            ttl_minutes=10,
+        )
+        raise AssertionError("Expected EmailDeliveryError for SMTP auth failure")
+    except EmailDeliveryError as exc:
+        assert "authentication failed" in str(exc).lower()
+    assert "app-pass-secret" not in caplog.text
+    assert "654321" not in caplog.text

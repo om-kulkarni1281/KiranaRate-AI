@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import HTTPException, Request, status
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
@@ -130,9 +130,17 @@ def request_password_reset_otp(
     now = _utc_now()
 
     user = db.scalar(
-        select(User).where(User.email == email, User.is_active.is_(True))
+        select(User).where(
+            func.lower(func.trim(User.email)) == email,
+            User.is_active.is_(True),
+        )
     )
     if user is None:
+        email_hash = hashlib.sha256(email.encode("utf-8")).hexdigest()[:12]
+        logger.info(
+            "Password reset requested for unregistered or inactive email (hash=%s); no OTP sent.",
+            email_hash,
+        )
         return cooldown_seconds
 
     latest = db.scalar(
@@ -149,8 +157,14 @@ def request_password_reset_otp(
     if latest is not None:
         elapsed = (now - _as_utc(latest.created_at)).total_seconds()
         if elapsed < cooldown_seconds:
+            remaining = max(1, int(cooldown_seconds - elapsed))
+            logger.info(
+                "Password reset OTP skipped due to resend cooldown (user_id=%s remaining=%ss).",
+                user.id,
+                remaining,
+            )
             # Enforce cooldown silently so unknown vs registered emails remain indistinguishable
-            return max(1, int(cooldown_seconds - elapsed))
+            return remaining
 
     # Invalidate any earlier active OTPs for this user and purpose
     db.execute(

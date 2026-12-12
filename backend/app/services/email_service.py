@@ -39,6 +39,15 @@ class EmailProvider(Protocol):
         ...
 
 
+def _mask_email(email: str) -> str:
+    clean = (email or "").strip()
+    if "@" not in clean:
+        return "***"
+    local, domain = clean.split("@", 1)
+    prefix = local[:2] if len(local) > 2 else local[:1]
+    return f"{prefix}***@{domain}"
+
+
 class SmtpEmailProvider:
     """SMTP email provider supporting STARTTLS (587) and implicit SSL (465)."""
 
@@ -46,8 +55,11 @@ class SmtpEmailProvider:
         self._host = cfg.smtp_host.strip()
         self._port = int(cfg.smtp_port)
         self._username = cfg.smtp_username.strip()
-        self._password = cfg.smtp_password
-        self._from_email = cfg.smtp_from_email.strip()
+        self._password = (cfg.smtp_password or "").strip()
+        raw_from = cfg.smtp_from_email.strip()
+        if not raw_from and "@" in self._username:
+            raw_from = self._username
+        self._from_email = raw_from
         self._use_tls = bool(cfg.smtp_use_tls)
 
     def is_configured(self) -> bool:
@@ -62,6 +74,12 @@ class SmtpEmailProvider:
         ttl_minutes: int,
     ) -> None:
         if not self.is_configured():
+            logger.error(
+                "SMTP configuration incomplete (host_set=%s, from_set=%s, port=%s)",
+                bool(self._host),
+                bool(self._from_email),
+                self._port,
+            )
             raise EmailConfigurationError(
                 "SMTP email delivery is not configured (SMTP_HOST and SMTP_FROM_EMAIL are required)."
             )
@@ -124,23 +142,69 @@ class SmtpEmailProvider:
         )
 
         context = ssl.create_default_context()
+        mode = "SSL" if self._port == 465 else ("STARTTLS" if self._use_tls else "PLAIN")
+        masked_to = _mask_email(to_email)
+        logger.info(
+            "SMTP connecting: host=%s port=%s mode=%s to=%s auth_configured=%s",
+            self._host,
+            self._port,
+            mode,
+            masked_to,
+            bool(self._username and self._password),
+        )
         try:
             if self._port == 465:
                 with smtplib.SMTP_SSL(self._host, self._port, timeout=15, context=context) as server:
+                    server.ehlo()
                     if self._username and self._password:
                         server.login(self._username, self._password)
-                    server.send_message(msg)
+                        logger.info("SMTP authentication succeeded (mode=%s)", mode)
+                    refused = server.send_message(msg)
             else:
                 with smtplib.SMTP(self._host, self._port, timeout=15) as server:
                     server.ehlo()
                     if self._use_tls:
                         server.starttls(context=context)
                         server.ehlo()
+                        logger.info("SMTP STARTTLS handshake succeeded")
                     if self._username and self._password:
                         server.login(self._username, self._password)
-                    server.send_message(msg)
+                        logger.info("SMTP authentication succeeded (mode=%s)", mode)
+                    refused = server.send_message(msg)
+            if refused:
+                logger.error(
+                    "SMTP server refused recipient(s) for to=%s (refused_count=%d)",
+                    masked_to,
+                    len(refused),
+                )
+                raise EmailDeliveryError("Recipient was rejected by the SMTP server.")
+            logger.info("SMTP password reset OTP email sent successfully to=%s", masked_to)
+        except EmailDeliveryError:
+            raise
+        except smtplib.SMTPAuthenticationError as exc:
+            logger.error(
+                "SMTP authentication failed (host=%s port=%s code=%s)",
+                self._host,
+                self._port,
+                getattr(exc, "smtp_code", None),
+            )
+            raise EmailDeliveryError("SMTP authentication failed. Check SMTP_USERNAME and SMTP_PASSWORD.") from exc
+        except smtplib.SMTPResponseException as exc:
+            logger.error(
+                "SMTP server rejected message (host=%s port=%s type=%s code=%s)",
+                self._host,
+                self._port,
+                type(exc).__name__,
+                getattr(exc, "smtp_code", None),
+            )
+            raise EmailDeliveryError("Unable to send verification email at this time.") from exc
         except Exception as exc:
-            logger.error("SMTP password reset delivery failed: %s", type(exc).__name__)
+            logger.error(
+                "SMTP password reset delivery failed (host=%s port=%s type=%s)",
+                self._host,
+                self._port,
+                type(exc).__name__,
+            )
             raise EmailDeliveryError("Unable to send verification email at this time.") from exc
 
 
