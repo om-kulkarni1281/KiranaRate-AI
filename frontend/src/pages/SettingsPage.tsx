@@ -13,7 +13,6 @@ import {
   Unlink,
 } from "lucide-react";
 import { useAuth } from "@/app/AuthContext";
-import { useI18n, type AppLanguage } from "@/lib/i18n";
 import { ApiError, authApi, notificationsApi } from "@/lib/api";
 import { formatShortDate, inputToPaise, paiseToInput } from "@/lib/format";
 import type { NotificationFrequency, TelegramLinkTokenResponse } from "@/types/notifications";
@@ -27,7 +26,6 @@ import { TelegramOnboardingCard } from "@/components/telegram/TelegramOnboarding
 
 export function SettingsPage() {
   const { user, logout, refreshStatus } = useAuth();
-  const { lang, setLang } = useI18n();
   const toast = useToast();
   const queryClient = useQueryClient();
 
@@ -269,31 +267,6 @@ export function SettingsPage() {
                 <dt className="text-xs text-slate-500">Session Protection</dt>
                 <dd className="mt-0.5 text-xs text-slate-700">HTTP-Only Cookie + CSRF</dd>
               </div>
-              <div className="sm:col-span-2 pt-1">
-                <dt className="text-xs text-slate-500 mb-1.5">Display Language</dt>
-                <dd className="flex flex-wrap gap-1.5">
-                  {(
-                    [
-                      ["en", "English"],
-                      ["hi", "हिंदी"],
-                      ["mr", "मराठी"],
-                    ] as Array<[AppLanguage, string]>
-                  ).map(([code, label]) => (
-                    <button
-                      key={code}
-                      type="button"
-                      onClick={() => setLang(code)}
-                      className={`rounded-md border px-2.5 py-1 text-xs font-medium ${
-                        lang === code
-                          ? "border-[#14532D]/40 bg-[#F0FDF4] text-[#14532D]"
-                          : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </dd>
-              </div>
             </dl>
 
             <div className="space-y-2 border-t border-slate-100 pt-4">
@@ -422,136 +395,136 @@ export function SettingsPage() {
       {/* Phase 5: Telegram Bot Connection & Notification Preferences */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         {isSuperAdmin ? (
-        <Card>
-          <CardHeader>
-            <div className="flex items-center gap-2">
-              <Link2 className="h-4 w-4 text-[#14532D]" />
-              <div>
-                <CardTitle>Telegram Bot Connection</CardTitle>
-                <CardDescription>
-                  Platform Admin accounts do not use store-level Telegram invoice linking
-                </CardDescription>
+          <Card>
+            <CardHeader>
+              <div className="flex items-center gap-2">
+                <Link2 className="h-4 w-4 text-[#14532D]" />
+                <div>
+                  <CardTitle>Telegram Bot Connection</CardTitle>
+                  <CardDescription>
+                    Platform Admin accounts do not use store-level Telegram invoice linking
+                  </CardDescription>
+                </div>
               </div>
-            </div>
-            {pref && (
-              <StatusBadge tone={pref.telegram_connected ? "success" : "neutral"} withDot>
-                {pref.telegram_connected ? "CONNECTED" : "NOT LINKED"}
-              </StatusBadge>
-            )}
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {pref && (
-              <dl className="grid grid-cols-2 gap-3 text-xs">
-                <div>
-                  <dt className="text-slate-500">Linked Chat</dt>
-                  <dd className="mt-0.5 font-mono font-medium text-slate-900">
-                    {pref.telegram_connected
-                      ? `${pref.telegram_username ? `@${pref.telegram_username} ` : ""}(${pref.telegram_chat_masked})`
-                      : "None"}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-slate-500">Bot Handle</dt>
-                  <dd className="mt-0.5 font-mono font-medium text-slate-900">
-                    {pref.bot_username ? `@${pref.bot_username}` : "Configured via .env"}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-slate-500">Bot Token Status</dt>
-                  <dd className="mt-0.5 font-medium text-slate-700">
-                    {pref.bot_token_configured ? "Configured (hidden)" : "Not set (mock mode)"}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-slate-500">Webhook Secret</dt>
-                  <dd className="mt-0.5 font-medium text-slate-700">
-                    {pref.webhook_secret_configured ? "Configured (hidden)" : "Not set"}
-                  </dd>
-                </div>
-              </dl>
-            )}
-
-            {issuedToken && (
-              <div className="rounded-lg border border-emerald-200 bg-emerald-50/50 p-3 text-xs">
-                <p className="font-medium text-[#14532D]">
-                  Send this single-use verification command to{" "}
-                  {issuedToken.bot_username ? `@${issuedToken.bot_username}` : "your Telegram bot"}:
-                </p>
-                <div className="mt-2 flex items-center justify-between gap-2 rounded border border-emerald-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900">
-                  <span className="truncate">{issuedToken.start_command}</span>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => void copyCommand(issuedToken.start_command)}
-                  >
-                    <Copy className="h-3.5 w-3.5" />
-                    Copy
-                  </Button>
-                </div>
-                <p className="mt-1.5 text-[11px] text-slate-500">
-                  Expires at {new Date(issuedToken.expires_at).toLocaleTimeString("en-IN")}.
-                </p>
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4">
-              {isSuperAdmin ? (
-                <p className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
-                  Super Admin accounts do not require store-level Telegram invoice linking. Store Owners connect their own Telegram accounts in Shop Settings, while platform operational alerts are configured in Super Admin Settings.
-                </p>
-              ) : (
-                <Button
-                  type="button"
-                  variant="primary"
-                  size="sm"
-                  disabled={issueTokenMut.isPending}
-                  onClick={() => issueTokenMut.mutate()}
-                >
-                  <Link2 className="h-3.5 w-3.5" />
-                  {pref?.telegram_connected ? "Relink Telegram" : "Connect Telegram"}
-                </Button>
+              {pref && (
+                <StatusBadge tone={pref.telegram_connected ? "success" : "neutral"} withDot>
+                  {pref.telegram_connected ? "CONNECTED" : "NOT LINKED"}
+                </StatusBadge>
+              )}
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {pref && (
+                <dl className="grid grid-cols-2 gap-3 text-xs">
+                  <div>
+                    <dt className="text-slate-500">Linked Chat</dt>
+                    <dd className="mt-0.5 font-mono font-medium text-slate-900">
+                      {pref.telegram_connected
+                        ? `${pref.telegram_username ? `@${pref.telegram_username} ` : ""}(${pref.telegram_chat_masked})`
+                        : "None"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-slate-500">Bot Handle</dt>
+                    <dd className="mt-0.5 font-mono font-medium text-slate-900">
+                      {pref.bot_username ? `@${pref.bot_username}` : "Configured via .env"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-slate-500">Bot Token Status</dt>
+                    <dd className="mt-0.5 font-medium text-slate-700">
+                      {pref.bot_token_configured ? "Configured (hidden)" : "Not set (mock mode)"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-slate-500">Webhook Secret</dt>
+                    <dd className="mt-0.5 font-medium text-slate-700">
+                      {pref.webhook_secret_configured ? "Configured (hidden)" : "Not set"}
+                    </dd>
+                  </div>
+                </dl>
               )}
 
-              {!isSuperAdmin && issuedToken && (
+              {issuedToken && (
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50/50 p-3 text-xs">
+                  <p className="font-medium text-[#14532D]">
+                    Send this single-use verification command to{" "}
+                    {issuedToken.bot_username ? `@${issuedToken.bot_username}` : "your Telegram bot"}:
+                  </p>
+                  <div className="mt-2 flex items-center justify-between gap-2 rounded border border-emerald-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900">
+                    <span className="truncate">{issuedToken.start_command}</span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => void copyCommand(issuedToken.start_command)}
+                    >
+                      <Copy className="h-3.5 w-3.5" />
+                      Copy
+                    </Button>
+                  </div>
+                  <p className="mt-1.5 text-[11px] text-slate-500">
+                    Expires at {new Date(issuedToken.expires_at).toLocaleTimeString("en-IN")}.
+                  </p>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4">
+                {isSuperAdmin ? (
+                  <p className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+                    Super Admin accounts do not require store-level Telegram invoice linking. Store Owners connect their own Telegram accounts in Shop Settings, while platform operational alerts are configured in Super Admin Settings.
+                  </p>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    disabled={issueTokenMut.isPending}
+                    onClick={() => issueTokenMut.mutate()}
+                  >
+                    <Link2 className="h-3.5 w-3.5" />
+                    {pref?.telegram_connected ? "Relink Telegram" : "Connect Telegram"}
+                  </Button>
+                )}
+
+                {!isSuperAdmin && issuedToken && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={verifyUpdatesMut.isPending}
+                    onClick={() => verifyUpdatesMut.mutate()}
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    Verify Bot Updates
+                  </Button>
+                )}
+
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
-                  disabled={verifyUpdatesMut.isPending}
-                  onClick={() => verifyUpdatesMut.mutate()}
+                  disabled={testMut.isPending || !pref?.telegram_connected}
+                  onClick={() => testMut.mutate()}
                 >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                  Verify Bot Updates
+                  <Send className="h-3.5 w-3.5" />
+                  Send Test Notification
                 </Button>
-              )}
 
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={testMut.isPending || !pref?.telegram_connected}
-                onClick={() => testMut.mutate()}
-              >
-                <Send className="h-3.5 w-3.5" />
-                Send Test Notification
-              </Button>
-
-              {pref?.telegram_connected && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  disabled={unlinkMut.isPending}
-                  onClick={() => unlinkMut.mutate()}
-                >
-                  <Unlink className="h-3.5 w-3.5" />
-                  Disconnect
-                </Button>
-              )}
-            </div>
-          </CardContent>
-        </Card>
+                {pref?.telegram_connected && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={unlinkMut.isPending}
+                    onClick={() => unlinkMut.mutate()}
+                  >
+                    <Unlink className="h-3.5 w-3.5" />
+                    Disconnect
+                  </Button>
+                )}
+              </div>
+            </CardContent>
+          </Card>
         ) : (
           <TelegramOnboardingCard pref={pref} />
         )}
@@ -649,11 +622,10 @@ export function SettingsPage() {
                       key={cat}
                       type="button"
                       onClick={() => toggleCategory(cat)}
-                      className={`rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors ${
-                        selected
+                      className={`rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors ${selected
                           ? "border-[#14532D] bg-[#14532D] text-white"
                           : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
-                      }`}
+                        }`}
                     >
                       {cat}
                     </button>

@@ -20,7 +20,6 @@ import {
   X,
 } from "lucide-react";
 import { useAuth } from "@/app/AuthContext";
-import { useI18n } from "@/lib/i18n";
 import { ChangePasswordModal } from "@/components/auth/ChangePasswordModal";
 import { FirstLoginTelegramModal } from "@/components/telegram/FirstLoginTelegramModal";
 import { authApi, notificationsApi } from "@/lib/api";
@@ -59,7 +58,6 @@ function getInitialCollapsedState(): boolean {
 
 export function AppShell() {
   const { user, logout, impersonating, impersonatedStoreName, refreshStatus } = useAuth();
-  const { t } = useI18n();
   const location = useLocation();
   const navigate = useNavigate();
   const [collapsed, setCollapsed] = useState<boolean>(getInitialCollapsedState);
@@ -175,13 +173,13 @@ export function AppShell() {
               active ? "text-[#14532D]" : "text-slate-500 group-hover:text-slate-700",
             )}
           />
-          {!isCompact && <span className="truncate">{t(item.labelKey, item.label)}</span>}
+          {!isCompact && <span className="truncate">{item.label}</span>}
           {isCompact && (
             <span
               role="tooltip"
               className="pointer-events-none absolute left-full z-40 ml-2.5 hidden whitespace-nowrap rounded-md bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-white shadow-md group-hover:block"
             >
-              {t(item.labelKey, item.label)}
+              {item.label}
             </span>
           )}
         </Link>
