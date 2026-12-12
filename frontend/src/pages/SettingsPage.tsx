@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Bell,
-  CheckCircle2,
   Copy,
   Link2,
   LogOut,
@@ -23,11 +22,13 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { PageHeader } from "@/components/ui/page-header";
+import { useToast } from "@/components/ui/toast";
 import { TelegramOnboardingCard } from "@/components/telegram/TelegramOnboardingCard";
 
 export function SettingsPage() {
   const { user, logout, refreshStatus } = useAuth();
   const { lang, setLang } = useI18n();
+  const toast = useToast();
   const queryClient = useQueryClient();
 
   const isOwnerOrAdmin = (user?.role ?? "ADMIN").toUpperCase() !== "STAFF";
@@ -58,13 +59,10 @@ export function SettingsPage() {
       setStaffEmail("");
       setStaffPassword("");
       void queryClient.invalidateQueries({ queryKey: ["staff-members"] });
-      setFeedback({ tone: "ok", text: "Staff account created with draft-review & upload permissions." });
+      toast.success("Staff account created with draft-review & upload permissions.");
     },
     onError: (err) => {
-      setFeedback({
-        tone: "err",
-        text: err instanceof ApiError ? err.message : "Failed to create staff account.",
-      });
+      toast.error(err instanceof ApiError ? err.message : "Failed to create staff account.");
     },
   });
 
@@ -107,7 +105,6 @@ export function SettingsPage() {
   const [confirmNewPassword, setConfirmNewPassword] = useState("");
 
   const [issuedToken, setIssuedToken] = useState<TelegramLinkTokenResponse | null>(null);
-  const [feedback, setFeedback] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
 
   useEffect(() => {
     const p = prefQuery.data;
@@ -139,14 +136,11 @@ export function SettingsPage() {
       });
     },
     onSuccess: () => {
-      setFeedback({ tone: "ok", text: "Notification preferences saved." });
+      toast.success("Notification preferences saved.");
       void queryClient.invalidateQueries({ queryKey: ["notification-preferences"] });
     },
     onError: (err) => {
-      setFeedback({
-        tone: "err",
-        text: err instanceof ApiError ? err.message : "Could not save notification preferences.",
-      });
+      toast.error(err instanceof ApiError ? err.message : "Could not save notification preferences.");
     },
   });
 
@@ -154,33 +148,26 @@ export function SettingsPage() {
     mutationFn: notificationsApi.generateTelegramLinkToken,
     onSuccess: (tok) => {
       setIssuedToken(tok);
-      setFeedback({
-        tone: "ok",
-        text: "Verification token generated. Send the /start command to your Telegram bot before expiry.",
-      });
+      toast.success("Verification token generated. Send the /start command to your Telegram bot before expiry.");
     },
     onError: (err) => {
-      setFeedback({
-        tone: "err",
-        text: err instanceof ApiError ? err.message : "Could not generate linking token.",
-      });
+      toast.error(err instanceof ApiError ? err.message : "Could not generate linking token.");
     },
   });
 
   const verifyUpdatesMut = useMutation({
     mutationFn: notificationsApi.verifyTelegramUpdates,
     onSuccess: (res) => {
-      setFeedback({ tone: res.linked ? "ok" : "err", text: res.message });
       if (res.linked) {
+        toast.success(res.message);
         setIssuedToken(null);
+      } else {
+        toast.info(res.message);
       }
       void queryClient.invalidateQueries({ queryKey: ["notification-preferences"] });
     },
     onError: (err) => {
-      setFeedback({
-        tone: "err",
-        text: err instanceof ApiError ? err.message : "Failed checking bot updates.",
-      });
+      toast.error(err instanceof ApiError ? err.message : "Failed checking bot updates.");
     },
   });
 
@@ -188,31 +175,26 @@ export function SettingsPage() {
     mutationFn: notificationsApi.unlinkTelegram,
     onSuccess: () => {
       setIssuedToken(null);
-      setFeedback({ tone: "ok", text: "Telegram account disconnected." });
+      toast.success("Telegram account disconnected.");
       void queryClient.invalidateQueries({ queryKey: ["notification-preferences"] });
     },
     onError: (err) => {
-      setFeedback({
-        tone: "err",
-        text: err instanceof ApiError ? err.message : "Failed to disconnect Telegram.",
-      });
+      toast.error(err instanceof ApiError ? err.message : "Failed to disconnect Telegram.");
     },
   });
 
   const testMut = useMutation({
     mutationFn: notificationsApi.sendTest,
     onSuccess: (res) => {
-      setFeedback({
-        tone: res.delivered ? "ok" : "err",
-        text: res.message,
-      });
+      if (res.delivered) {
+        toast.success(res.message);
+      } else {
+        toast.error(res.message);
+      }
       void queryClient.invalidateQueries({ queryKey: ["notification-logs"] });
     },
     onError: (err) => {
-      setFeedback({
-        tone: "err",
-        text: err instanceof ApiError ? err.message : "Test notification failed.",
-      });
+      toast.error(err instanceof ApiError ? err.message : "Test notification failed.");
     },
   });
 
@@ -241,33 +223,15 @@ export function SettingsPage() {
   async function copyCommand(cmd: string) {
     try {
       await navigator.clipboard.writeText(cmd);
-      setFeedback({ tone: "ok", text: "Copied Telegram command to clipboard." });
+      toast.success("Copied Telegram command to clipboard.");
     } catch {
-      setFeedback({ tone: "err", text: "Clipboard copy unavailable; copy the command manually." });
+      toast.error("Clipboard copy unavailable; copy the command manually.");
     }
   }
 
   return (
     <div className="space-y-6">
       <PageHeader title="Settings" />
-
-      {feedback && (
-        <div
-          className={`flex items-center justify-between rounded-lg border px-4 py-2.5 text-xs ${
-            feedback.tone === "ok"
-              ? "border-emerald-200 bg-emerald-50/70 text-[#14532D]"
-              : "border-rose-200 bg-rose-50/70 text-rose-800"
-          }`}
-        >
-          <span className="flex items-center gap-1.5 font-medium">
-            <CheckCircle2 className="h-3.5 w-3.5" />
-            {feedback.text}
-          </span>
-          <button type="button" onClick={() => setFeedback(null)} className="opacity-70 hover:opacity-100">
-            Dismiss
-          </button>
-        </div>
-      )}
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <Card>
@@ -370,15 +334,9 @@ export function SettingsPage() {
                       setCurrentPassword("");
                       setNewPassword("");
                       setConfirmNewPassword("");
-                      setFeedback({
-                        tone: "ok",
-                        text: "Password updated and all other active sessions signed out.",
-                      });
+                      toast.success("Password updated and all other active sessions signed out.");
                     } catch (err) {
-                      setFeedback({
-                        tone: "err",
-                        text: err instanceof ApiError ? err.message : "Failed to change password.",
-                      });
+                      toast.error(err instanceof ApiError ? err.message : "Failed to change password.");
                     }
                   }}
                 >
@@ -396,10 +354,7 @@ export function SettingsPage() {
                       await authApi.logoutAll();
                       await refreshStatus();
                     } catch (err) {
-                      setFeedback({
-                        tone: "err",
-                        text: err instanceof ApiError ? err.message : "Failed to revoke all sessions.",
-                      });
+                      toast.error(err instanceof ApiError ? err.message : "Failed to revoke all sessions.");
                     }
                   }}
                 >

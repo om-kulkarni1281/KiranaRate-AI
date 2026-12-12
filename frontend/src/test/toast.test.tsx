@@ -58,6 +58,8 @@ describe("ToastProvider & ToastViewport", () => {
     fireEvent.click(screen.getByText("Trigger Success"));
     expect(screen.getByText("Draft saved.")).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveClass("bg-[#F0FDF4]");
+    expect(screen.getByLabelText("Notifications")).toHaveClass("fixed", "inset-0", "z-[100]", "items-center", "justify-center");
+    expect(screen.getByRole("button", { name: "OK" })).toBeInTheDocument();
 
     act(() => {
       vi.advanceTimersByTime(3600);
@@ -102,6 +104,9 @@ describe("ToastProvider & ToastViewport", () => {
       vi.advanceTimersByTime(10000);
     });
     expect(screen.getByText("Unit mismatch on line 1")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Acknowledge" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Acknowledge" }));
+    expect(screen.queryByText("Unit mismatch on line 1")).not.toBeInTheDocument();
 
     // Multi-error formats cleanly with bullet cap
     fireEvent.click(screen.getByText("Trigger Multi Error"));

@@ -42,27 +42,35 @@ const DEFAULT_DURATION_MS: Record<ToastVariant, number> = {
 
 const VARIANT_STYLES: Record<
   ToastVariant,
-  { container: string; icon: React.ReactNode; role: "alert" | "status" }
+  { container: string; icon: React.ReactNode; role: "alert" | "status"; button: string; defaultTitle: string }
 > = {
   error: {
-    container: "border-rose-200 bg-rose-50 text-rose-900 shadow-lg shadow-rose-900/5",
-    icon: <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" aria-hidden="true" />,
+    container: "border-rose-200 bg-rose-50 text-rose-950 shadow-2xl",
+    icon: <XCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" aria-hidden="true" />,
     role: "alert",
+    button: "bg-rose-600 text-white hover:bg-rose-700",
+    defaultTitle: "Action Failed",
   },
   success: {
-    container: "border-emerald-200 bg-[#F0FDF4] text-[#14532D] shadow-lg shadow-emerald-950/5",
-    icon: <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#14532D]" aria-hidden="true" />,
+    container: "border-emerald-200 bg-[#F0FDF4] text-[#14532D] shadow-2xl",
+    icon: <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[#14532D]" aria-hidden="true" />,
     role: "status",
+    button: "bg-[#14532D] text-white hover:bg-[#114224]",
+    defaultTitle: "Success",
   },
   warning: {
-    container: "border-amber-200 bg-amber-50 text-amber-900 shadow-lg shadow-amber-900/5",
-    icon: <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />,
+    container: "border-amber-200 bg-amber-50 text-amber-950 shadow-2xl",
+    icon: <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" aria-hidden="true" />,
     role: "alert",
+    button: "bg-amber-600 text-white hover:bg-amber-700",
+    defaultTitle: "Warning",
   },
   info: {
-    container: "border-sky-200 bg-sky-50 text-sky-900 shadow-lg shadow-sky-900/5",
-    icon: <Info className="mt-0.5 h-4 w-4 shrink-0 text-sky-600" aria-hidden="true" />,
+    container: "border-sky-200 bg-sky-50 text-sky-950 shadow-2xl",
+    icon: <Info className="mt-0.5 h-5 w-5 shrink-0 text-sky-600" aria-hidden="true" />,
     role: "status",
+    button: "bg-sky-700 text-white hover:bg-sky-800",
+    defaultTitle: "Information",
   },
 };
 
@@ -226,53 +234,93 @@ export function ToastViewport({
   toasts: ToastItem[];
   onDismiss: (id: string) => void;
 }) {
+  useEffect(() => {
+    if (toasts.length === 0) return;
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        const latest = toasts[toasts.length - 1];
+        if (latest && !latest.persistent) {
+          onDismiss(latest.id);
+        }
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [toasts, onDismiss]);
+
   if (toasts.length === 0) return null;
+
+  const latestToast = toasts[toasts.length - 1];
 
   return (
     <div
       aria-live="polite"
       aria-label="Notifications"
-      className="pointer-events-none fixed right-4 top-4 z-50 flex w-[calc(100%-2rem)] max-w-sm flex-col gap-2 sm:right-6 sm:top-6"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && latestToast && !latestToast.persistent) {
+          onDismiss(latestToast.id);
+        }
+      }}
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/35 p-4 backdrop-blur-[1px]"
     >
-      {toasts.map((item) => {
-        const style = VARIANT_STYLES[item.variant];
-        const { summary, bullets } = parseReadableMessage(item.message, item.details);
-        const visibleBullets = bullets.slice(0, 3);
-        const extraCount = bullets.length - visibleBullets.length;
+      <div className="flex max-h-[85vh] w-full max-w-md flex-col gap-3 overflow-y-auto">
+        {toasts.map((item) => {
+          const style = VARIANT_STYLES[item.variant];
+          const { summary, bullets } = parseReadableMessage(item.message, item.details);
+          const visibleBullets = bullets.slice(0, 3);
+          const extraCount = bullets.length - visibleBullets.length;
+          const heading = item.title || style.defaultTitle;
 
-        return (
-          <div
-            key={item.id}
-            role={style.role}
-            className={cn(
-              "pointer-events-auto flex items-start gap-2.5 rounded-lg border px-3.5 py-3 text-xs transition-all",
-              style.container,
-            )}
-          >
-            {style.icon}
-            <div className="min-w-0 flex-1">
-              {item.title && <p className="mb-0.5 font-semibold">{item.title}</p>}
-              <p className="leading-relaxed break-words">{summary}</p>
-              {visibleBullets.length > 0 && (
-                <ul className="mt-1.5 list-disc space-y-0.5 pl-4 text-[11px] opacity-90">
-                  {visibleBullets.map((b, idx) => (
-                    <li key={idx}>{b}</li>
-                  ))}
-                  {extraCount > 0 && <li>+{extraCount} more issue(s)</li>}
-                </ul>
+          return (
+            <div
+              key={item.id}
+              role={style.role}
+              className={cn(
+                "w-full rounded-xl border p-5 transition-all",
+                style.container,
               )}
-            </div>
-            <button
-              type="button"
-              onClick={() => onDismiss(item.id)}
-              aria-label="Dismiss notification"
-              className="shrink-0 rounded p-0.5 opacity-70 hover:bg-black/5 hover:opacity-100"
             >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        );
-      })}
+              <div className="flex items-start gap-3">
+                {style.icon}
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold leading-snug">{heading}</p>
+                  <p className="mt-1 text-sm leading-relaxed break-words opacity-95">{summary}</p>
+                  {visibleBullets.length > 0 && (
+                    <ul className="mt-2 list-disc space-y-1 pl-4 text-xs opacity-90">
+                      {visibleBullets.map((b, idx) => (
+                        <li key={idx} className="break-words">
+                          {b}
+                        </li>
+                      ))}
+                      {extraCount > 0 && <li>+{extraCount} more issue(s)</li>}
+                    </ul>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onDismiss(item.id)}
+                  aria-label="Dismiss notification"
+                  className="shrink-0 rounded-md p-1 opacity-70 transition-colors hover:bg-black/5 hover:opacity-100"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="mt-4 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => onDismiss(item.id)}
+                  className={cn(
+                    "inline-flex h-8 items-center justify-center rounded-lg px-3.5 text-xs font-medium transition-colors",
+                    style.button,
+                  )}
+                >
+                  {item.persistent ? "Acknowledge" : "OK"}
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }
