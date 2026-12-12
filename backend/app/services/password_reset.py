@@ -116,17 +116,19 @@ def request_password_reset_otp(
 ) -> int:
     """Create and email a single-use 6-digit OTP without revealing whether the email exists."""
     email = _normalize_email_or_422(raw_email)
+    email_hash = hashlib.sha256(email.encode("utf-8")).hexdigest()[:12]
     _enforce_email_rate_limit(request, scope="auth_forgot_password", email=email, cfg=cfg)
 
     if not email_provider.is_configured():
         summary_fn = getattr(email_provider, "diagnostic_summary", None)
         diag = summary_fn() if callable(summary_fn) else {"configured": False}
-        logger.error("Password reset requested but SMTP email provider is not configured: %s", diag)
+        logger.error("Forgot-password stage=config_missing email_hash=%s diag=%s", email_hash, diag)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Password reset email delivery is not configured. Contact your administrator.",
         )
 
+    logger.info("Forgot-password stage=config_ok email_hash=%s", email_hash)
     cooldown_seconds = max(15, int(cfg.password_reset_resend_cooldown_seconds))
     ttl_minutes = max(5, int(cfg.password_reset_otp_ttl_minutes))
     now = _utc_now()
@@ -138,12 +140,17 @@ def request_password_reset_otp(
         )
     )
     if user is None:
-        email_hash = hashlib.sha256(email.encode("utf-8")).hexdigest()[:12]
         logger.info(
-            "Password reset requested for unregistered or inactive email (hash=%s); no OTP sent.",
+            "Forgot-password stage=user_lookup result=not_found_or_inactive email_hash=%s",
             email_hash,
         )
         return cooldown_seconds
+
+    logger.info(
+        "Forgot-password stage=user_lookup result=found user_id=%s email_hash=%s",
+        user.id,
+        email_hash,
+    )
 
     latest = db.scalar(
         select(PasswordResetOtp)
@@ -161,7 +168,7 @@ def request_password_reset_otp(
         if elapsed < cooldown_seconds:
             remaining = max(1, int(cooldown_seconds - elapsed))
             logger.info(
-                "Password reset OTP skipped due to resend cooldown (user_id=%s remaining=%ss).",
+                "Forgot-password stage=cooldown_suppressed user_id=%s remaining_s=%s",
                 user.id,
                 remaining,
             )
@@ -209,6 +216,7 @@ def request_password_reset_otp(
     except EmailConfigurationError as exc:
         otp_record.consumed_at = _utc_now()
         db.commit()
+        logger.error("Forgot-password stage=email_config_error user_id=%s", user.id)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Password reset email delivery is not configured. Contact your administrator.",
@@ -216,11 +224,13 @@ def request_password_reset_otp(
     except EmailDeliveryError as exc:
         otp_record.consumed_at = _utc_now()
         db.commit()
+        logger.error("Forgot-password stage=email_delivery_error user_id=%s", user.id)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Unable to send verification email right now. Please try again later.",
         ) from exc
 
+    logger.info("Forgot-password stage=email_dispatched user_id=%s", user.id)
     return cooldown_seconds
 
 

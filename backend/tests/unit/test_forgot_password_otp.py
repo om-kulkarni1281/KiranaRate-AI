@@ -358,7 +358,8 @@ def test_smtp_email_provider_starttls_ssl_refused_and_safe_logging(monkeypatch, 
     assert any(k == "send" and v[1] == "owner@kiranaiq.in" for k, v in events)
     assert "654321" not in caplog.text
     assert "app-pass-secret" not in caplog.text
-    assert "SMTP password reset OTP email sent successfully" in caplog.text
+    assert "owner@kiranaiq.in" not in caplog.text
+    assert "SMTP stage=send_accepted" in caplog.text
 
     # Refused recipient raises EmailDeliveryError
     class _RefusingSmtp(_FakeSmtp):
