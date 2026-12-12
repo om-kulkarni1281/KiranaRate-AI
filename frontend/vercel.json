@@ -6,15 +6,15 @@
   "rewrites": [
     {
       "source": "/api/(.*)",
-      "destination": "https://REPLACE_WITH_BACKEND_DOMAIN/api/$1"
+      "destination": "https://kiranaiq-backend.onrender.com/api/$1"
     },
     {
       "source": "/health",
-      "destination": "https://REPLACE_WITH_BACKEND_DOMAIN/health"
+      "destination": "https://kiranaiq-backend.onrender.com/health"
     },
     {
       "source": "/ready",
-      "destination": "https://REPLACE_WITH_BACKEND_DOMAIN/ready"
+      "destination": "https://kiranaiq-backend.onrender.com/ready"
     },
     {
       "source": "/(.*)",
