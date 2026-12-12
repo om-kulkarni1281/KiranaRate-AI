@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { AlertTriangle, CheckCircle2, Info, X, XCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -252,7 +253,7 @@ export function ToastViewport({
 
   const latestToast = toasts[toasts.length - 1];
 
-  return (
+  const content = (
     <div
       aria-live="polite"
       aria-label="Notifications"
@@ -323,4 +324,9 @@ export function ToastViewport({
       </div>
     </div>
   );
+
+  if (typeof document !== "undefined") {
+    return createPortal(content, document.body);
+  }
+  return content;
 }

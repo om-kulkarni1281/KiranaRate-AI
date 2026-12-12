@@ -1,4 +1,4 @@
-const CACHE_NAME = "kiranaiq-shell-v1";
+const CACHE_NAME = "kiranaiq-shell-v2";
 const STATIC_ASSETS = ["/", "/manifest.webmanifest", "/icon.svg"];
 
 self.addEventListener("install", (event) => {
