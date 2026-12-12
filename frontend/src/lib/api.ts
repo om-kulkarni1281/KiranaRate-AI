@@ -155,6 +155,26 @@ export const authApi = {
     setCsrfToken(data.csrf_token);
     return data;
   },
+  forgotPassword: (payload: { email: string }) =>
+    apiFetch<{ message: string; cooldown_seconds: number }>("/api/v1/auth/forgot-password", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  verifyResetOtp: (payload: { email: string; otp: string }) =>
+    apiFetch<{ verified: boolean; reset_token: string }>("/api/v1/auth/verify-reset-otp", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  resetPassword: (payload: {
+    email: string;
+    reset_token: string;
+    new_password: string;
+    confirm_password: string;
+  }) =>
+    apiFetch<{ status: string; message: string }>("/api/v1/auth/reset-password", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
   logout: async (): Promise<void> => {
     const res = await apiFetch<{ status: string; csrf_token: string }>("/api/v1/auth/logout", {
       method: "POST",

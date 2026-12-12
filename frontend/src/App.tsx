@@ -7,6 +7,7 @@ import { ToastProvider } from "@/components/ui/toast";
 import { AppShell } from "@/components/layout/AppShell";
 import { SuperAdminLayout } from "@/components/layout/SuperAdminLayout";
 import { AuthSetupPage } from "@/pages/AuthSetupPage";
+import { ForgotPasswordPage } from "@/pages/ForgotPasswordPage";
 import { LoginPage } from "@/pages/LoginPage";
 import { RegisterPage } from "@/pages/RegisterPage";
 import { OverviewPage } from "@/pages/OverviewPage";
@@ -141,6 +142,7 @@ export function AppRoutes() {
     <Routes>
       <Route path="/setup" element={<AuthSetupPage />} />
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
       <Route path="/register" element={<RegisterPage />} />
 
       {/* Phase 2A Visual Previews (isolated sample data) */}

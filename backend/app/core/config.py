@@ -90,6 +90,19 @@ class Settings(BaseSettings):
     notification_sweep_enabled: bool = True
     notification_sweep_interval_seconds: int = 60
 
+    # SMTP Email Delivery (Password Reset OTP)
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_from_email: str = ""
+    smtp_use_tls: bool = True
+
+    # Password Reset OTP policy
+    password_reset_otp_ttl_minutes: int = 10
+    password_reset_resend_cooldown_seconds: int = 60
+    password_reset_max_attempts: int = 5
+
     @field_validator("cors_origins", mode="before")
     @classmethod
     def _parse_cors_origins(cls, value: object) -> List[str]:

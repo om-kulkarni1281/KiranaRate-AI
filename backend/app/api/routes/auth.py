@@ -28,18 +28,31 @@ from app.core.security import (
 )
 from app.models import Store, User
 from app.services.audit_log import record_audit_event
+from app.services.email_service import EmailProvider
+from app.services.password_reset import (
+    GENERIC_FORGOT_PASSWORD_MESSAGE,
+    complete_password_reset,
+    request_password_reset_otp,
+    verify_password_reset_otp,
+)
 from app.services.platform_config import get_platform_config
 from app.services.subscription_service import enforce_staff_quota
 from app.schemas import (
     AuthStatusResponse,
     ChangePasswordRequest,
+    ForgotPasswordRequest,
+    ForgotPasswordResponse,
     LoginRequest,
     RegisterRequest,
+    ResetPasswordRequest,
+    ResetPasswordResponse,
     SetupRequest,
     StaffCreateRequest,
     StaffMemberOut,
     StaffStatusUpdateRequest,
     UserOut,
+    VerifyResetOtpRequest,
+    VerifyResetOtpResponse,
 )
 from app.services.telegram_linking import get_or_create_preferences
 
@@ -421,6 +434,82 @@ def change_password(
     request.session["session_version"] = int(current_user.session_version)
     request.session["csrf_token"] = new_csrf
     return {"status": "password_changed", "csrf_token": new_csrf}
+
+
+@router.post(
+    "/forgot-password",
+    response_model=ForgotPasswordResponse,
+    dependencies=[Depends(require_csrf)],
+)
+def forgot_password(
+    payload: ForgotPasswordRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    cfg: Settings = Depends(get_app_settings),
+) -> ForgotPasswordResponse:
+    email_provider: EmailProvider = request.app.state.email_provider
+    cooldown = request_password_reset_otp(
+        db=db,
+        cfg=cfg,
+        email_provider=email_provider,
+        raw_email=payload.email,
+        request=request,
+    )
+    return ForgotPasswordResponse(
+        message=GENERIC_FORGOT_PASSWORD_MESSAGE,
+        cooldown_seconds=cooldown,
+    )
+
+
+@router.post(
+    "/verify-reset-otp",
+    response_model=VerifyResetOtpResponse,
+    dependencies=[Depends(require_csrf)],
+)
+def verify_reset_otp(
+    payload: VerifyResetOtpRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    cfg: Settings = Depends(get_app_settings),
+) -> VerifyResetOtpResponse:
+    reset_token = verify_password_reset_otp(
+        db=db,
+        cfg=cfg,
+        raw_email=payload.email,
+        raw_otp=payload.otp,
+        request=request,
+    )
+    return VerifyResetOtpResponse(verified=True, reset_token=reset_token)
+
+
+@router.post(
+    "/reset-password",
+    response_model=ResetPasswordResponse,
+    dependencies=[Depends(require_csrf)],
+)
+def reset_password(
+    payload: ResetPasswordRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    cfg: Settings = Depends(get_app_settings),
+) -> ResetPasswordResponse:
+    complete_password_reset(
+        db=db,
+        cfg=cfg,
+        raw_email=payload.email,
+        reset_token=payload.reset_token,
+        otp=payload.otp,
+        new_password=payload.new_password,
+        confirm_password=payload.confirm_password,
+        request=request,
+    )
+    new_csrf = generate_csrf_token()
+    request.session.clear()
+    request.session["csrf_token"] = new_csrf
+    return ResetPasswordResponse(
+        status="password_reset",
+        message="Password reset successful. Sign in with your new password.",
+    )
 
 
 @router.post("/logout-all", dependencies=[Depends(require_csrf)])

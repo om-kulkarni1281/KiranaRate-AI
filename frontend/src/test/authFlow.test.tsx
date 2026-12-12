@@ -314,4 +314,95 @@ describe("Phase 1 Authentication & Routing into Production Shell", () => {
       expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
     });
   });
+
+  it("completes the 3-step Forgot Password OTP flow from Sign In", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch");
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            needs_setup: false,
+            authenticated: false,
+            user: null,
+            csrf_token: "csrf-fp",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            message: "If an account with that email exists, a 6-digit verification code has been sent.",
+            cooldown_seconds: 60,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            verified: true,
+            reset_token: "reset-tok-123",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            status: "password_reset",
+            message: "Password reset successful. Sign in with your new password.",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            needs_setup: false,
+            authenticated: false,
+            user: null,
+            csrf_token: "csrf-fp-2",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+
+    render(<App />);
+    const user = userEvent.setup();
+
+    await waitFor(() => {
+      expect(screen.getByRole("link", { name: "Forgot Password?" })).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("link", { name: "Forgot Password?" }));
+    await waitFor(() => {
+      expect(screen.getByText("Reset your password")).toBeInTheDocument();
+    });
+
+    await user.type(screen.getByLabelText("Registered Email"), "owner@store.in");
+    await user.click(screen.getByRole("button", { name: "Send Verification Code" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("Enter verification code")).toBeInTheDocument();
+    });
+
+    await user.type(screen.getByLabelText("6-Digit Verification Code"), "123456");
+    await user.click(screen.getByRole("button", { name: "Verify Code" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("Set new password")).toBeInTheDocument();
+    });
+
+    await user.type(screen.getByLabelText("New Password"), "NewStrongPass9");
+    await user.type(screen.getByLabelText("Confirm New Password"), "NewStrongPass9");
+    await user.click(screen.getByRole("button", { name: "Reset Password" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("Welcome back")).toBeInTheDocument();
+      expect(
+        screen.getByText("Password reset successful. Sign in with your new password."),
+      ).toBeInTheDocument();
+    });
+  });
 });

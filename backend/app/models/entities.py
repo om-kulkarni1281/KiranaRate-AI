@@ -137,6 +137,10 @@ class User(TimestampMixin, Base):
         back_populates="user",
         cascade="all, delete-orphan",
     )
+    password_reset_otps: Mapped[List["PasswordResetOtp"]] = relationship(
+        back_populates="user",
+        cascade="all, delete-orphan",
+    )
 
 
 class Supplier(TimestampMixin, Base):
@@ -706,4 +710,32 @@ class SubscriptionPayment(Base):
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utc_now, nullable=False
+    )
+
+
+class PasswordResetOtp(Base):
+    """Single-use hashed 6-digit OTP records for email-verified password resets."""
+
+    __tablename__ = "password_reset_otps"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    otp_hash: Mapped[str] = mapped_column(String(128), nullable=False)
+    purpose: Mapped[str] = mapped_column(String(32), default="password_reset", nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    consumed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    reset_token_hash: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utc_now, nullable=False
+    )
+
+    user: Mapped["User"] = relationship(back_populates="password_reset_otps")
+
+    __table_args__ = (
+        Index("ix_password_reset_otps_user_purpose_created", "user_id", "purpose", "created_at"),
+        Index("ix_password_reset_otps_expires_at", "expires_at"),
     )

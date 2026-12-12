@@ -28,6 +28,7 @@ from app.core.database import build_engine, build_session_factory
 from app.core.metrics import runtime_metrics
 from app.providers.ai import InvoiceExtractor, build_invoice_extractor
 from app.providers.notifications import NotificationProvider, build_notification_provider
+from app.services.email_service import EmailProvider, build_email_provider
 from app.services.notification_service import (
     deliver_pending_notifications,
     recover_interrupted_notifications,
@@ -99,6 +100,7 @@ def create_app(
     custom_settings: Optional[Settings] = None,
     custom_extractor: Optional[InvoiceExtractor] = None,
     custom_notification_provider: Optional[NotificationProvider] = None,
+    custom_email_provider: Optional[EmailProvider] = None,
 ) -> FastAPI:
     cfg = custom_settings or get_settings()
 
@@ -106,6 +108,7 @@ def create_app(
     session_factory = build_session_factory(engine)
     extractor = custom_extractor or build_invoice_extractor(cfg)
     notification_provider = custom_notification_provider or build_notification_provider(cfg)
+    email_provider = custom_email_provider or build_email_provider(cfg)
 
     @asynccontextmanager
     async def lifespan(application: FastAPI):
@@ -196,6 +199,7 @@ def create_app(
     application.state.session_factory = session_factory
     application.state.extractor = extractor
     application.state.notification_provider = notification_provider
+    application.state.email_provider = email_provider
 
     application.add_middleware(SecurityHeadersMiddleware)
     application.add_middleware(

@@ -59,6 +59,38 @@ class ChangePasswordRequest(BaseModel):
     confirm_new_password: str = Field(..., min_length=8, max_length=128)
 
 
+class ForgotPasswordRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=254)
+
+
+class ForgotPasswordResponse(BaseModel):
+    message: str
+    cooldown_seconds: int = 60
+
+
+class VerifyResetOtpRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=254)
+    otp: str = Field(..., min_length=6, max_length=6)
+
+
+class VerifyResetOtpResponse(BaseModel):
+    verified: bool
+    reset_token: str
+
+
+class ResetPasswordRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=254)
+    reset_token: Optional[str] = Field(default=None, max_length=256)
+    otp: Optional[str] = Field(default=None, min_length=6, max_length=6)
+    new_password: str = Field(..., min_length=8, max_length=128)
+    confirm_password: str = Field(..., min_length=8, max_length=128)
+
+
+class ResetPasswordResponse(BaseModel):
+    status: str
+    message: str
+
+
 class StaffCreateRequest(BaseModel):
     full_name: str = Field(..., min_length=2, max_length=120)
     username: str = Field(..., min_length=3, max_length=32)

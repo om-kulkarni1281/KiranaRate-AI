@@ -3,14 +3,20 @@
 from app.schemas.auth import (
     AuthStatusResponse,
     ChangePasswordRequest,
+    ForgotPasswordRequest,
+    ForgotPasswordResponse,
     HealthResponse,
     LoginRequest,
     RegisterRequest,
+    ResetPasswordRequest,
+    ResetPasswordResponse,
     SetupRequest,
     StaffCreateRequest,
     StaffMemberOut,
     StaffStatusUpdateRequest,
     UserOut,
+    VerifyResetOtpRequest,
+    VerifyResetOtpResponse,
 )
 from app.schemas.invoices import (
     ExtractedInvoiceData,
