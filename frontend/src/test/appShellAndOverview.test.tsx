@@ -210,10 +210,13 @@ describe("Phase 2 Production UI Foundation", () => {
       });
     }
 
-    // Settings route verifies live /health data
+    // Settings route verifies Account & Security and System Diagnostics (/health)
+    await waitFor(() => {
+      expect(screen.getAllByText("ramesh@kiranaiq.in")).toHaveLength(2);
+    });
+    await user.click(screen.getByRole("tab", { name: /System Diagnostics/i }));
     await waitFor(() => {
       expect(screen.getByText("connected")).toBeInTheDocument();
-      expect(screen.getAllByText("ramesh@kiranaiq.in")).toHaveLength(2);
     });
   });
 

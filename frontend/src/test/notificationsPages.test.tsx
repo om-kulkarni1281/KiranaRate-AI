@@ -326,6 +326,11 @@ describe("Phase 5 Alerts & Settings Notifications UI", () => {
     const openSpy = vi.spyOn(window, "open").mockImplementation(() => null);
 
     await waitFor(() => {
+      expect(screen.getByRole("tab", { name: /System Diagnostics/i })).toBeInTheDocument();
+    });
+    await user.click(screen.getByRole("tab", { name: /Telegram & Alerts/i }));
+
+    await waitFor(() => {
       expect(screen.getByText("Connect Your Telegram")).toBeInTheDocument();
       expect(screen.getByText(/@ramesh_kirana/)).toBeInTheDocument();
     });

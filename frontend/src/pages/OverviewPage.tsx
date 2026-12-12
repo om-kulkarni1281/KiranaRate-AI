@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -13,7 +14,8 @@ import {
   AlertTriangle,
   ArrowUpRight,
   Building2,
-  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   FileText,
   TrendingUp,
 } from "lucide-react";
@@ -27,7 +29,43 @@ import { KpiSkeletonStrip } from "@/components/ui/skeleton";
 import { PageHeader } from "@/components/ui/page-header";
 import { InvoiceStatusBadge } from "@/components/invoices/InvoiceStatusBadge";
 
+function QuotaProgressBar({
+  label,
+  used,
+  limit,
+  unitSuffix = "",
+}: {
+  label: string;
+  used: number;
+  limit: number | null;
+  unitSuffix?: string;
+}) {
+  const pct = limit && limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 0;
+  const barTone =
+    pct >= 95 ? "bg-rose-600" : pct >= 80 ? "bg-amber-500" : "bg-[#14532D]";
+
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between text-xs">
+        <span className="text-slate-600">{label}</span>
+        <span className="font-mono font-semibold text-slate-900">
+          {used}
+          {unitSuffix} / {limit !== null ? `${limit}${unitSuffix}` : "Unlimited"}
+        </span>
+      </div>
+      <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+        <div
+          className={`h-full rounded-full transition-all ${barTone}`}
+          style={{ width: limit !== null ? `${pct}%` : "18%" }}
+        />
+      </div>
+    </div>
+  );
+}
+
 export function OverviewPage() {
+  const [forecastExpanded, setForecastExpanded] = useState(false);
+
   const overviewQuery = useQuery({
     queryKey: ["dashboard-overview", 30],
     queryFn: () => intelligenceApi.getOverview(30),
@@ -97,232 +135,37 @@ export function OverviewPage() {
   }));
 
   return (
-    <div>
+    <div className="space-y-5">
       <PageHeader
         title="Overview"
         actions={
-          <StatusBadge tone="success" withDot>
-            Ledger Synchronized
-          </StatusBadge>
+          <div className="flex flex-wrap items-center gap-2">
+            {(ov?.pending_review_invoices ?? 0) > 0 && (
+              <Link
+                to="/invoices?status=PENDING_REVIEW"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#14532D] px-3 text-xs font-medium text-white transition-colors hover:bg-[#114224]"
+              >
+                Review Pending ({ov?.pending_review_invoices})
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </Link>
+            )}
+            <StatusBadge tone="success" withDot>
+              Ledger Synchronized
+            </StatusBadge>
+          </div>
         }
       />
 
       {overviewQuery.isLoading ? <KpiSkeletonStrip /> : <KpiStrip items={kpis} />}
 
-      {fc && fc.historical_spend_paise > 0 && (
-        <Card className="mt-5">
-          <CardHeader>
-            <div>
-              <CardTitle>30-Day Spend &amp; Restock Forecast</CardTitle>
-              <CardDescription>{fc.basis}</CardDescription>
-            </div>
-            <span className="font-mono text-xs font-semibold text-[#14532D]">
-              Projected: {formatInrFromPaise(fc.projected_spend_paise)}
-            </span>
-          </CardHeader>
-          <CardContent className="grid grid-cols-1 gap-4 text-xs md:grid-cols-3">
-            <div className="rounded-lg border border-slate-200 p-3">
-              <p className="font-medium text-slate-500">Purchase Run-Rate</p>
-              <p className="mt-1 text-sm font-semibold text-slate-900">
-                {formatInrFromPaise(fc.weekly_run_rate_paise)} / week
-              </p>
-              <p className="mt-0.5 text-slate-500">
-                {formatInrFromPaise(fc.daily_avg_paise)} daily average
-              </p>
-            </div>
-            <div className="rounded-lg border border-slate-200 p-3">
-              <p className="font-medium text-slate-500">Top Spend Categories</p>
-              <div className="mt-1 space-y-1">
-                {(fc.top_categories ?? []).slice(0, 3).map((c) => (
-                  <div key={c.category} className="flex justify-between">
-                    <span className="text-slate-700">{c.category}</span>
-                    <span className="font-mono font-medium text-slate-900">
-                      {formatInrFromPaise(c.spend_paise)}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-            <div className="rounded-lg border border-slate-200 p-3">
-              <p className="font-medium text-slate-500">High-Frequency Restock SKUs</p>
-              <div className="mt-1 space-y-1">
-                {(fc.restock_candidates ?? []).slice(0, 3).map((r) => (
-                  <div key={r.product_id} className="flex justify-between gap-2">
-                    <span className="truncate text-slate-700">{r.product_name}</span>
-                    <span className="shrink-0 font-mono text-slate-600">
-                      ~{r.avg_cadence_days}d
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      {usage && usage.store_id !== null && (
-        <Card className="mt-5">
-          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-3">
-            <div>
-              <CardTitle className="text-sm font-semibold">
-                Plan &amp; Monthly Quota ({usage.plan_name})
-              </CardTitle>
-              <CardDescription className="text-xs">
-                Monthly invoice scans, active staff seats, and invoice storage usage
-              </CardDescription>
-            </div>
-            <StatusBadge tone={usage.status === "ACTIVE" ? "success" : "danger"}>
-              {usage.status}
-            </StatusBadge>
-          </CardHeader>
-          <CardContent className="space-y-3 text-xs">
-            {usage.warning_80_pct && usage.warnings.length > 0 && (
-              <div className="rounded-md border border-amber-200 bg-amber-50 p-2.5 text-amber-900">
-                {usage.warnings.join(" ")}
-              </div>
-            )}
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div className="rounded-md border border-slate-200 p-2.5">
-                <div className="text-slate-500">Monthly Invoices</div>
-                <div className="mt-1 font-mono font-semibold text-slate-900">
-                  {usage.invoices_used} / {usage.monthly_invoice_limit ?? "Unlimited"}
-                </div>
-              </div>
-              <div className="rounded-md border border-slate-200 p-2.5">
-                <div className="text-slate-500">Staff Seats</div>
-                <div className="mt-1 font-mono font-semibold text-slate-900">
-                  {usage.staff_used} / {usage.max_staff_users ?? "Unlimited"}
-                </div>
-              </div>
-              <div className="rounded-md border border-slate-200 p-2.5">
-                <div className="text-slate-500">Invoice Storage</div>
-                <div className="mt-1 font-mono font-semibold text-slate-900">
-                  {usage.storage_used_mb} MB /{" "}
-                  {usage.storage_limit_mb !== null ? `${usage.storage_limit_mb} MB` : "Unlimited"}
-                </div>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      {digest && (
-        <Card className="mt-5">
-          <CardHeader className="pb-3">
-            <CardTitle className="text-sm font-semibold">
-              Weekly Business Digest ({digest.period_start} – {digest.period_end})
-            </CardTitle>
-            <CardDescription className="text-xs">{digest.disclaimer}</CardDescription>
-          </CardHeader>
-          <CardContent className="grid gap-3 text-xs sm:grid-cols-4">
-            <div className="rounded-md border border-slate-200 p-2.5">
-              <div className="text-slate-500">7-Day Spend</div>
-              <div className="mt-1 font-mono font-semibold text-slate-900">
-                {formatInrFromPaise(digest.total_spend_paise)}
-              </div>
-            </div>
-            <div className="rounded-md border border-slate-200 p-2.5">
-              <div className="text-slate-500">Pending Review</div>
-              <div className="mt-1 font-mono font-semibold text-slate-900">
-                {digest.pending_review_invoices}
-              </div>
-            </div>
-            <div className="rounded-md border border-slate-200 p-2.5">
-              <div className="text-slate-500">Khata Outstanding</div>
-              <div className="mt-1 font-mono font-semibold text-slate-900">
-                {formatInrFromPaise(digest.outstanding_khata_paise)}
-              </div>
-            </div>
-            <div className="rounded-md border border-slate-200 p-2.5">
-              <div className="text-slate-500">Overdue Khata</div>
-              <div className="mt-1 font-mono font-semibold text-rose-700">
-                {formatInrFromPaise(digest.overdue_khata_paise)}
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      {ov && ov.posted_invoices_count === 0 && (
-        <Card className="mt-5 border-[#14532D]/20 bg-[#14532D]/[0.03]">
-          <CardHeader>
-            <div>
-              <CardTitle>Store Onboarding Checklist</CardTitle>
-              <CardDescription>
-                Complete these steps to start tracking real wholesale prices and supplier savings.
-              </CardDescription>
-            </div>
-          </CardHeader>
-          <CardContent className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
-            <Link
-              to="/products"
-              className="flex items-start gap-2 rounded-lg border border-slate-200 bg-white p-3 hover:border-[#14532D]/40"
-            >
-              <CheckCircle2
-                className={`mt-0.5 h-4 w-4 shrink-0 ${
-                  ov.tracked_products_count > 0 ? "text-[#14532D]" : "text-slate-300"
-                }`}
-              />
-              <div>
-                <p className="font-semibold text-slate-900">1. Add Canonical SKUs</p>
-                <p className="mt-0.5 text-slate-500">
-                  {ov.tracked_products_count} products configured
-                </p>
-              </div>
-            </Link>
-            <Link
-              to="/suppliers"
-              className="flex items-start gap-2 rounded-lg border border-slate-200 bg-white p-3 hover:border-[#14532D]/40"
-            >
-              <CheckCircle2
-                className={`mt-0.5 h-4 w-4 shrink-0 ${
-                  ov.active_suppliers_count > 0 ? "text-[#14532D]" : "text-slate-300"
-                }`}
-              />
-              <div>
-                <p className="font-semibold text-slate-900">2. Register Suppliers</p>
-                <p className="mt-0.5 text-slate-500">
-                  {ov.active_suppliers_count} active suppliers
-                </p>
-              </div>
-            </Link>
-            <Link
-              to="/invoices"
-              className="flex items-start gap-2 rounded-lg border border-slate-200 bg-white p-3 hover:border-[#14532D]/40"
-            >
-              <CheckCircle2
-                className={`mt-0.5 h-4 w-4 shrink-0 ${
-                  ov.total_invoices_processed > 0 ? "text-[#14532D]" : "text-slate-300"
-                }`}
-              />
-              <div>
-                <p className="font-semibold text-slate-900">3. Upload &amp; Verify Bill</p>
-                <p className="mt-0.5 text-slate-500">
-                  {ov.total_invoices_processed} uploaded · approve to post
-                </p>
-              </div>
-            </Link>
-            <Link
-              to="/settings"
-              className="flex items-start gap-2 rounded-lg border border-slate-200 bg-white p-3 hover:border-[#14532D]/40"
-            >
-              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-slate-300" />
-              <div>
-                <p className="font-semibold text-slate-900">4. Alert Thresholds</p>
-                <p className="mt-0.5 text-slate-500">Tune price gap &amp; quiet hours</p>
-              </div>
-            </Link>
-          </CardContent>
-        </Card>
-      )}
-
-      <section className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-12">
+      {/* Primary Analytics: Purchase Trends + Price Differences */}
+      <section className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         <Card className="lg:col-span-8">
           <CardHeader>
             <div>
               <CardTitle>Verified Purchase Trends</CardTitle>
               <CardDescription>
-                Daily ledger spend across verified and posted supplier invoices (INR)
+                Daily ledger spend across approved and posted supplier invoices (INR)
               </CardDescription>
             </div>
             <span className="font-mono text-xs text-slate-500">
@@ -335,7 +178,7 @@ export function OverviewPage() {
               <EmptyState
                 icon={TrendingUp}
                 title="No verified purchases in the last 30 days"
-                description="Approved and posted invoices plot daily spend trends here."
+                description="Verified and posted invoices populate daily spend trends here."
                 action={
                   <Link
                     to="/invoices"
@@ -412,13 +255,13 @@ export function OverviewPage() {
                 <EmptyState
                   icon={AlertTriangle}
                   title="No significant rate gaps"
-                  description="Meaningful price differences appear here when multiple suppliers bill the same SKU at different historical rates."
+                  description="Price differences appear when multiple suppliers bill the same SKU at different historical rates."
                 />
               </CardContent>
             ) : (
               <div className="divide-y divide-slate-100">
                 {ov?.meaningful_price_differences.map((diff) => (
-                  <div key={diff.product_id} className="px-5 py-3.5">
+                  <div key={diff.product_id} className="px-5 py-3">
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         <p className="text-[13px] font-medium text-slate-900">
@@ -452,13 +295,14 @@ export function OverviewPage() {
               </div>
             )}
           </div>
-          <div className="border-t border-slate-100 px-5 py-3 text-[11px] text-slate-500">
+          <div className="border-t border-slate-100 px-5 py-2.5 text-[11px] text-slate-500">
             Historical invoice rates only — confirm live distributor quotes before ordering.
           </div>
         </Card>
       </section>
 
-      <section className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-12">
+      {/* Operational Action Row: Recent Invoices + Supplier Insights */}
+      <section className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         <Card className="lg:col-span-7">
           <CardHeader>
             <div>
@@ -489,14 +333,14 @@ export function OverviewPage() {
                     <EmptyState
                       icon={FileText}
                       title="No invoices uploaded"
-                      description="Uploaded wholesale bills will appear here with verification status."
+                      description="Uploaded wholesale bills appear here with verification status."
                     />
                   </td>
                 </tr>
               ) : (
                 recentItems.map((inv) => (
                   <tr key={inv.id} className="hover:bg-slate-50/70">
-                    <td className="px-5 py-3 font-mono text-[12px] font-medium text-slate-800">
+                    <td className="px-5 py-2.5 font-mono text-[12px] font-medium text-slate-800">
                       <Link
                         to={`/invoices/${inv.id}`}
                         className="hover:text-[#14532D] hover:underline"
@@ -504,16 +348,16 @@ export function OverviewPage() {
                         {inv.invoice_number ?? inv.invoice_uid}
                       </Link>
                     </td>
-                    <td className="px-4 py-3 font-medium text-slate-900">
+                    <td className="px-4 py-2.5 font-medium text-slate-900">
                       {inv.supplier_name ?? inv.extracted_supplier_name ?? "—"}
                     </td>
-                    <td className="px-4 py-3 text-[12px] text-slate-500">
+                    <td className="px-4 py-2.5 text-[12px] text-slate-500">
                       {formatShortDate(inv.invoice_date)}
                     </td>
-                    <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-900">
+                    <td className="px-4 py-2.5 text-right font-mono tabular-nums text-slate-900">
                       {inv.total_paise !== null ? formatInrFromPaise(inv.total_paise) : "—"}
                     </td>
-                    <td className="px-5 py-3">
+                    <td className="px-5 py-2.5">
                       <InvoiceStatusBadge status={inv.status} />
                     </td>
                   </tr>
@@ -533,7 +377,7 @@ export function OverviewPage() {
               to="/suppliers"
               className="inline-flex items-center gap-1 text-xs font-medium text-[#14532D] hover:underline"
             >
-              Directory <ArrowUpRight className="h-3.5 w-3.5" />
+              View all <ArrowUpRight className="h-3.5 w-3.5" />
             </Link>
           </CardHeader>
           {(ov?.supplier_insights.length ?? 0) === 0 ? (
@@ -549,7 +393,7 @@ export function OverviewPage() {
               {ov?.supplier_insights.map((sup) => (
                 <div
                   key={sup.supplier_id}
-                  className="flex items-center justify-between gap-4 px-5 py-3.5"
+                  className="flex items-center justify-between gap-4 px-5 py-3"
                 >
                   <div className="min-w-0">
                     <p className="truncate text-[13px] font-medium text-slate-900">
@@ -574,6 +418,147 @@ export function OverviewPage() {
           )}
         </Card>
       </section>
+
+      {/* Secondary Row: Compact Weekly Business Digest + Plan & Monthly Quota */}
+      {(digest || (usage && usage.store_id !== null)) && (
+        <section className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+          {digest && (
+            <Card className={usage && usage.store_id !== null ? "lg:col-span-6" : "lg:col-span-12"}>
+              <CardHeader className="pb-3">
+                <div>
+                  <CardTitle className="text-sm font-semibold">
+                    Weekly Business Digest ({digest.period_start} – {digest.period_end})
+                  </CardTitle>
+                  <CardDescription className="text-xs">{digest.disclaimer}</CardDescription>
+                </div>
+                {fc && fc.historical_spend_paise > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setForecastExpanded((v) => !v)}
+                    className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50"
+                  >
+                    30d Forecast
+                    {forecastExpanded ? (
+                      <ChevronUp className="h-3.5 w-3.5" />
+                    ) : (
+                      <ChevronDown className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                )}
+              </CardHeader>
+              <CardContent className="space-y-3 text-xs">
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                  <div className="rounded-md border border-slate-200 p-2.5">
+                    <div className="text-slate-500">7-Day Spend</div>
+                    <div className="mt-1 font-mono font-semibold text-slate-900">
+                      {formatInrFromPaise(digest.total_spend_paise)}
+                    </div>
+                  </div>
+                  <div className="rounded-md border border-slate-200 p-2.5">
+                    <div className="text-slate-500">Pending Review</div>
+                    <div className="mt-1 font-mono font-semibold text-slate-900">
+                      {digest.pending_review_invoices}
+                    </div>
+                  </div>
+                  <div className="rounded-md border border-slate-200 p-2.5">
+                    <div className="text-slate-500">Khata Outstanding</div>
+                    <div className="mt-1 font-mono font-semibold text-slate-900">
+                      {formatInrFromPaise(digest.outstanding_khata_paise)}
+                    </div>
+                  </div>
+                  <div className="rounded-md border border-slate-200 p-2.5">
+                    <div className="text-slate-500">Overdue Khata</div>
+                    <div className="mt-1 font-mono font-semibold text-rose-700">
+                      {formatInrFromPaise(digest.overdue_khata_paise)}
+                    </div>
+                  </div>
+                </div>
+
+                {forecastExpanded && fc && fc.historical_spend_paise > 0 && (
+                  <div className="grid grid-cols-1 gap-2.5 border-t border-slate-100 pt-3 sm:grid-cols-3">
+                    <div className="rounded-md border border-slate-200 bg-slate-50/70 p-2.5">
+                      <p className="font-medium text-slate-500">30d Projected Spend</p>
+                      <p className="mt-1 font-mono font-semibold text-[#14532D]">
+                        {formatInrFromPaise(fc.projected_spend_paise)}
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-slate-500">
+                        {formatInrFromPaise(fc.weekly_run_rate_paise)} / week
+                      </p>
+                    </div>
+                    <div className="rounded-md border border-slate-200 bg-slate-50/70 p-2.5">
+                      <p className="font-medium text-slate-500">Top Categories</p>
+                      <div className="mt-1 space-y-0.5">
+                        {(fc.top_categories ?? []).slice(0, 2).map((c) => (
+                          <div key={c.category} className="flex justify-between gap-2">
+                            <span className="truncate text-slate-700">{c.category}</span>
+                            <span className="font-mono font-medium text-slate-900">
+                              {formatInrFromPaise(c.spend_paise)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="rounded-md border border-slate-200 bg-slate-50/70 p-2.5">
+                      <p className="font-medium text-slate-500">Restock Candidates</p>
+                      <div className="mt-1 space-y-0.5">
+                        {(fc.restock_candidates ?? []).slice(0, 2).map((r) => (
+                          <div key={r.product_id} className="flex justify-between gap-2">
+                            <span className="truncate text-slate-700">{r.product_name}</span>
+                            <span className="shrink-0 font-mono text-slate-600">
+                              ~{r.avg_cadence_days}d
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
+
+          {usage && usage.store_id !== null && (
+            <Card className={digest ? "lg:col-span-6" : "lg:col-span-12"}>
+              <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-3">
+                <div>
+                  <CardTitle className="text-sm font-semibold">
+                    Plan &amp; Monthly Quota ({usage.plan_name})
+                  </CardTitle>
+                  <CardDescription className="text-xs">
+                    Monthly invoice scans, staff seats, and storage usage
+                  </CardDescription>
+                </div>
+                <StatusBadge tone={usage.status === "ACTIVE" ? "success" : "danger"}>
+                  {usage.status}
+                </StatusBadge>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {usage.warning_80_pct && usage.warnings.length > 0 && (
+                  <div className="rounded-md border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-900">
+                    {usage.warnings.join(" ")}
+                  </div>
+                )}
+                <QuotaProgressBar
+                  label="Monthly Invoices"
+                  used={usage.invoices_used}
+                  limit={usage.monthly_invoice_limit}
+                />
+                <QuotaProgressBar
+                  label="Staff Seats"
+                  used={usage.staff_used}
+                  limit={usage.max_staff_users}
+                />
+                <QuotaProgressBar
+                  label="Invoice Storage"
+                  used={usage.storage_used_mb}
+                  limit={usage.storage_limit_mb}
+                  unitSuffix=" MB"
+                />
+              </CardContent>
+            </Card>
+          )}
+        </section>
+      )}
     </div>
   );
 }
