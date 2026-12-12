@@ -30,6 +30,9 @@ class _GeminiTaxBreakdown(BaseModel):
     sgst: Optional[float] = None
     igst: Optional[float] = None
     cess: Optional[float] = None
+    extra_charges: Optional[float] = None
+    discount_total: Optional[float] = None
+    round_off: Optional[float] = None
 
 
 class _GeminiInvoiceSchema(BaseModel):
@@ -54,7 +57,8 @@ Strict rules:
 3. Return `invoice_date` strictly in YYYY-MM-DD format only when unambiguous, otherwise null.
 4. Keep currency as "INR" unless another currency is explicitly printed.
 5. `line_number` must be sequential starting from 1.
-6. Monetary numbers (`printed_rate`, `discount`, `line_total`, `subtotal`, `tax_amount`, `total_amount`) must be plain decimals without currency symbols."""
+6. Monetary numbers (`printed_rate`, `discount`, `line_total`, `subtotal`, `tax_amount`, `total_amount`) must be plain decimals without currency symbols.
+7. Extract printed `line_total` for each row verbatim as printed (do not recompute or alter printed amounts). If the invoice summary includes extra/fixed/freight charges, invoice-level discount, or round-off, extract them into `tax_breakdown.extra_charges`, `tax_breakdown.discount_total`, and `tax_breakdown.round_off`."""
 
 
 def _extract_retry_after_seconds(exc: errors.APIError) -> Optional[float]:

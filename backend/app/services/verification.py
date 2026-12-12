@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -28,6 +29,31 @@ from app.services.unit_normalization import (
 
 def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _parse_invoice_adjustments_paise(tax_breakdown_json: Optional[str]) -> int:
+    """Extract invoice-level extra charges, freight, round-off, and discounts in paise."""
+    if not tax_breakdown_json:
+        return 0
+    try:
+        data = json.loads(tax_breakdown_json)
+    except (TypeError, ValueError):
+        return 0
+    if not isinstance(data, dict):
+        return 0
+
+    def _to_paise(val: object) -> int:
+        if val is None or val == "":
+            return 0
+        try:
+            return int((Decimal(str(val)) * 100).quantize(Decimal("1")))
+        except Exception:
+            return 0
+
+    extra = _to_paise(data.get("extra_charges")) + _to_paise(data.get("freight"))
+    round_off = _to_paise(data.get("round_off"))
+    discount = _to_paise(data.get("discount_total"))
+    return extra + round_off - discount
 
 
 def _allocate_tax_largest_remainder(line_totals: List[int], tax_paise: int) -> List[int]:
@@ -412,16 +438,27 @@ def approve_and_post_invoice(
 
         lines_sum = sum(line_totals_paise)
         tax_paise = invoice.tax_paise or 0
+        adj_paise = _parse_invoice_adjustments_paise(invoice.tax_breakdown_json)
         if lines_sum == invoice.total_paise:
             net_amounts = line_totals_paise
         elif tax_paise > 0 and (lines_sum + tax_paise) == invoice.total_paise:
             net_amounts = _allocate_tax_largest_remainder(line_totals_paise, tax_paise)
+        elif adj_paise != 0 and (lines_sum + adj_paise) == invoice.total_paise:
+            net_amounts = _allocate_tax_largest_remainder(line_totals_paise, adj_paise)
+        elif (tax_paise != 0 or adj_paise != 0) and (
+            lines_sum + tax_paise + adj_paise
+        ) == invoice.total_paise:
+            net_amounts = _allocate_tax_largest_remainder(
+                line_totals_paise, tax_paise + adj_paise
+            )
         else:
+            diff_paise = invoice.total_paise - lines_sum
+            diff_sign = "+" if diff_paise > 0 else "-"
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=(
                     f"Line totals (₹{lines_sum / 100:.2f}) do not match invoice total "
-                    f"(₹{invoice.total_paise / 100:.2f})."
+                    f"(₹{invoice.total_paise / 100:.2f}, diff {diff_sign}₹{abs(diff_paise) / 100:.2f})."
                 ),
             )
 

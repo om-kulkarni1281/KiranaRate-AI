@@ -681,3 +681,130 @@ def test_ai_proposed_sku_suggestions_multipack_rollback_and_atomic_approval(
         created_products = c.get("/api/v1/products").json()
         assert len(created_products) == 2
         assert {p["canonical_unit_key"] for p in created_products} == {"2000_ml", "6000_ml"}
+
+
+def test_apna_billbook_rs15_mismatch_blocked_and_extra_charges_supported(
+    client: TestClient,
+    migrated_db_url: str,
+) -> None:
+    """
+    Regression test for the Apna Billbook ₹15 discrepancy:
+    - Mismatched printed line sum (₹1,218) vs Grand Total (₹1,203) MUST remain blocked (422)
+      with the exact diff (-₹15.00), never silently modified or auto-approved.
+    - When invoice-level extra_charges / round_off / tax in tax_breakdown_json reconcile
+      with line totals and total_paise (1050 + 52.50 + 100 + 0.50 = 1203), approval succeeds
+      and allocates adjustments proportionally to Purchase records.
+    """
+    import json
+
+    csrf = _bootstrap_and_login(client)
+    prod_res = client.post(
+        "/api/v1/products",
+        headers={"X-CSRF-Token": csrf},
+        json={
+            "sku_code": "APNA-CAKE",
+            "name": "Cake",
+            "pack_size_label": "1 pcs",
+            "pack_value": "1",
+            "pack_unit": "pcs",
+        },
+    )
+    assert prod_res.status_code == 201
+    prod_id = prod_res.json()["id"]
+
+    up = client.post(
+        "/api/v1/invoices/upload",
+        headers={"X-CSRF-Token": csrf},
+        files={"file": ("apna.png", _png_bytes((222, 184, 135)), "image/png")},
+    )
+    assert up.status_code == 201
+    inv_id = up.json()["id"]
+    detail = client.get(f"/api/v1/invoices/{inv_id}").json()
+    line1_id = detail["lines"][0]["id"]
+    line2_id = detail["lines"][1]["id"]
+
+    # 1. Mismatched Apna Billbook totals (₹1,218.00 lines vs ₹1,203.00 grand total) -> blocked with -₹15.00 diff
+    mismatch_res = client.post(
+        f"/api/v1/invoices/{inv_id}/approve",
+        headers={"X-CSRF-Token": csrf},
+        json={
+            "supplier_name": "Apna Billbook",
+            "invoice_number": "ITEM1104",
+            "invoice_date": "2026-04-05",
+            "tax_paise": 5800,
+            "total_paise": 120300,
+            "lines": [
+                {
+                    "id": line1_id,
+                    "line_number": 1,
+                    "product_id": prod_id,
+                    "verified_quantity": "1",
+                    "verified_unit": "pcs",
+                    "verified_line_total_paise": 23100,
+                    "is_verified": True,
+                },
+                {
+                    "id": line2_id,
+                    "line_number": 2,
+                    "product_id": prod_id,
+                    "verified_quantity": "4",
+                    "verified_unit": "pcs",
+                    "verified_line_total_paise": 98700,
+                    "is_verified": True,
+                },
+            ],
+        },
+    )
+    assert mismatch_res.status_code == 422
+    assert "diff -₹15.00" in mismatch_res.json()["detail"]
+
+    # 2. When tax_breakdown_json captures Fixed ₹100 + Round Off ₹0.50 + GST ₹52.50 on ₹1,050 lines -> ₹1,203.00
+    engine = build_engine(migrated_db_url)
+    SessionLocal = build_session_factory(engine)
+    with SessionLocal() as db:
+        inv_row = db.scalar(select(Invoice).where(Invoice.id == inv_id))
+        assert inv_row is not None
+        inv_row.tax_breakdown_json = json.dumps(
+            {"cgst": 26.25, "sgst": 26.25, "extra_charges": 100.0, "round_off": 0.5}
+        )
+        db.commit()
+
+    ok_res = client.post(
+        f"/api/v1/invoices/{inv_id}/approve",
+        headers={"X-CSRF-Token": csrf},
+        json={
+            "supplier_name": "Apna Billbook",
+            "invoice_number": "ITEM1104",
+            "invoice_date": "2026-04-05",
+            "tax_paise": 5250,
+            "total_paise": 120300,
+            "lines": [
+                {
+                    "id": line1_id,
+                    "line_number": 1,
+                    "product_id": prod_id,
+                    "verified_quantity": "1",
+                    "verified_unit": "pcs",
+                    "verified_line_total_paise": 11000,
+                    "is_verified": True,
+                },
+                {
+                    "id": line2_id,
+                    "line_number": 2,
+                    "product_id": prod_id,
+                    "verified_quantity": "4",
+                    "verified_unit": "pcs",
+                    "verified_line_total_paise": 94000,
+                    "is_verified": True,
+                },
+            ],
+        },
+    )
+    assert ok_res.status_code == 200
+    assert ok_res.json()["status"] == "POSTED"
+
+    with SessionLocal() as db:
+        purchases = list(db.scalars(select(Purchase).where(Purchase.invoice_id == inv_id)).all())
+        assert len(purchases) == 2
+        assert sum(p.net_amount_paise for p in purchases) == 120300
+    engine.dispose()

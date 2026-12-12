@@ -18,7 +18,7 @@ import {
 import { useAuth } from "@/app/AuthContext";
 import { cn } from "@/lib/utils";
 import { catalogApi, invoicesApi } from "@/lib/api";
-import { inputToPaise, paiseToInput } from "@/lib/format";
+import { formatInrFromPaise, inputToPaise, paiseToInput } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -272,6 +272,7 @@ export function InvoiceReviewPage() {
   );
   const taxPaise = inputToPaise(taxInr) ?? 0;
   const targetTotalPaise = inputToPaise(totalInr);
+  const diffPaise = targetTotalPaise !== null ? targetTotalPaise - linesSumPaise : null;
   const isBalanced =
     targetTotalPaise !== null &&
     (linesSumPaise === targetTotalPaise ||
@@ -316,7 +317,13 @@ export function InvoiceReviewPage() {
 
   function reconcileLineTotals() {
     if (targetTotalPaise === null || linesSumPaise <= 0 || lines.length === 0) return;
-    const targetLinesPaise = Math.max(0, targetTotalPaise - taxPaise);
+    // If line totals already appear tax-inclusive (closer to targetTotalPaise than targetTotalPaise - taxPaise),
+    // reconcile directly to targetTotalPaise instead of subtracting taxPaise twice.
+    const exclTargetPaise = Math.max(0, targetTotalPaise - taxPaise);
+    const useInclusiveTarget =
+      taxPaise <= 0 ||
+      Math.abs(linesSumPaise - targetTotalPaise) <= Math.abs(linesSumPaise - exclTargetPaise);
+    const targetLinesPaise = useInclusiveTarget ? Math.max(0, targetTotalPaise) : exclTargetPaise;
     const ratio = targetLinesPaise / linesSumPaise;
     let allocated = 0;
     const nextLines = lines.map((ln, idx) => {
@@ -458,7 +465,11 @@ export function InvoiceReviewPage() {
             ) : (
               <AlertCircle className="h-3.5 w-3.5" />
             )}
-            {isBalanced ? "Total Balanced" : "Total Mismatch"}
+            {isBalanced
+              ? "Total Balanced"
+              : diffPaise !== null
+                ? `Total Mismatch (${diffPaise >= 0 ? "+" : "-"}${formatInrFromPaise(Math.abs(diffPaise))})`
+                : "Total Mismatch"}
           </span>
           {isEditable && !isBalanced && targetTotalPaise !== null && linesSumPaise > 0 && (
             <button
