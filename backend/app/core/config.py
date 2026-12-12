@@ -103,6 +103,20 @@ class Settings(BaseSettings):
     password_reset_resend_cooldown_seconds: int = 60
     password_reset_max_attempts: int = 5
 
+    @field_validator("smtp_host", "smtp_username", "smtp_from_email", mode="before")
+    @classmethod
+    def _strip_smtp_strings(cls, value: object) -> str:
+        if value is None:
+            return ""
+        return str(value).strip().strip('"').strip("'")
+
+    @field_validator("smtp_port", mode="before")
+    @classmethod
+    def _parse_smtp_port(cls, value: object) -> int:
+        if value is None or str(value).strip() == "":
+            return 587
+        return int(str(value).strip())
+
     @field_validator("cors_origins", mode="before")
     @classmethod
     def _parse_cors_origins(cls, value: object) -> List[str]:

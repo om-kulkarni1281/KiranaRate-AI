@@ -119,7 +119,9 @@ def request_password_reset_otp(
     _enforce_email_rate_limit(request, scope="auth_forgot_password", email=email, cfg=cfg)
 
     if not email_provider.is_configured():
-        logger.error("Password reset requested but SMTP email provider is not configured.")
+        summary_fn = getattr(email_provider, "diagnostic_summary", None)
+        diag = summary_fn() if callable(summary_fn) else {"configured": False}
+        logger.error("Password reset requested but SMTP email provider is not configured: %s", diag)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Password reset email delivery is not configured. Contact your administrator.",

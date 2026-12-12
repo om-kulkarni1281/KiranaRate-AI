@@ -115,6 +115,11 @@ def create_app(
     @asynccontextmanager
     async def lifespan(application: FastAPI):
         cfg.storage_path.mkdir(parents=True, exist_ok=True)
+        summary_fn = getattr(email_provider, "diagnostic_summary", None)
+        if callable(summary_fn):
+            logger.info("Startup SMTP status: %s", summary_fn())
+        else:
+            logger.info("Startup SMTP status: configured=%s", email_provider.is_configured())
         try:
             with session_factory() as db:
                 recover_interrupted_scans(db)

@@ -52,11 +52,15 @@ class SmtpEmailProvider:
     """SMTP email provider supporting STARTTLS (587) and implicit SSL (465)."""
 
     def __init__(self, cfg: Settings) -> None:
-        self._host = cfg.smtp_host.strip()
+        self._host = cfg.smtp_host.strip().strip('"').strip("'")
         self._port = int(cfg.smtp_port)
-        self._username = cfg.smtp_username.strip()
-        self._password = (cfg.smtp_password or "").strip()
-        raw_from = cfg.smtp_from_email.strip()
+        self._username = cfg.smtp_username.strip().strip('"').strip("'")
+        raw_pw = (cfg.smtp_password or "").strip().strip('"').strip("'")
+        if "gmail" in self._host.lower():
+            # Google App Passwords are often copied with 4-char space groupings
+            raw_pw = "".join(raw_pw.split())
+        self._password = raw_pw
+        raw_from = cfg.smtp_from_email.strip().strip('"').strip("'")
         if not raw_from and "@" in self._username:
             raw_from = self._username
         self._from_email = raw_from
@@ -64,6 +68,17 @@ class SmtpEmailProvider:
 
     def is_configured(self) -> bool:
         return bool(self._host and self._from_email and self._port > 0)
+
+    def diagnostic_summary(self) -> dict[str, object]:
+        return {
+            "configured": self.is_configured(),
+            "host_set": bool(self._host),
+            "port": self._port,
+            "from_set": bool(self._from_email),
+            "username_set": bool(self._username),
+            "password_set": bool(self._password),
+            "use_tls": self._use_tls,
+        }
 
     def send_password_reset_otp(
         self,

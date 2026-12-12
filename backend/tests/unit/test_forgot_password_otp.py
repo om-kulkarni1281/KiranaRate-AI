@@ -406,3 +406,71 @@ def test_smtp_email_provider_starttls_ssl_refused_and_safe_logging(monkeypatch, 
         assert "authentication failed" in str(exc).lower()
     assert "app-pass-secret" not in caplog.text
     assert "654321" not in caplog.text
+
+
+def test_smtp_env_var_loading_and_gmail_app_password_spaces(monkeypatch) -> None:
+    import smtplib
+
+    from app.services.email_service import SmtpEmailProvider
+
+    captured_login: list[tuple[str, str]] = []
+
+    class _GmailSmtp:
+        def __init__(self, host: str, port: int, timeout: int = 15, context=None) -> None:
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+        def ehlo(self) -> None:
+            pass
+
+        def starttls(self, context=None) -> None:
+            pass
+
+        def login(self, user: str, password: str) -> None:
+            captured_login.append((user, password))
+
+        def send_message(self, msg):
+            return {}
+
+    monkeypatch.setattr(smtplib, "SMTP", _GmailSmtp)
+    monkeypatch.setenv("SMTP_HOST", ' "smtp.gmail.com" ')
+    monkeypatch.setenv("SMTP_PORT", " 587 ")
+    monkeypatch.setenv("SMTP_USERNAME", " demo.owner@gmail.com ")
+    monkeypatch.setenv("SMTP_PASSWORD", "abcd efgh ijkl mnop")
+    monkeypatch.setenv("SMTP_FROM_EMAIL", " demo.owner@gmail.com ")
+    monkeypatch.setenv("SMTP_USE_TLS", "true")
+
+    cfg = Settings(_env_file=None)
+    provider = SmtpEmailProvider(cfg)
+    assert provider.is_configured() is True
+    diag = provider.diagnostic_summary()
+    assert diag == {
+        "configured": True,
+        "host_set": True,
+        "port": 587,
+        "from_set": True,
+        "username_set": True,
+        "password_set": True,
+        "use_tls": True,
+    }
+
+    provider.send_password_reset_otp(
+        to_email="user@kiranaiq.in",
+        recipient_name="Demo",
+        otp_code="112233",
+        ttl_minutes=10,
+    )
+    assert captured_login == [("demo.owner@gmail.com", "abcdefghijklmnop")]
+
+    # Empty SMTP_PORT falls back cleanly to 587 and missing host reports unconfigured
+    monkeypatch.setenv("SMTP_HOST", "")
+    monkeypatch.setenv("SMTP_PORT", "")
+    missing_cfg = Settings(_env_file=None)
+    missing_provider = SmtpEmailProvider(missing_cfg)
+    assert missing_provider.is_configured() is False
+    assert missing_provider.diagnostic_summary()["port"] == 587
