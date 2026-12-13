@@ -499,6 +499,10 @@ describe("Phase 5 Alerts & Settings Notifications UI", () => {
       expect(screen.getByRole("dialog", { name: "Connect Your Telegram" })).toBeInTheDocument();
     });
     expect(screen.queryByText("Shop Setup Progress")).not.toBeInTheDocument();
+    expect(screen.getByText("1. Connect")).toBeInTheDocument();
+    expect(screen.getByText("2. Open Bot")).toBeInTheDocument();
+    expect(screen.getByText("3. Press Start")).toBeInTheDocument();
+    expect(screen.queryByText("4. Done")).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Connect Telegram" }));
     await waitFor(() => {

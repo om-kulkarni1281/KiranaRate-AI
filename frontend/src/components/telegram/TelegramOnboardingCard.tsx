@@ -303,26 +303,24 @@ export function TelegramOnboardingCard({
         welcomeMode ? "border-[#14532D]/25 bg-[#F0FDF4]/50" : undefined
       }
     >
-      <CardHeader className="pb-3">
-        <div className="flex items-start gap-3">
-          <TelegramMark className="mt-0.5 h-8 w-8 shrink-0" />
-          <div>
-            <CardTitle className="text-base font-semibold text-slate-900">
-              {welcomeMode
-                ? "Welcome to KiranaIQ! Connect Your Telegram"
-                : "Connect Your Telegram"}
-            </CardTitle>
-            <CardDescription className="mt-0.5 text-xs text-slate-600">
-              {welcomeMode
-                ? "Welcome to KiranaIQ! Let's connect your Telegram account to start automatic bill scanning."
-                : "Send your purchase bills directly through Telegram. KiranaIQ will automatically scan them and prepare invoices for verification."}
-            </CardDescription>
+      <CardHeader className={`pb-3 ${welcomeMode ? "pr-10" : ""}`}>
+        <div className="flex flex-wrap items-start justify-between gap-2.5">
+          <div className="flex min-w-0 items-start gap-3">
+            <TelegramMark className="mt-0.5 h-8 w-8 shrink-0" />
+            <div className="min-w-0">
+              <CardTitle className="text-base font-semibold text-slate-900">
+                Connect Your Telegram
+              </CardTitle>
+              <CardDescription className="mt-0.5 text-xs text-slate-500">
+                Send purchase bills on Telegram for automatic AI scanning.
+              </CardDescription>
+            </div>
           </div>
+          <div className="shrink-0">{badge}</div>
         </div>
-        {badge}
       </CardHeader>
 
-      <CardContent className="space-y-4 text-sm">
+      <CardContent className="space-y-3.5 text-sm">
         {!welcomeMode && pref?.telegram_onboarding_deferred && !pref?.telegram_connected && (
           <div
             role="note"
@@ -353,15 +351,21 @@ export function TelegramOnboardingCard({
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs">
-          <div className="flex items-center gap-2">
-            <span className="text-slate-500">Official KiranaIQ Bot:</span>
-            <span className="font-semibold text-slate-900">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/80 px-3 py-2 text-xs">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <span className="text-slate-500">Official Bot:</span>
+            <a
+              href={botOpenUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-w-0 items-center gap-1 break-all font-semibold text-[#14532D] hover:underline"
+            >
               @{botUsername}
-            </span>
+              <ExternalLink className="h-3 w-3 shrink-0" />
+            </a>
           </div>
-          {state === "connected" ? (
-            <span className="text-emerald-700 font-medium">
+          {state === "connected" && (
+            <span className="font-medium text-emerald-700">
               {pref?.telegram_username
                 ? `@${pref.telegram_username}`
                 : pref?.telegram_chat_masked || "Linked"}
@@ -369,8 +373,6 @@ export function TelegramOnboardingCard({
                 ? ` · Linked ${formatShortDate(pref.telegram_linked_at)}`
                 : ""}
             </span>
-          ) : (
-            <span className="text-slate-500">One-time setup · No bot creation needed</span>
           )}
         </div>
 
@@ -388,24 +390,20 @@ export function TelegramOnboardingCard({
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
-            <div className="rounded-lg border border-slate-200 bg-white p-2.5">
+          <div className="grid grid-cols-1 gap-2.5 text-xs sm:grid-cols-3">
+            <div className="min-w-0 rounded-lg border border-slate-200 bg-white p-3">
               <div className="font-semibold text-[#14532D]">1. Connect</div>
-              <p className="mt-0.5 text-slate-500">Click Connect Telegram</p>
+              <p className="mt-1 text-slate-600">Connect Telegram</p>
             </div>
-            <div className="rounded-lg border border-slate-200 bg-white p-2.5">
+            <div className="min-w-0 rounded-lg border border-slate-200 bg-white p-3">
               <div className="font-semibold text-[#14532D]">2. Open Bot</div>
-              <p className="mt-0.5 text-slate-500">
-                Opens @{botUsername}
+              <p className="mt-1 break-all text-slate-600">
+                Open @{botUsername}
               </p>
             </div>
-            <div className="rounded-lg border border-slate-200 bg-white p-2.5">
+            <div className="min-w-0 rounded-lg border border-slate-200 bg-white p-3">
               <div className="font-semibold text-[#14532D]">3. Press Start</div>
-              <p className="mt-0.5 text-slate-500">Tap Start in Telegram</p>
-            </div>
-            <div className="rounded-lg border border-slate-200 bg-white p-2.5">
-              <div className="font-semibold text-[#14532D]">4. Done</div>
-              <p className="mt-0.5 text-slate-500">Status updates here</p>
+              <p className="mt-1 text-slate-600">Tap Start in Telegram</p>
             </div>
           </div>
         )}
@@ -449,46 +447,49 @@ export function TelegramOnboardingCard({
           </div>
         )}
 
-        <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
           {state !== "connected" ? (
             <>
-              <Button
-                type="button"
-                variant="primary"
-                size="sm"
-                disabled={issueTokenMut.isPending}
-                onClick={() => issueTokenMut.mutate()}
-              >
-                {issueTokenMut.isPending ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Link2 className="h-3.5 w-3.5" />
-                )}
-                {state === "expired"
-                  ? "Generate New Link"
-                  : issuedToken
-                    ? "Reopen Telegram Bot"
-                    : "Connect Telegram"}
-              </Button>
-
-              {issuedToken && (
+              <div className="flex flex-wrap items-center gap-2">
                 <Button
                   type="button"
-                  variant="outline"
+                  variant="primary"
                   size="sm"
-                  disabled={verifyUpdatesMut.isPending}
-                  onClick={() => verifyUpdatesMut.mutate()}
+                  disabled={issueTokenMut.isPending}
+                  onClick={() => issueTokenMut.mutate()}
                 >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                  Verify Bot Updates
+                  {issueTokenMut.isPending ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Link2 className="h-3.5 w-3.5" />
+                  )}
+                  {state === "expired"
+                    ? "Generate New Link"
+                    : issuedToken
+                      ? "Reopen Telegram Bot"
+                      : "Connect Telegram"}
                 </Button>
-              )}
+
+                {issuedToken && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={verifyUpdatesMut.isPending}
+                    onClick={() => verifyUpdatesMut.mutate()}
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    Verify Bot Updates
+                  </Button>
+                )}
+              </div>
 
               {onDoLater && (
                 <Button
                   type="button"
                   variant="ghost"
                   size="sm"
+                  className="text-slate-500 hover:text-slate-800"
                   onClick={onDoLater}
                 >
                   Do This Later

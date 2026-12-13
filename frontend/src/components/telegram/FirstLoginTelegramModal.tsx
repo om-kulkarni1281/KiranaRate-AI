@@ -40,7 +40,7 @@ export function FirstLoginTelegramModal({
       aria-modal="true"
       aria-label="Connect Your Telegram"
     >
-      <div className="relative w-full max-w-lg rounded-xl bg-white shadow-2xl">
+      <div className="relative w-full max-w-xl rounded-xl bg-white shadow-2xl">
         <button
           type="button"
           aria-label="Close Telegram onboarding"
