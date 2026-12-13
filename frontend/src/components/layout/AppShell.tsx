@@ -64,7 +64,14 @@ export function AppShell() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [changePasswordOpen, setChangePasswordOpen] = useState(false);
-  const [telegramModalDismissed, setTelegramModalDismissed] = useState(false);
+  const telegramSessionKey = `kiranaiq_telegram_modal_dismissed:${user?.id ?? "anon"}`;
+  const [telegramModalDismissed, setTelegramModalDismissed] = useState<boolean>(() => {
+    try {
+      return window.sessionStorage.getItem(telegramSessionKey) === "1";
+    } catch {
+      return false;
+    }
+  });
   const profileMenuRef = useRef<HTMLDivElement>(null);
 
   const isStoreOwner = (user?.role ?? "").toUpperCase() === "STORE_OWNER";
@@ -74,11 +81,21 @@ export function AppShell() {
     enabled: isStoreOwner && !impersonating,
     retry: false,
   });
+
+  useEffect(() => {
+    try {
+      setTelegramModalDismissed(window.sessionStorage.getItem(telegramSessionKey) === "1");
+    } catch {
+      setTelegramModalDismissed(false);
+    }
+  }, [telegramSessionKey]);
+
   const showFirstLoginTelegramModal =
     isStoreOwner &&
     !impersonating &&
     !telegramModalDismissed &&
-    Boolean(prefQuery.data?.show_telegram_onboarding_modal);
+    prefQuery.isSuccess &&
+    prefQuery.data.telegram_connected === false;
 
   useEffect(() => {
     try {
@@ -451,7 +468,14 @@ export function AppShell() {
       <FirstLoginTelegramModal
         open={showFirstLoginTelegramModal}
         pref={prefQuery.data}
-        onDismissed={() => setTelegramModalDismissed(true)}
+        onDismissed={() => {
+          try {
+            window.sessionStorage.setItem(telegramSessionKey, "1");
+          } catch {
+            // Ignore storage errors
+          }
+          setTelegramModalDismissed(true);
+        }}
       />
     </div>
   );

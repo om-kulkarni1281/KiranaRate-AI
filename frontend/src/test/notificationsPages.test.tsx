@@ -8,6 +8,7 @@ describe("Phase 5 Alerts & Settings Notifications UI", () => {
 
   beforeEach(() => {
     window.localStorage.clear();
+    window.sessionStorage.clear();
     errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
   });
 
@@ -359,9 +360,10 @@ describe("Phase 5 Alerts & Settings Notifications UI", () => {
     });
   });
 
-  it("shows automatic first-login Telegram popup for new Store Owner and closes on Do This Later", async () => {
+  it("shows Telegram popup when disconnected, dismisses for current session only, and hides when connected", async () => {
     window.history.pushState({}, "", "/");
-    let deferred = false;
+    let deferApiCalled = false;
+    let telegramConnected = false;
     const openSpy = vi.spyOn(window, "open").mockImplementation(() => null);
 
     vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
@@ -403,17 +405,17 @@ describe("Phase 5 Alerts & Settings Notifications UI", () => {
               quiet_hours_end: "07:00",
               timezone_name: "Asia/Kolkata",
               max_alerts_per_day: 10,
-              telegram_connected: false,
-              telegram_username: null,
-              telegram_chat_masked: null,
-              telegram_linked_at: null,
+              telegram_connected: telegramConnected,
+              telegram_username: telegramConnected ? "store_owner_tg" : null,
+              telegram_chat_masked: telegramConnected ? "***1234" : null,
+              telegram_linked_at: telegramConnected ? "2026-12-13T00:00:00Z" : null,
               notification_provider: "telegram",
               bot_token_configured: true,
               webhook_secret_configured: false,
               bot_username: "KiranaIQ_Omkulkarni_bot",
               available_categories: [],
-              show_telegram_onboarding_modal: !deferred,
-              telegram_onboarding_deferred: deferred,
+              show_telegram_onboarding_modal: !telegramConnected,
+              telegram_onboarding_deferred: false,
             }),
             { status: 200, headers: { "Content-Type": "application/json" } },
           ),
@@ -436,35 +438,8 @@ describe("Phase 5 Alerts & Settings Notifications UI", () => {
       }
 
       if (url.endsWith("/api/v1/notifications/telegram/onboarding/defer") && method === "POST") {
-        deferred = true;
-        return Promise.resolve(
-          new Response(
-            JSON.stringify({
-              telegram_enabled: true,
-              min_price_diff_pct: "2.00",
-              min_price_diff_paise: 100,
-              frequency: "IMMEDIATE",
-              preferred_categories: [],
-              quiet_hours_enabled: false,
-              quiet_hours_start: "22:00",
-              quiet_hours_end: "07:00",
-              timezone_name: "Asia/Kolkata",
-              max_alerts_per_day: 10,
-              telegram_connected: false,
-              telegram_username: null,
-              telegram_chat_masked: null,
-              telegram_linked_at: null,
-              notification_provider: "telegram",
-              bot_token_configured: true,
-              webhook_secret_configured: false,
-              bot_username: "KiranaIQ_Omkulkarni_bot",
-              available_categories: [],
-              show_telegram_onboarding_modal: false,
-              telegram_onboarding_deferred: true,
-            }),
-            { status: 200, headers: { "Content-Type": "application/json" } },
-          ),
-        );
+        deferApiCalled = true;
+        return Promise.resolve(new Response(JSON.stringify({}), { status: 200 }));
       }
 
       if (url.includes("/api/v1/dashboard/overview")) {
@@ -492,7 +467,7 @@ describe("Phase 5 Alerts & Settings Notifications UI", () => {
       return Promise.resolve(new Response(JSON.stringify({ items: [], total: 0 }), { status: 200 }));
     });
 
-    render(<App />);
+    const firstMount = render(<App />);
     const user = userEvent.setup();
 
     await waitFor(() => {
@@ -515,7 +490,35 @@ describe("Phase 5 Alerts & Settings Notifications UI", () => {
 
     await user.click(screen.getByRole("button", { name: "Do This Later" }));
     await waitFor(() => {
-      expect(deferred).toBe(true);
+      expect(screen.queryByRole("dialog", { name: "Connect Your Telegram" })).not.toBeInTheDocument();
+    });
+    expect(deferApiCalled).toBe(false);
+    expect(window.sessionStorage.getItem("kiranaiq_telegram_modal_dismissed:10")).toBe("1");
+    expect(window.localStorage.getItem("kiranaiq_telegram_modal_dismissed:10")).toBeNull();
+
+    // Same browser session refresh keeps popup hidden
+    firstMount.unmount();
+    const sameSessionMount = render(<App />);
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Overview" })).toBeInTheDocument();
+      expect(screen.queryByRole("dialog", { name: "Connect Your Telegram" })).not.toBeInTheDocument();
+    });
+
+    // New browser session (sessionStorage cleared) shows popup again while still disconnected
+    sameSessionMount.unmount();
+    window.sessionStorage.clear();
+    const newSessionMount = render(<App />);
+    await waitFor(() => {
+      expect(screen.getByRole("dialog", { name: "Connect Your Telegram" })).toBeInTheDocument();
+    });
+
+    // Connected users never see the popup in new sessions
+    newSessionMount.unmount();
+    window.sessionStorage.clear();
+    telegramConnected = true;
+    render(<App />);
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Overview" })).toBeInTheDocument();
       expect(screen.queryByRole("dialog", { name: "Connect Your Telegram" })).not.toBeInTheDocument();
     });
   });

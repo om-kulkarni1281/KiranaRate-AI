@@ -1,7 +1,5 @@
 import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
-import { notificationsApi } from "@/lib/api";
 import type { NotificationPreference } from "@/types/notifications";
 import { TelegramOnboardingCard } from "@/components/telegram/TelegramOnboardingCard";
 import { Button } from "@/components/ui/button";
@@ -17,19 +15,7 @@ export function FirstLoginTelegramModal({
   pref,
   onDismissed,
 }: FirstLoginTelegramModalProps) {
-  const queryClient = useQueryClient();
   const [connectedDone, setConnectedDone] = useState(false);
-
-  const deferMut = useMutation({
-    mutationFn: notificationsApi.deferTelegramOnboarding,
-    onSuccess: (updated) => {
-      queryClient.setQueryData(["notification-preferences"], updated);
-      onDismissed();
-    },
-    onError: () => {
-      onDismissed();
-    },
-  });
 
   if (!open) return null;
 
@@ -44,8 +30,7 @@ export function FirstLoginTelegramModal({
         <button
           type="button"
           aria-label="Close Telegram onboarding"
-          onClick={() => deferMut.mutate()}
-          disabled={deferMut.isPending}
+          onClick={onDismissed}
           className="absolute right-3 top-3 z-10 rounded-md p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
         >
           <X className="h-4 w-4" />
@@ -54,7 +39,7 @@ export function FirstLoginTelegramModal({
         <TelegramOnboardingCard
           pref={pref}
           welcomeMode
-          onDoLater={connectedDone ? undefined : () => deferMut.mutate()}
+          onDoLater={connectedDone ? undefined : onDismissed}
           onConnected={() => setConnectedDone(true)}
         />
 
