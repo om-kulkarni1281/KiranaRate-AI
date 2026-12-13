@@ -177,20 +177,25 @@ export function AppShell() {
           onClick={onNavigate}
           aria-current={active ? "page" : undefined}
           className={cn(
-            "group relative flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] font-medium transition-colors",
+            "group relative flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium transition-all duration-200 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D]/70 focus-visible:ring-offset-1",
             active
-              ? "bg-[#F0FDF4] text-[#14532D]"
-              : "text-slate-600 hover:bg-slate-100/80 hover:text-slate-900",
+              ? "bg-[#F0FDF4] font-semibold text-[#14532D] shadow-xs ring-1 ring-[#14532D]/15"
+              : cn(
+                  "text-slate-600 hover:bg-slate-100/90 hover:text-slate-900 hover:shadow-[0_2px_8px_-2px_rgba(15,23,42,0.08)]",
+                  isCompact ? "hover:scale-[1.04]" : "hover:translate-x-1",
+                ),
             isCompact && "justify-center px-0",
           )}
         >
           <Icon
             className={cn(
-              "h-4 w-4 shrink-0",
-              active ? "text-[#14532D]" : "text-slate-500 group-hover:text-slate-700",
+              "h-4 w-4 shrink-0 transition-transform duration-200 ease-out",
+              active
+                ? "text-[#14532D]"
+                : "text-slate-500 group-hover:scale-105 group-hover:text-slate-800",
             )}
           />
-          {!isCompact && <span className="truncate">{item.label}</span>}
+          {!isCompact && <span className="truncate transition-colors duration-200">{item.label}</span>}
           {isCompact && (
             <span
               role="tooltip"
