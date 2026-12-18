@@ -96,12 +96,17 @@ function AuthStatusFallback({
 }
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
-  const { loading, statusError, needsSetup, authenticated, user, refreshStatus } = useAuth();
+  const { loading, wakingUp, statusError, needsSetup, authenticated, user, refreshStatus } = useAuth();
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-background text-sm text-muted-foreground">
-        Loading workspace...
+      <div className="flex min-h-screen flex-col items-center justify-center gap-1.5 bg-background px-6 text-center text-sm text-muted-foreground">
+        <span>{wakingUp ? "Waking up server..." : "Loading workspace..."}</span>
+        {wakingUp && (
+          <span className="text-xs text-slate-400">
+            This may take a few seconds if the server was idle.
+          </span>
+        )}
       </div>
     );
   }
@@ -117,12 +122,17 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 }
 
 function SuperAdminRoute({ children }: { children: React.ReactNode }) {
-  const { loading, statusError, needsSetup, authenticated, user, refreshStatus } = useAuth();
+  const { loading, wakingUp, statusError, needsSetup, authenticated, user, refreshStatus } = useAuth();
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-background text-sm text-muted-foreground">
-        Loading admin console...
+      <div className="flex min-h-screen flex-col items-center justify-center gap-1.5 bg-background px-6 text-center text-sm text-muted-foreground">
+        <span>{wakingUp ? "Waking up server..." : "Loading admin console..."}</span>
+        {wakingUp && (
+          <span className="text-xs text-slate-400">
+            This may take a few seconds if the server was idle.
+          </span>
+        )}
       </div>
     );
   }

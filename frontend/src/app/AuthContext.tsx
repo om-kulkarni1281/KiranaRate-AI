@@ -1,9 +1,10 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { authApi } from "@/lib/api";
+import { ApiError, authApi } from "@/lib/api";
 import type { AuthStatus, User } from "@/types/auth";
 
 interface AuthContextValue {
   loading: boolean;
+  wakingUp: boolean;
   statusError: string | null;
   needsSetup: boolean;
   authenticated: boolean;
@@ -17,8 +18,18 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
+const COLD_START_RETRY_DELAYS_MS = [1000, 2000];
+
+function isTransientWakeupError(err: unknown): boolean {
+  if (err instanceof ApiError) {
+    return err.status >= 500 || err.status === 0;
+  }
+  return true;
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
+  const [wakingUp, setWakingUp] = useState(false);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [status, setStatus] = useState<AuthStatus | null>(null);
 
@@ -27,21 +38,54 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const data = await authApi.getStatus();
       setStatus(data);
+      setWakingUp(false);
       setLoading(false);
       return data;
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Unable to reach authentication service.";
       setStatusError(msg);
+      setWakingUp(false);
       setLoading(false);
       throw err;
     }
   }, []);
 
   useEffect(() => {
-    refreshStatus().catch(() => {
-      // statusError is stored in context for UI retry handling
-    });
-  }, [refreshStatus]);
+    let cancelled = false;
+    async function bootAuth() {
+      for (let attempt = 0; attempt <= COLD_START_RETRY_DELAYS_MS.length; attempt += 1) {
+        try {
+          const data = await authApi.getStatus();
+          if (cancelled) return;
+          setStatus(data);
+          setStatusError(null);
+          setWakingUp(false);
+          setLoading(false);
+          return;
+        } catch (err) {
+          if (cancelled) return;
+          const canRetry =
+            attempt < COLD_START_RETRY_DELAYS_MS.length && isTransientWakeupError(err);
+          if (!canRetry) {
+            const msg =
+              err instanceof Error ? err.message : "Unable to reach authentication service.";
+            setStatusError(msg);
+            setWakingUp(false);
+            setLoading(false);
+            return;
+          }
+          setWakingUp(true);
+          await new Promise((resolve) =>
+            window.setTimeout(resolve, COLD_START_RETRY_DELAYS_MS[attempt]),
+          );
+        }
+      }
+    }
+    void bootAuth();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const logout = useCallback(async () => {
     await authApi.logout();
@@ -52,6 +96,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     <AuthContext.Provider
       value={{
         loading,
+        wakingUp,
         statusError,
         needsSetup: status?.needs_setup ?? false,
         authenticated: status?.authenticated ?? false,

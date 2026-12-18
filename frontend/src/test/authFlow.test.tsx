@@ -304,15 +304,22 @@ describe("Phase 1 Authentication & Routing into Production Shell", () => {
     });
   });
 
-  it("shows retry fallback when /auth/status fails", async () => {
-    vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(new Error("Service unavailable"));
+  it("shows waking-up state and then retry fallback when /auth/status fails", async () => {
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Service unavailable"));
 
     render(<App />);
 
     await waitFor(() => {
-      expect(screen.getByText("Unable to connect to KiranaIQ")).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+      expect(screen.getByText("Waking up server...")).toBeInTheDocument();
     });
+
+    await waitFor(
+      () => {
+        expect(screen.getByText("Unable to connect to KiranaIQ")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+      },
+      { timeout: 5000 },
+    );
   });
 
   it("completes the 3-step Forgot Password OTP flow from Sign In", async () => {

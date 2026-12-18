@@ -64,7 +64,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
             path.startswith("/api/v1/")
             and not path.startswith("/api/v1/auth")
             and not path.startswith("/api/v1/super-admin")
-            and not path.startswith("/api/v1/notifications/telegram/webhook")
+            and not path.startswith("/api/v1/webhooks/telegram")
         ):
             session_factory = getattr(request.app.state, "session_factory", None)
             if session_factory is not None:
