@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
+  AlertTriangle,
   ArrowLeft,
   Check,
   CheckCircle2,
@@ -78,6 +79,7 @@ export function InvoiceReviewPage() {
   const [newSkuPackLabel, setNewSkuPackLabel] = useState("");
   const [newSkuPackVal, setNewSkuPackVal] = useState("1");
   const [newSkuPackUnit, setNewSkuPackUnit] = useState("kg");
+  const [imageLoadFailed, setImageLoadFailed] = useState(false);
 
   const detailQuery = useQuery({
     queryKey: ["invoice", numericId],
@@ -100,6 +102,7 @@ export function InvoiceReviewPage() {
   });
 
   function hydrateForm(data: InvoiceDetail) {
+    setImageLoadFailed(false);
     setSupplierId(data.supplier_id);
     setSupplierName(data.supplier_name ?? data.extracted_supplier_name ?? "");
     setInvoiceNumber(data.invoice_number ?? "");
@@ -565,10 +568,30 @@ export function InvoiceReviewPage() {
                 title={`Original invoice PDF ${invoice.invoice_uid}`}
                 className="h-[620px] w-full rounded border border-slate-300 bg-white shadow-sm"
               />
+            ) : imageLoadFailed ? (
+              <div className="flex max-w-sm flex-col items-center justify-center rounded-lg border border-dashed border-slate-300 bg-white p-6 text-center shadow-xs">
+                <AlertTriangle className="h-6 w-6 text-amber-600" />
+                <p className="mt-2 text-xs font-semibold text-slate-800">
+                  Original bill image unavailable
+                </p>
+                <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
+                  The file could not be loaded or was cleared from temporary server storage. You can still review and verify the extracted items on the right.
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="mt-3"
+                  onClick={() => setImageLoadFailed(false)}
+                >
+                  Retry Image
+                </Button>
+              </div>
             ) : (
               <img
                 src={invoicesApi.imageUrl(invoice.id)}
                 alt={`Original invoice ${invoice.invoice_uid}`}
+                onError={() => setImageLoadFailed(true)}
                 className="max-w-full origin-top rounded border border-slate-300 bg-white shadow-sm transition-transform duration-150"
                 style={{
                   transform: `scale(${zoom / 100}) rotate(${rotation}deg)`,
