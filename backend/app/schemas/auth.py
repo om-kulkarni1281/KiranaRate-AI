@@ -59,6 +59,13 @@ class ChangePasswordRequest(BaseModel):
     confirm_new_password: str = Field(..., min_length=8, max_length=128)
 
 
+class ProfileUpdateRequest(BaseModel):
+    owner_name: Optional[str] = Field(default=None, min_length=2, max_length=120)
+    store_name: Optional[str] = Field(default=None, min_length=2, max_length=120)
+    email: Optional[str] = Field(default=None, min_length=3, max_length=254)
+    current_password: Optional[str] = Field(default=None, max_length=128)
+
+
 class ForgotPasswordRequest(BaseModel):
     email: str = Field(..., min_length=3, max_length=254)
 

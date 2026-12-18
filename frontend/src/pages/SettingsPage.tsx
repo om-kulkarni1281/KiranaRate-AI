@@ -130,6 +130,16 @@ export function SettingsPage() {
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmNewPassword, setConfirmNewPassword] = useState("");
+  const [profileOwnerName, setProfileOwnerName] = useState(user?.owner_name ?? "");
+  const [profileStoreName, setProfileStoreName] = useState(user?.store_name ?? "");
+  const [profileEmail, setProfileEmail] = useState(user?.email ?? "");
+  const [profilePassword, setProfilePassword] = useState("");
+
+  useEffect(() => {
+    setProfileOwnerName(user?.owner_name ?? "");
+    setProfileStoreName(user?.store_name ?? "");
+    setProfileEmail(user?.email ?? "");
+  }, [user?.owner_name, user?.store_name, user?.email]);
 
   const [issuedToken, setIssuedToken] = useState<TelegramLinkTokenResponse | null>(null);
 
@@ -146,6 +156,24 @@ export function SettingsPage() {
     setQuietEnd(p.quiet_hours_end);
     setMaxAlertsPerDay(String(p.max_alerts_per_day));
   }, [prefQuery.data]);
+
+  const updateProfileMut = useMutation({
+    mutationFn: () =>
+      authApi.updateProfile({
+        owner_name: profileOwnerName.trim() || undefined,
+        store_name: isOwnerOrAdmin && user?.store_id ? profileStoreName.trim() || undefined : undefined,
+        email: profileEmail.trim() || undefined,
+        current_password: profilePassword || undefined,
+      }),
+    onSuccess: async () => {
+      setProfilePassword("");
+      await refreshStatus();
+      toast.success("Profile details updated.");
+    },
+    onError: (err) => {
+      toast.error(err instanceof ApiError ? err.message : "Could not update profile.");
+    },
+  });
 
   const savePrefsMut = useMutation({
     mutationFn: () => {
@@ -329,6 +357,59 @@ export function SettingsPage() {
                 <dd className="mt-0.5 text-xs text-slate-700">HTTP-Only Cookie + CSRF</dd>
               </div>
             </dl>
+
+            <div className="space-y-3 border-t border-slate-100 pt-4">
+              <div>
+                <p className="text-xs font-semibold text-slate-800">Edit Profile &amp; Recovery Email</p>
+                <p className="text-[11px] text-slate-500">
+                  Keep your recovery email accurate for Forgot Password OTP delivery.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                <Input
+                  aria-label="Profile Name"
+                  placeholder="Your name"
+                  value={profileOwnerName}
+                  onChange={(e) => setProfileOwnerName(e.target.value)}
+                />
+                {isOwnerOrAdmin && user?.store_id && (
+                  <Input
+                    aria-label="Store Name"
+                    placeholder="Store name"
+                    value={profileStoreName}
+                    onChange={(e) => setProfileStoreName(e.target.value)}
+                  />
+                )}
+                <Input
+                  aria-label="Recovery Email"
+                  type="email"
+                  placeholder="Email address"
+                  value={profileEmail}
+                  onChange={(e) => setProfileEmail(e.target.value)}
+                />
+              </div>
+              {profileEmail.trim().toLowerCase() !== (user?.email ?? "").trim().toLowerCase() && (
+                <div className="max-w-xs">
+                  <Input
+                    aria-label="Current Password for Email Change"
+                    type="password"
+                    placeholder="Current password (required for email change)"
+                    value={profilePassword}
+                    onChange={(e) => setProfilePassword(e.target.value)}
+                  />
+                </div>
+              )}
+              <div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={updateProfileMut.isPending}
+                  onClick={() => updateProfileMut.mutate()}
+                >
+                  Save Profile
+                </Button>
+              </div>
+            </div>
 
             <div className="space-y-3 border-t border-slate-100 pt-4">
               <div>

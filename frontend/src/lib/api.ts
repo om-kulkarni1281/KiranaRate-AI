@@ -200,6 +200,16 @@ export const authApi = {
     setCsrfToken(res.csrf_token);
     return res;
   },
+  updateProfile: (payload: {
+    owner_name?: string;
+    store_name?: string;
+    email?: string;
+    current_password?: string;
+  }) =>
+    apiFetch<User>("/api/v1/auth/profile", {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
   logoutAll: async (): Promise<void> => {
     const res = await apiFetch<{ status: string; csrf_token: string }>("/api/v1/auth/logout-all", {
       method: "POST",

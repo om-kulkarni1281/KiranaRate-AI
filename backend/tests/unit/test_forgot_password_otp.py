@@ -475,3 +475,43 @@ def test_smtp_env_var_loading_and_gmail_app_password_spaces(monkeypatch) -> None
     missing_provider = SmtpEmailProvider(missing_cfg)
     assert missing_provider.is_configured() is False
     assert missing_provider.diagnostic_summary()["port"] == 587
+
+
+def test_update_profile_email_requires_password_and_updates_store_name(tmp_path: Path) -> None:
+    mailer = _FakeEmailProvider()
+    app = _build_test_app(tmp_path, mailer)
+
+    with TestClient(app) as client:
+        headers = _setup_admin(client)
+        login_res = client.post(
+            "/api/v1/auth/login",
+            headers=headers,
+            json={"identifier": "owner@kiranaiq.in", "password": "OldPassword1"},
+        )
+        assert login_res.status_code == 200
+        headers = {"X-CSRF-Token": login_res.json()["csrf_token"]}
+
+        # Changing email without current password fails with 401
+        bad_email = client.patch(
+            "/api/v1/auth/profile",
+            headers=headers,
+            json={"email": "newowner@kiranaiq.in"},
+        )
+        assert bad_email.status_code == 401
+
+        # Changing name, store name, and email with valid current password succeeds
+        ok_res = client.patch(
+            "/api/v1/auth/profile",
+            headers=headers,
+            json={
+                "owner_name": "Om Kulkarni",
+                "store_name": "Shree Kirana Mart",
+                "email": "newowner@kiranaiq.in",
+                "current_password": "OldPassword1",
+            },
+        )
+        assert ok_res.status_code == 200
+        body = ok_res.json()
+        assert body["owner_name"] == "Om Kulkarni"
+        assert body["store_name"] == "Shree Kirana Mart"
+        assert body["email"] == "newowner@kiranaiq.in"

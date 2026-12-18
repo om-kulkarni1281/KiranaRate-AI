@@ -43,6 +43,7 @@ from app.schemas import (
     ForgotPasswordRequest,
     ForgotPasswordResponse,
     LoginRequest,
+    ProfileUpdateRequest,
     RegisterRequest,
     ResetPasswordRequest,
     ResetPasswordResponse,
@@ -546,6 +547,94 @@ def logout(request: Request) -> dict[str, str]:
 
 @router.get("/me", response_model=UserOut)
 def get_me(current_user: User = Depends(require_current_user)) -> UserOut:
+    return _to_user_out(current_user)
+
+
+@router.patch("/profile", response_model=UserOut, dependencies=[Depends(require_csrf)])
+def update_profile(
+    payload: ProfileUpdateRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    cfg: Settings = Depends(get_app_settings),
+    current_user: User = Depends(require_current_user),
+) -> UserOut:
+    """Update display name, store name (owner/admin), or email (requires current password)."""
+    enforce_rate_limit(
+        request,
+        scope="auth_profile_update",
+        max_requests=cfg.rate_limit_auth_per_minute,
+        enabled=cfg.rate_limit_enabled,
+    )
+    changed_fields: list[str] = []
+
+    if payload.email is not None:
+        norm_email = payload.email.strip().lower()
+        ok_e, err_e = validate_email_format(norm_email)
+        if not ok_e:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=err_e)
+        if norm_email != (current_user.email or "").strip().lower():
+            if not payload.current_password or not verify_password(
+                payload.current_password, current_user.password_hash
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Current password is required to change your email address.",
+                )
+            conflict = db.scalar(
+                select(User).where(
+                    func.lower(User.email) == norm_email,
+                    User.id != current_user.id,
+                )
+            )
+            if conflict is not None:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Email is already registered to another account.",
+                )
+            current_user.email = norm_email
+            changed_fields.append("email")
+
+    if payload.owner_name is not None:
+        clean_owner = payload.owner_name.strip()
+        if len(clean_owner) < 2:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Name must be at least 2 characters.",
+            )
+        current_user.owner_name = clean_owner
+        changed_fields.append("owner_name")
+
+    if payload.store_name is not None and current_user.store_id is not None:
+        if (current_user.role or "").upper() not in ("ADMIN", "OWNER", "STORE_OWNER"):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only store owners or admins can rename the store.",
+            )
+        clean_store = payload.store_name.strip()
+        if len(clean_store) < 2:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Store name must be at least 2 characters.",
+            )
+        store = db.scalar(select(Store).where(Store.id == current_user.store_id))
+        if store is not None and store.name != clean_store:
+            store.name = clean_store
+            db.add(store)
+            changed_fields.append("store_name")
+
+    if changed_fields:
+        db.add(current_user)
+        record_audit_event(
+            db,
+            event_type="profile_updated",
+            user_id=current_user.id,
+            store_id=current_user.store_id,
+            request=request,
+            details={"fields": changed_fields},
+        )
+        db.commit()
+        db.refresh(current_user)
+
     return _to_user_out(current_user)
 
 

@@ -7,6 +7,7 @@ from app.schemas.auth import (
     ForgotPasswordResponse,
     HealthResponse,
     LoginRequest,
+    ProfileUpdateRequest,
     RegisterRequest,
     ResetPasswordRequest,
     ResetPasswordResponse,
