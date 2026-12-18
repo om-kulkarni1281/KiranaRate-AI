@@ -223,6 +223,22 @@ export function InvoiceReviewPage() {
     },
   });
 
+  const rescanMut = useMutation({
+    mutationFn: () => invoicesApi.rescan(numericId),
+    onSuccess: () => {
+      toast.info("AI scan re-queued. Refreshing extraction status...", {
+        dedupeKey: "rescan-ok",
+      });
+      void queryClient.invalidateQueries({ queryKey: ["invoice", numericId] });
+      void queryClient.invalidateQueries({ queryKey: ["invoices"] });
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "Could not retry AI scan.", {
+        dedupeKey: "rescan-err",
+      });
+    },
+  });
+
   const createSkuMutation = useMutation({
     mutationFn: () =>
       catalogApi.createProduct({
@@ -512,6 +528,30 @@ export function InvoiceReviewPage() {
           )}
         </div>
       </div>
+
+      {invoice.status === "SCAN_FAILED" && (
+        <div
+          role="alert"
+          className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs text-rose-900"
+        >
+          <div>
+            <p className="font-semibold">AI bill scan could not complete</p>
+            <p className="mt-0.5 text-rose-700">
+              You can retry the AI scan or enter the line items manually below.
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={rescanMut.isPending}
+            onClick={() => rescanMut.mutate()}
+            className="border-rose-300 bg-white text-rose-800 hover:bg-rose-100"
+          >
+            {rescanMut.isPending ? "Retrying Scan..." : "Retry AI Scan"}
+          </Button>
+        </div>
+      )}
 
       {isEditable && invoice.duplicate_posted_invoice_uid && (
         <div

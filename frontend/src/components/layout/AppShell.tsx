@@ -95,7 +95,8 @@ export function AppShell() {
     !impersonating &&
     !telegramModalDismissed &&
     prefQuery.isSuccess &&
-    prefQuery.data.telegram_connected === false;
+    prefQuery.data.telegram_connected === false &&
+    !prefQuery.data.telegram_onboarding_deferred;
 
   useEffect(() => {
     try {

@@ -1,5 +1,7 @@
 import { useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
+import { notificationsApi } from "@/lib/api";
 import type { NotificationPreference } from "@/types/notifications";
 import { TelegramOnboardingCard } from "@/components/telegram/TelegramOnboardingCard";
 import { Button } from "@/components/ui/button";
@@ -15,7 +17,19 @@ export function FirstLoginTelegramModal({
   pref,
   onDismissed,
 }: FirstLoginTelegramModalProps) {
+  const queryClient = useQueryClient();
   const [connectedDone, setConnectedDone] = useState(false);
+
+  const neverAskMut = useMutation({
+    mutationFn: notificationsApi.deferTelegramOnboarding,
+    onSuccess: (updated) => {
+      queryClient.setQueryData(["notification-preferences"], updated);
+      onDismissed();
+    },
+    onError: () => {
+      onDismissed();
+    },
+  });
 
   if (!open) return null;
 
@@ -42,6 +56,20 @@ export function FirstLoginTelegramModal({
           onDoLater={connectedDone ? undefined : onDismissed}
           onConnected={() => setConnectedDone(true)}
         />
+
+        {!connectedDone && !pref?.telegram_connected && (
+          <div className="flex items-center justify-between border-t border-slate-100 px-5 py-2.5 text-[11px] text-slate-500">
+            <span>Prefer uploading bills directly on the web?</span>
+            <button
+              type="button"
+              disabled={neverAskMut.isPending}
+              onClick={() => neverAskMut.mutate()}
+              className="font-medium text-slate-600 underline hover:text-slate-900 disabled:opacity-50"
+            >
+              Don&apos;t ask again
+            </button>
+          </div>
+        )}
 
         {(connectedDone || pref?.telegram_connected) && (
           <div className="flex justify-end border-t border-slate-100 px-5 py-3">
