@@ -80,6 +80,7 @@ export function InvoiceReviewPage() {
   const [newSkuPackVal, setNewSkuPackVal] = useState("1");
   const [newSkuPackUnit, setNewSkuPackUnit] = useState("kg");
   const [imageLoadFailed, setImageLoadFailed] = useState(false);
+  const [showImageMobile, setShowImageMobile] = useState(true);
 
   const detailQuery = useQuery({
     queryKey: ["invoice", numericId],
@@ -314,6 +315,32 @@ export function InvoiceReviewPage() {
     });
   }
 
+  const matchedReadyCount = lines.filter(
+    (l) =>
+      !l.isVerified &&
+      l.productId !== null &&
+      l.quantity.trim() !== "" &&
+      l.unit.trim() !== "" &&
+      (inputToPaise(l.lineTotalInr) ?? 0) > 0,
+  ).length;
+
+  function verifyAllMatchedLines() {
+    setLines((prev) =>
+      prev.map((ln) =>
+        !ln.isVerified &&
+        ln.productId !== null &&
+        ln.quantity.trim() !== "" &&
+        ln.unit.trim() !== "" &&
+        (inputToPaise(ln.lineTotalInr) ?? 0) > 0
+          ? { ...ln, isVerified: true }
+          : ln,
+      ),
+    );
+    toast.info("All SKU-matched rows marked verified. Confirm totals before approving.", {
+      dedupeKey: "verify-matched",
+    });
+  }
+
   function updateLine(index: number, patch: Partial<EditableLine>) {
     setLines((prev) => prev.map((ln, idx) => (idx === index ? { ...ln, ...patch } : ln)));
   }
@@ -505,7 +532,16 @@ export function InvoiceReviewPage() {
         {/* LEFT PANEL: Original Invoice Viewer */}
         <Card className="flex flex-col overflow-hidden xl:col-span-5">
           <div className="flex items-center justify-between border-b border-slate-200 px-4 py-2.5">
-            <span className="text-xs font-semibold text-slate-800">Original Invoice Image</span>
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-semibold text-slate-800">Original Invoice Image</span>
+              <button
+                type="button"
+                onClick={() => setShowImageMobile((prev) => !prev)}
+                className="rounded border border-slate-200 px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-slate-100 xl:hidden"
+              >
+                {showImageMobile ? "Hide" : "Show"}
+              </button>
+            </div>
             <div className="flex items-center gap-1">
               <button
                 type="button"
@@ -561,7 +597,12 @@ export function InvoiceReviewPage() {
             </div>
           </div>
 
-          <div className="flex min-h-[520px] flex-1 items-start justify-center overflow-auto bg-slate-100/90 p-5">
+          <div
+            className={cn(
+              "min-h-[520px] flex-1 items-start justify-center overflow-auto bg-slate-100/90 p-5",
+              showImageMobile ? "flex" : "hidden xl:flex",
+            )}
+          >
             {invoice.mime_type === "application/pdf" ? (
               <iframe
                 src={invoicesApi.imageUrl(invoice.id)}
@@ -760,6 +801,16 @@ export function InvoiceReviewPage() {
                     >
                       <CheckCircle2 className="h-3.5 w-3.5" />
                       Verify High-Confidence ({highConfidenceReadyCount})
+                    </Button>
+                  )}
+                  {matchedReadyCount > highConfidenceReadyCount && (
+                    <Button
+                      variant="outline"
+                      className="h-8 border-slate-300 px-2.5 text-xs text-slate-700 hover:bg-slate-50"
+                      onClick={verifyAllMatchedLines}
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      Verify All Matched ({matchedReadyCount})
                     </Button>
                   )}
                   <Button
